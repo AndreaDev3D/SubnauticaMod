@@ -10,9 +10,12 @@
   "readme": "README.md",
   "thumbnail": "Thumbnail.png",
   "media": [
-    { "type": "image", "url": "DeepEnginev2.png" },
-    { "type": "image", "url": "Thumbnail.png" },
-    { "type": "image", "url": "WindTurbine.png" }
+    { "type": "image", "url": "SolarArray_Large.jpg", "label": "Large solar array: nine panels and a battery bank" },
+    { "type": "image", "url": "BiomassBurner.jpg", "label": "Biomass Burner" },
+    { "type": "image", "url": "SolarArray_Medium.jpg", "label": "Medium solar array: four panels and a battery" },
+    { "type": "image", "url": "SolarPanels.jpg", "label": "The tilted and the flat Power Solar Panel" },
+    { "type": "image", "url": "WindTurbine.jpg", "label": "Wind Turbines" },
+    { "type": "image", "url": "DeepEngine.jpg", "label": "Deep Engine with its status screen" }
   ],
   "install": {
     "path": "BepInEx/plugins"
