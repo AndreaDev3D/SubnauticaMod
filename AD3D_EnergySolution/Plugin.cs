@@ -59,7 +59,7 @@ namespace AD3D_EnergySolution
                 return;
             }
             var prefab = new GenericPowerPrefab(classID, friendlyName,
-                $"{description} Works best between -10 m and the surface (peaks at the surface).", recipe);
+                $"{description} Works from -10 m up: full output at the surface, and up to +10% when built 15 m or more above it.", recipe);
             prefab.Register();
             prefab.OnRegisterCompleted = go =>
             {
@@ -69,6 +69,8 @@ namespace AD3D_EnergySolution
                 pow.CurrentEmitRate = SolarRatePerPanel * panels * pow.CurrentEmitIntervalSec;
                 pow.MinDepth = -10f;
                 pow.MaxDepth = 0f; // full output at sea level and above
+                pow.AltitudeBonus = 0.1f;       // +10% at 15 m above sea level and higher
+                pow.AltitudeBonusHeight = 15f;
                 pow.IsSunSusceptible = true;
             };
         }
@@ -108,7 +110,7 @@ namespace AD3D_EnergySolution
             var powerWindTurbinePrefab = new GenericPowerPrefab(
                 classID: "PowerWindTurbine",
                 friendlyName: "Power Wind Turbine",
-                shortDescription: "High efficiency Wind Turbine that produce 0.25 W/sec. Works best between -5 m and the surface (peaks at the surface).",
+                shortDescription: "High efficiency Wind Turbine that produce 0.25 W/sec. Works from -5 m up: full output at the surface, and up to +10% when built 15 m or more above it.",
                 recipeData: new RecipeData(
                     new Ingredient(TechType.Titanium, 3),
                     new Ingredient(TechType.WiringKit, 1))
@@ -122,6 +124,8 @@ namespace AD3D_EnergySolution
                 pow.CurrentEmitIntervalSec = 2f;
                 pow.MinDepth = -5f;
                 pow.MaxDepth = 0f; // full output at sea level and above
+                pow.AltitudeBonus = 0.1f;       // +10% at 15 m above sea level and higher
+                pow.AltitudeBonusHeight = 15f;
                 pow.IsSunSusceptible = true;
             };
 

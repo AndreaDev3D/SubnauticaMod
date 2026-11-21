@@ -47,12 +47,31 @@ namespace AD3D_EnergySolution.Runtime
             return Mathf.Clamp01((gameObject.transform.position.y - MinDepth) / range);
         }
 
-        private float GetSunScalar() => DayNightCycle.main.GetLocalLightScalar() * this.biomeSunlightScale;
+        // The game's light scalar is intensity x colour x 1.2 - 0.15, which tops out near 0.9 at noon and never
+        // reaches 1. SunPeak is that noon value, so full sun reads as 100%.
+        public float SunPeak = 0.89f;
+
+        // Extra output for building above sea level: nothing at the surface, rising evenly to AltitudeBonus
+        // (0.1 = +10%) at AltitudeBonusHeight metres and staying there above it. Off by default (Deep Engine).
+        public float AltitudeBonus = 0f;
+        public float AltitudeBonusHeight = 15f;
+
+        private float GetSunScalar() =>
+            Mathf.Clamp01(DayNightCycle.main.GetLocalLightScalar() / Mathf.Max(SunPeak, 0.01f)) * this.biomeSunlightScale;
+
+        protected float GetAltitudeBonus()
+        {
+            if (AltitudeBonus <= 0f || AltitudeBonusHeight <= 0f)
+                return 0f;
+            return AltitudeBonus * Mathf.Clamp01(gameObject.transform.position.y / AltitudeBonusHeight);
+        }
+
+        protected bool IsAltitudeBonusMaxed => AltitudeBonus > 0f && GetAltitudeBonus() >= AltitudeBonus - 0.0005f;
 
         protected virtual float GetRechargeScalar()
         {
-            var depth = GetDepthScalar();
-            return IsSunSusceptible ? depth * GetSunScalar() : depth;
+            var scalar = GetDepthScalar() * (1f + GetAltitudeBonus());
+            return IsSunSusceptible ? scalar * GetSunScalar() : scalar;
         }
 
         public virtual void Start()
@@ -119,6 +138,14 @@ namespace AD3D_EnergySolution.Runtime
                 var power = Mathf.RoundToInt(this.powerSource.GetPower());
                 var maxPower = Mathf.RoundToInt(this.powerSource.GetMaxPower());
                 text = HasLubricant ? $"Efficiency: {recharge:P0}" : "OUT OF LUBRICANT";
+                if (HasLubricant && AltitudeBonus > 0f)
+                {
+                    var bonus = GetAltitudeBonus();
+                    if (IsAltitudeBonusMaxed)
+                        text += $"\nMax altitude bonus reached (+{AltitudeBonus:P0})";
+                    else if (bonus > 0f)
+                        text += $"\nAltitude bonus: +{bonus:P0} (max +{AltitudeBonus:P0} at {AltitudeBonusHeight:0} m)";
+                }
                 text += $"\n Charge: {power}/{maxPower} kW";
 
                 if (lubricantStorageController != null)
