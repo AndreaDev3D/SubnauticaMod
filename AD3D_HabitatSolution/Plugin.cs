@@ -80,6 +80,24 @@ namespace AD3D_HabitatSolution
             }
             else
                 Logger.LogInfo("Habitat_Fridge is not in the bundle yet: the Fridge is not available");
+
+            // Work in progress: the model can be placed to judge its size and look. It does not cook yet.
+            if (FurniturePrefab.InBundle("Habitat_Kitchen"))
+            {
+                new FurniturePrefab("Habitat_Kitchen", "Kitchen",
+                    "A cooking station. Work in progress: it can be placed, but it does not cook yet.",
+                    new RecipeData
+                    {
+                        craftAmount = 1,
+                        Ingredients = new List<Ingredient>
+                        {
+                            new Ingredient(TechType.Titanium, 4),
+                            new Ingredient(TechType.CopperWire, 1),
+                        }
+                    }).Register();
+            }
+            else
+                Logger.LogInfo("Habitat_Kitchen is not in the bundle yet: the Kitchen is not available");
         }
     }
 }
