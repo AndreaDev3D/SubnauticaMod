@@ -1,11 +1,18 @@
 using AD3D_Common;
+using AD3D_HabitatSolution.Data;
 using AD3D_HabitatSolution.Items.Furniture;
 using BepInEx;
 using BepInEx.Logging;
 using HarmonyLib;
+using Nautilus.Crafting;
+using Nautilus.Handlers;
+using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using UnityEngine;
+#if SN
+using static CraftData;
+#endif
 
 namespace AD3D_HabitatSolution
 {
@@ -19,8 +26,10 @@ namespace AD3D_HabitatSolution
 
         private static Assembly Assembly { get; } = Assembly.GetExecutingAssembly();
 
-        // null until the bundle exists: the first items are placeholders made in code
+        // null until the bundle exists: items that need it are skipped
         public static AssetBundle AssetBundle { get; private set; }
+
+        public static ModData ModData { get; private set; }
 
         private void Awake()
         {
@@ -30,7 +39,9 @@ namespace AD3D_HabitatSolution
             if (File.Exists(bundlePath))
                 AssetBundle = Helper.GetAssetBundle(Assembly.Location, BundleName);
             else
-                Logger.LogInfo($"{BundleName} is not there yet: only the placeholder items are available");
+                Logger.LogInfo($"{BundleName} is missing: no Habitat items are available");
+
+            ModData = SaveDataHandler.RegisterSaveDataCache<ModData>();
 
             InitializePrefabs();
 
@@ -40,9 +51,35 @@ namespace AD3D_HabitatSolution
 
         private void InitializePrefabs()
         {
-            // Phase 0 only: proves the project builds, loads and can place a buildable. Remove with the first real item.
-            new PlaceholderPrefab("Habitat_TestBlock", "Habitat Test Block",
-                "A plain block from Habitat Solution's development build. It does nothing.").Register();
+            // only once the bundle has its prefab
+            if (FridgePrefab.InBundle("Habitat_Fridge"))
+            {
+                new FridgePrefab("Habitat_Fridge", "Fridge",
+                    "Keeps food and drink from going off while the base has power. Holds food only.",
+                    new RecipeData
+                    {
+                        craftAmount = 1,
+                        Ingredients = new List<Ingredient>
+                        {
+                            new Ingredient(TechType.Titanium, 2),
+                            new Ingredient(TechType.Glass, 1),
+                            new Ingredient(TechType.CopperWire, 1),
+                        }
+                    })
+                {
+                    StorageSize = new Vector2Int(6, 6),
+                    Configure = fridge =>
+                    {
+                        fridge.PowerPerSecond = 0.01f;
+                        fridge.DoorName = "HF_Door";
+                        fridge.DoorOpenAngle = 100f;
+                        fridge.HoverText = "Open Fridge";
+                        fridge.HoverTextNoPower = "Open Fridge (no power: food is not kept cold)";
+                    },
+                }.Register();
+            }
+            else
+                Logger.LogInfo("Habitat_Fridge is not in the bundle yet: the Fridge is not available");
         }
     }
 }

@@ -22,7 +22,7 @@ The folder holds the **old Habitat Solution** from the QModManager / SMLHelper e
 | Jukebox | `BO/Base/JuckBox.cs`, `BO/InGame/JuckBoxAudioSystem.cs` | Below Zero has its own jukebox; Subnautica has none. |
 | Nutrient bar, storable item, blade, Sea Crosser | `BO/Base/FoodableItem.cs`, `StoragebaleItem.cs`, `AdamantioBlade.cs`, `SeaCrosser.cs` | Not habitat items. |
 
-The old Unity assets are in `DeepEngineMod/Assets/Habitat Solution` (AutoBreederTank, FoodSolution, HabitatFoundation, HabitatTest, JukeBox, SeaCrosser), with `AlterraMiniFridge` and `AlterraVendingMachine` next to it.
+The old Unity assets are in `DeepEngineMod/Assets/Habitat Solution` (AutoBreederTank, FoodSolution, HabitatFoundation, HabitatTest, JukeBox, SeaCrosser), with `AlterraVendingMachine` next to it.
 
 The old code stays here as reference and is not compiled by the new project. Its vending machine, auto breeder tank and jukebox are planned to return later, rewritten on the current toolchain.
 
