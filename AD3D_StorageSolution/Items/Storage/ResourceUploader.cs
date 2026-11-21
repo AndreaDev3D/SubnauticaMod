@@ -73,7 +73,9 @@ namespace AD3D_StorageSolution.Items.Storage
             constructable.allowedInSub = true;
             constructable.deconstructionAllowed = true;
             constructable.forceUpright = false;
-            constructable.rotationEnabled = true;
+            // Off for wall items, like the game's own: the builder turns a rotatable item about the vertical axis, which swings
+            // a wall item's front sideways, and Snap Builder lays any rotatable, non-upright item flat against the wall.
+            constructable.rotationEnabled = false;
         }
 
         private void SetupStorage(GameObject prefab)
