@@ -22,7 +22,7 @@ namespace AD3D_LightSolution.Runtime
         private DataItem DbItem => Plugin.ModData.SwitchItemList.FirstOrDefault(w => w.Id == Id);
 
         private Light _light;
-        private Light Light => _light ??= GameObjectFinder.FindByName(gameObject, "LightItem").GetComponent<Light>();
+        private Light Light => _light ??= GameObjectFinder.FindByName(gameObject, "LightItem")?.GetComponent<Light>();
 
         private int SyncCode;
         private bool IsEnabled;
@@ -39,14 +39,18 @@ namespace AD3D_LightSolution.Runtime
             InitDb();
             ApplyLightSettings(SyncCode, IsEnabled, LightColor, Intensity);
 
+            // A light with no power relay in reach (built away from a base) has nothing to listen to: it keeps its
+            // own on/off state and draws no power
             powerRelay = PowerSource.FindRelay(base.transform);
+            if (powerRelay != null)
+            {
 #if BZ
-            powerRelay.powerStatusEvent.AddHandler(this, OnPowerStatus);
+                powerRelay.powerStatusEvent.AddHandler(this, OnPowerStatus);
 #else
-            powerRelay.powerUpEvent.AddHandler(this, OnPowerStatus);
-            powerRelay.powerDownEvent.AddHandler(this, OnPowerStatus);
+                powerRelay.powerUpEvent.AddHandler(this, OnPowerStatus);
+                powerRelay.powerDownEvent.AddHandler(this, OnPowerStatus);
 #endif
-
+            }
 
             InvokeRepeating("RequestLight", 0, 5);
         }
@@ -90,8 +94,11 @@ namespace AD3D_LightSolution.Runtime
 
         private void UpdateLightComponent()
         {
-            Light.intensity = IsEnabled ? Intensity : 0.0f;
-            Light.color = LightColor;
+            var light = Light;
+            if (light == null)
+                return;
+            light.intensity = IsEnabled ? Intensity : 0.0f;
+            light.color = LightColor;
         }
 
         private void UpdateMaterials()
