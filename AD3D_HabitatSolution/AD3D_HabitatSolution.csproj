@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<TargetFramework>net472</TargetFramework>
+		<AssemblyName>AD3D_HabitatSolution</AssemblyName>
+		<Version>1.0.0</Version>
+		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+		<LangVersion>11</LangVersion>
+		<RootNamespace>AD3D_HabitatSolution</RootNamespace>
+
+		<RestoreAdditionalProjectSources>
+			https://api.nuget.org/v3/index.json;
+			https://nuget.bepinex.dev/v3/index.json;
+		</RestoreAdditionalProjectSources>
+
+		<Platforms>AnyCPU</Platforms>
+
+		<Configurations>BZ;SN</Configurations>
+
+		<!-- The folder also holds the old QMods-era Habitat Solution (BO/, QPatch.cs, DeepEngine.cs, Properties/),
+		     kept as reference. Only the folders listed below are compiled. -->
+		<EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+		<GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<Compile Include="Plugin.cs" />
+		<Compile Include="Data\**\*.cs" />
+		<Compile Include="Items\**\*.cs" />
+		<Compile Include="Runtime\**\*.cs" />
+		<Compile Include="Patches\**\*.cs" />
+	</ItemGroup>
+
+	<ItemGroup Condition="'$(TargetFramework.TrimEnd(`0123456789`))' == 'net'">
+		<PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.2" PrivateAssets="all" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<Folder Include="Assets\" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\AD3D_Common\AD3D_Common.csproj" />
+	</ItemGroup>
+
+	<Import Project="..\References.targets" />
+	<Import Project="..\SharedPostBuild.targets" />
+</Project>
