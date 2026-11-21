@@ -1,4 +1,5 @@
-﻿using Nautilus.Extensions;
+﻿using AD3D_StorageSolution.Data;
+using Nautilus.Extensions;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -34,6 +35,7 @@ namespace AD3D_StorageSolution.Runtime
         private float panelwidth;
         private Coroutine _scrollCoroutine;
         public float scrollDuration = 0.25f;
+        private MonitorSort _sortedBy;
 
         public void Init(GameObject itemButtonPrefab)
         {
@@ -73,6 +75,13 @@ namespace AD3D_StorageSolution.Runtime
             btnRight.onClick.AddListener(PreviousPage);
 
             RefreshList();
+        }
+
+        private void Update()
+        {
+            // the sorting was changed in the mod options
+            if (Plugin.ModConfig.MonitorSorting != _sortedBy)
+                RefreshList();
         }
 
         private void PreviousPage()
@@ -153,6 +162,8 @@ namespace AD3D_StorageSolution.Runtime
                 GlobalItemList.Add(new ItemAndCount { TechType = kvp.Key, Count = kvp.Value });
             }
 
+            SortItems();
+
             if (InnerPanel != null)
             {
                 foreach (Transform child in InnerPanel)
@@ -192,6 +203,29 @@ namespace AD3D_StorageSolution.Runtime
             }
         }
 
+        // Name and Amount give a fixed order; Off keeps the order the storages were found in
+        private void SortItems()
+        {
+            _sortedBy = Plugin.ModConfig.MonitorSorting;
+            if (_sortedBy == MonitorSort.Off)
+                return;
+
+            var names = new Dictionary<TechType, string>();
+            foreach (var item in GlobalItemList)
+                names[item.TechType] = Language.main.Get(item.TechType);
+
+            var byAmount = _sortedBy == MonitorSort.Amount;
+            GlobalItemList.Sort((a, b) =>
+            {
+                if (byAmount && a.Count != b.Count)
+                    return b.Count.CompareTo(a.Count);
+                var byName = string.Compare(names[a.TechType], names[b.TechType], StringComparison.CurrentCultureIgnoreCase);
+                return byName != 0 ? byName : a.TechType.CompareTo(b.TechType);
+            });
+        }
+
+        // Hands over the stored item itself, so it keeps its state (a battery its charge, food its decay, a tool its
+        // battery). Destroying it and spawning a new one of the same type gave back a fresh, fully charged item.
         public void OnItemButtonClicked(ItemAndCount item, Text textComponent)
         {
             if (item.Count <= 0) return;
@@ -201,19 +235,26 @@ namespace AD3D_StorageSolution.Runtime
             {
                 if (controller.container == null) continue;
 
-                if (controller.container.Contains(item.TechType))
+                var stored = controller.container.GetItems(item.TechType);
+                if (stored == null || stored.Count == 0) continue;
+
+                var inventoryItem = stored[stored.Count - 1];
+                if (!Inventory.main.HasRoomFor(inventoryItem.item))
                 {
-                    if (controller.container.DestroyItem(item.TechType))
+                    ErrorMessage.AddMessage(Language.main.Get("InventoryFull"));
+                    return;
+                }
+
+                // the game's own move between containers: it takes the item out of the storage first
+                if (((IItemsContainer)Inventory.main.container).AddItem(inventoryItem))
+                {
+                    item.Count--;
+
+                    if (textComponent != null)
                     {
-                        CraftData.AddToInventory(item.TechType);
-                        item.Count--;
-                        
-                        if (textComponent != null)
-                        {
-                            textComponent.text = item.Count.ToString();
-                        }
-                        break;
+                        textComponent.text = item.Count.ToString();
                     }
+                    break;
                 }
             }
         }

@@ -20,12 +20,14 @@ namespace AD3D_StorageSolution
 
         public static AssetBundle AssetBundle { get; private set; }
         public static ModData ModData { get; private set; }
+        public static ModConfig ModConfig { get; private set; }
 
         private void Awake()
         {
             AssetBundle = Helper.GetAssetBundle(Assembly.Location, "storagesolution.asset");
             
             ModData = Nautilus.Handlers.SaveDataHandler.RegisterSaveDataCache<ModData>();
+            ModConfig = Nautilus.Handlers.OptionsPanelHandler.RegisterModOptions<ModConfig>();
 
             // set project-scoped logger instance
             Logger = base.Logger;
