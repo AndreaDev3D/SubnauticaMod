@@ -16,7 +16,10 @@ namespace AD3D_HabitatSolution.Items.Furniture
         public PrefabInfo PrefabInfo { get; }
         public RecipeData RecipeData { get; }
 
-        public Action<GameObject> Configure;   // per-prefab components, set in Plugin.cs
+        public CustomPrefab CustomPrefab { get; }   // for gadgets (a craft tree, ...) added before Register()
+
+        public Action<GameObject> Configure;                     // per-prefab components, set in Plugin.cs
+        public Func<GameObject, IEnumerator> ConfigureAsync;     // same, for what needs another prefab loaded first
 
         public FurniturePrefab(string classID, string friendlyName, string description, RecipeData recipeData)
         {
@@ -25,6 +28,7 @@ namespace AD3D_HabitatSolution.Items.Furniture
                 .WithTechType(classID, friendlyName, description, unlockAtStart: true)
                 .WithIcon(icon != null ? ImageUtils.LoadSpriteFromTexture(icon) : SpriteManager.Get(TechType.Titanium));
             RecipeData = recipeData;
+            CustomPrefab = new CustomPrefab(PrefabInfo);
         }
 
         public static bool InBundle(string classID)
@@ -34,11 +38,10 @@ namespace AD3D_HabitatSolution.Items.Furniture
 
         public void Register()
         {
-            var customPrefab = new CustomPrefab(PrefabInfo);
-            customPrefab.SetGameObject(GetGameObject);
-            customPrefab.SetRecipe(RecipeData);
-            customPrefab.SetPdaGroupCategory(TechGroup.InteriorModules, TechCategory.InteriorModule);
-            customPrefab.Register();
+            CustomPrefab.SetGameObject(GetGameObject);
+            CustomPrefab.SetRecipe(RecipeData);
+            CustomPrefab.SetPdaGroupCategory(TechGroup.InteriorModules, TechCategory.InteriorModule);
+            CustomPrefab.Register();
         }
 
         private IEnumerator GetGameObject(IOut<GameObject> result)
@@ -60,6 +63,8 @@ namespace AD3D_HabitatSolution.Items.Furniture
 #endif
 
             Configure?.Invoke(prefab);
+            if (ConfigureAsync != null)
+                yield return ConfigureAsync(prefab);
 
             // a buildable in the Cyclops drifts if any rigidbody is left on it
             foreach (var rb in prefab.GetComponentsInChildren<Rigidbody>(true))

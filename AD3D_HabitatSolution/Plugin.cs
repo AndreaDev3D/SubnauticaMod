@@ -4,6 +4,7 @@ using AD3D_HabitatSolution.Items.Furniture;
 using BepInEx;
 using BepInEx.Logging;
 using HarmonyLib;
+using Nautilus.Assets.Gadgets;
 using Nautilus.Crafting;
 using Nautilus.Handlers;
 using System.Collections.Generic;
@@ -81,11 +82,11 @@ namespace AD3D_HabitatSolution
             else
                 Logger.LogInfo("Habitat_Fridge is not in the bundle yet: the Fridge is not available");
 
-            // Work in progress: the model can be placed to judge its size and look. It does not cook yet.
+            // A cooking station with the Fabricator's food menu. New dishes come later.
             if (FurniturePrefab.InBundle("Habitat_Kitchen"))
             {
-                new FurniturePrefab("Habitat_Kitchen", "Kitchen",
-                    "A cooking station. Work in progress: it can be placed, but it does not cook yet.",
+                var kitchen = new FurniturePrefab("Habitat_Kitchen", "Kitchen",
+                    "A cooking station: cooks and cures fish and purifies water, with the base's power.",
                     new RecipeData
                     {
                         craftAmount = 1,
@@ -94,7 +95,11 @@ namespace AD3D_HabitatSolution
                             new Ingredient(TechType.Titanium, 4),
                             new Ingredient(TechType.CopperWire, 1),
                         }
-                    }).Register();
+                    });
+                KitchenStation.AddFoodMenu(kitchen.CustomPrefab.CreateFabricator(out CraftTree.Type kitchenTree));
+                kitchen.Configure = prefab => KitchenStation.Configure(prefab, kitchenTree);
+                kitchen.ConfigureAsync = KitchenStation.ConfigureAsync;
+                kitchen.Register();
             }
             else
                 Logger.LogInfo("Habitat_Kitchen is not in the bundle yet: the Kitchen is not available");
