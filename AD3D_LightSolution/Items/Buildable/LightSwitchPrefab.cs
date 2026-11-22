@@ -58,10 +58,23 @@ namespace AD3D_LightSolution.Items.Buildable
             MaterialUtils.ApplySNShaders(prefab);
 
             SetupConstructable(prefab);
+            FaceOutOfTheWall(prefab);
             prefab.AddComponent<LightSwitch>();
 
             return prefab;
         }
+        // The game places a wall item with its +Z pointing out of the wall, and the switch's face is on -Z in the
+        // bundle: everything under the root is turned half a turn about the vertical, once.
+        private static void FaceOutOfTheWall(GameObject prefab)
+        {
+            foreach (Transform child in prefab.transform)
+            {
+                var position = child.localPosition;
+                child.localPosition = new Vector3(-position.x, position.y, -position.z);
+                child.localRotation = Quaternion.Euler(0f, 180f, 0f) * child.localRotation;
+            }
+        }
+
         private void SetupConstructable(GameObject prefab)
         {
             var rootModel = prefab.SearchChild("model");
