@@ -133,8 +133,11 @@ namespace AD3D_LightSolution.Runtime
 
         public void OnHandClick(GUIHand hand)
         {
+            var record = DbItem;
+            if (record == null)
+                return;   // no record yet while the light is still being built
             SyncCode = GetSyncCodeFromClipboard();
-            DbItem.SetSyncCode(SyncCode);
+            record.SetSyncCode(SyncCode);
             Plugin.ModData.Save();
             OnSyncLight?.Invoke();
         }

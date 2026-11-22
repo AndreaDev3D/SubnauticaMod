@@ -22,7 +22,7 @@ namespace AD3D_LightSolution.Runtime
 
         // Ingame
         private static readonly System.Reflection.FieldInfo _isLightsOnField = typeof(SubRoot).GetField("subLightsOn", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
-        public int SyncCode => DbItem.SyncCode;
+        public int SyncCode => DbItem?.SyncCode ?? 0;   // no record yet while the switch is still being built
         public bool IsEnabled { get; private set; }
         public bool IsBaseEnabled { get; private set; }
         public Color LightColor { get; private set; }
