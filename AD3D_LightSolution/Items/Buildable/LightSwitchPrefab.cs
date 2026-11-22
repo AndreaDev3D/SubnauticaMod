@@ -75,7 +75,8 @@ namespace AD3D_LightSolution.Items.Buildable
             constructable.allowedInSub = true;
             constructable.deconstructionAllowed = true;
             constructable.forceUpright = true;
-            constructable.rotationEnabled = true;
+            // a wall item must not be rotatable: the rotate keys, and Snap Builder, can turn it upside down (issue 6)
+            constructable.rotationEnabled = false;
             constructable.placeDefaultDistance = 1f;
             constructable.placeMinDistance = 0.1f;
             constructable.placeMaxDistance = 5f;

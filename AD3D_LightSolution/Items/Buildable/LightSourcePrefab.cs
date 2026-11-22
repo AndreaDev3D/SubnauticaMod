@@ -84,6 +84,8 @@ namespace AD3D_LightSolution.Items.Buildable
             switch (_IsWallMounted)
             {
                 case LightSourceItemType.Wall:
+                    // a wall item must not be rotatable: the rotate keys, and Snap Builder, can turn it upside down (issue 6)
+                    constructable.rotationEnabled = false;
                     constructable.allowedOutside = true;
                     constructable.allowedOnCeiling = false;
                     constructable.allowedOnGround = false;
