@@ -28,17 +28,31 @@ namespace AD3D_HabitatSolution.Runtime
         private float _lastGameTime = -1f;   // game time the food was last frozen at; below zero while not cooling
         private float _sinceTick;
         private bool _hooked;
+        private GlowControl _glow;
 
         public bool IsCooling { get; private set; }
+
+        // every fridge in the loaded world, for the Kitchen's pantry
+        public static readonly List<FridgeController> All = new List<FridgeController>();
+
+        public ItemsContainer Container => _storage != null ? _storage.container : null;
+
+        private void OnEnable() => All.Add(this);
+
+        private void OnDisable() => All.Remove(this);
 
         private void Start()
         {
             // a buildable in the Cyclops drifts if a rigidbody comes back on it
+            // only the buildable's own: the food stored inside must keep its rigidbody, or it cannot be held or dropped properly
+            // once it is taken out
             foreach (var rb in GetComponentsInChildren<Rigidbody>(true))
-                Destroy(rb);
+                if (rb.GetComponentInParent<Pickupable>() == null)
+                    Destroy(rb);
 
             _storage = GetComponent<StorageContainer>();
             _identifier = GetComponent<PrefabIdentifier>();
+            _glow = new GlowControl(transform.GetChild(0).gameObject);
             var door = gameObject.FindByName(DoorName);
             if (door != null)
             {
@@ -120,6 +134,7 @@ namespace AD3D_HabitatSolution.Runtime
 
             IsCooling = powered;
             _storage.hoverText = powered ? HoverText : HoverTextNoPower;
+            _glow?.Set(powered ? 1f : 0f);   // display, vent lights and interior light go dark without power
             Remember(now);
         }
 

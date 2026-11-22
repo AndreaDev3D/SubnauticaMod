@@ -1,9 +1,9 @@
 ManifestFileVersion: 0
-CRC: 129279164
+CRC: 459954835
 Hashes:
   AssetFileHash:
     serializedVersion: 2
-    Hash: 9d0dd7b0a99fa3850ca8976546c5195c
+    Hash: 7ac0f0a090779228990810b7bd2d5bf8
   TypeTreeHash:
     serializedVersion: 2
     Hash: bb28e223b524cc6b7637a7337cb8f8b5
@@ -29,8 +29,24 @@ ClassTypes:
   Script: {instanceID: 0}
 SerializeReferenceClassIdentifiers: []
 Assets:
+- Assets/Habitat Solution/Icons/Habitat_PeeperStew.png
 - Assets/Habitat Solution/Prefabs/Habitat_Fridge.prefab
+- Assets/Habitat Solution/Prefabs/Food/Habitat_PeeperStew.prefab
+- Assets/Habitat Solution/Prefabs/Food/Habitat_PotatoMash.prefab
+- Assets/Habitat Solution/Icons/Habitat_ReginaldChowder.png
 - Assets/Habitat Solution/Icons/Habitat_Fridge.png
 - Assets/Habitat Solution/Icons/Habitat_Kitchen.png
+- Assets/Habitat Solution/Prefabs/Food/Habitat_ReginaldChowder.prefab
+- Assets/Habitat Solution/Icons/Habitat_DeepSashimiBento.png
 - Assets/Habitat Solution/Prefabs/Habitat_Kitchen.prefab
+- Assets/Habitat Solution/Icons/Habitat_PotatoMash.png
+- Assets/Habitat Solution/Prefabs/Food/Habitat_PeeperNigiriBento.prefab
+- Assets/Habitat Solution/Prefabs/Food/Habitat_ReefMakiBento.prefab
+- Assets/Habitat Solution/Prefabs/Food/Habitat_BladderfishBroth.prefab
+- Assets/Habitat Solution/Icons/Habitat_MelonSalad.png
+- Assets/Habitat Solution/Prefabs/Food/Habitat_DeepSashimiBento.prefab
+- Assets/Habitat Solution/Prefabs/Food/Habitat_MelonSalad.prefab
+- Assets/Habitat Solution/Icons/Habitat_PeeperNigiriBento.png
+- Assets/Habitat Solution/Icons/Habitat_ReefMakiBento.png
+- Assets/Habitat Solution/Icons/Habitat_BladderfishBroth.png
 Dependencies: []

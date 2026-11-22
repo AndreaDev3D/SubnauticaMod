@@ -86,7 +86,7 @@ namespace AD3D_HabitatSolution
             if (FurniturePrefab.InBundle("Habitat_Kitchen"))
             {
                 var kitchen = new FurniturePrefab("Habitat_Kitchen", "Kitchen",
-                    "A cooking station: cooks and cures fish and purifies water, with the base's power.",
+                    "A cooking station: cooks and cures fish, purifies water and makes dishes, with the base's power. It takes ingredients from your inventory, its own cupboards and the fridges in the same base.",
                     new RecipeData
                     {
                         craftAmount = 1,
@@ -96,7 +96,9 @@ namespace AD3D_HabitatSolution
                             new Ingredient(TechType.CopperWire, 1),
                         }
                     });
-                KitchenStation.AddFoodMenu(kitchen.CustomPrefab.CreateFabricator(out CraftTree.Type kitchenTree));
+                var menu = kitchen.CustomPrefab.CreateFabricator(out CraftTree.Type kitchenTree);
+                KitchenStation.AddFoodMenu(menu);
+                Items.Food.Dishes.RegisterAll(menu);
                 kitchen.Configure = prefab => KitchenStation.Configure(prefab, kitchenTree);
                 kitchen.ConfigureAsync = KitchenStation.ConfigureAsync;
                 kitchen.Register();
