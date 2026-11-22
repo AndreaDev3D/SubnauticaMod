@@ -16,8 +16,11 @@ namespace AD3D_StorageSolution.Runtime
 
         public void Start()
         {
+            // only the buildable's own: the items stored inside must keep its rigidbody, or it cannot be held or dropped properly
+            // once it is taken out
             foreach (var rb in GetComponentsInChildren<Rigidbody>(true))
-                Destroy(rb);
+                if (rb.GetComponentInParent<Pickupable>() == null)
+                    Destroy(rb);
 
             Icon = gameObject.FindComponentByName<Image>("Icon");
             _prefabIdentifier = GetComponentInParent<PrefabIdentifier>();

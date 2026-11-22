@@ -56,8 +56,11 @@ namespace AD3D_StorageSolution.Runtime
 
         private void Start()
         {
+            // only the buildable's own: any item parented under it must keep its rigidbody, or it cannot be held or dropped properly
+            // once it is taken out
             foreach (var rb in GetComponentsInChildren<Rigidbody>(true))
-                Destroy(rb);
+                if (rb.GetComponentInParent<Pickupable>() == null)
+                    Destroy(rb);
 
             panelwidth = InnerPanelRect.rect.width;
             stepVector = new Vector3(panelwidth / GridX, 0);
