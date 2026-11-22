@@ -52,7 +52,13 @@ namespace AD3D_VehicleSolution
         {
             // only once the bundle has its prefab
             if (Items.BelugaPrefab.InBundle())
-                new Items.BelugaPrefab().Register();
+            {
+                var beluga = new Items.BelugaPrefab();
+                beluga.Register();
+                if (!beluga.HasOwnIcon)
+                    StartCoroutine(Items.BelugaPrefab.RegisterSeamothIcon());
+                LanguageHandler.SetLanguageLine(BelugaSettings.HandLabel, BelugaSettings.HandLabel);
+            }
             else
                 Logger.LogInfo($"{BelugaSettings.ClassId} is not in the bundle yet: the {BelugaSettings.DisplayName} is not available");
         }

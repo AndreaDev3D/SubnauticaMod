@@ -43,6 +43,7 @@ namespace AD3D_VehicleSolution.Items
         public static void Convert(GameObject rootGo, GameObject artPrefab)
         {
             Report.Clear();
+            BelugaDiagnostics.Reset();   // every load of the prefab writes a fresh file
             var root = rootGo.transform;
             var seamoth = rootGo.GetComponent<SeaMoth>();
             if (seamoth == null)
@@ -56,6 +57,16 @@ namespace AD3D_VehicleSolution.Items
             var seamothRenderers = rootGo.GetComponentsInChildren<Renderer>(true);
             var seamothColliders = rootGo.GetComponentsInChildren<Collider>(true);
             var seamothCanvases = rootGo.GetComponentsInChildren<Canvas>(true);
+
+            // The Seamoth's animator raises the "player entered" animation event (ForwardOnPlayerEntered ->
+            // SeaMoth.OnPlayerEntered -> playerFullyEntered). With its renderers off, a culling animator would stop and
+            // the event would never come, leaving the exit key dead; so it always animates.
+            foreach (var animator in rootGo.GetComponentsInChildren<Animator>(true))
+            {
+                var was = animator.cullingMode;
+                animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                Log($"Seamoth Animator at {Geometry.Path(animator.transform, root)}: cullingMode {was} -> {animator.cullingMode}");
+            }
 
             var keepVisible = new HashSet<Renderer>();
             foreach (var vl in rootGo.GetComponentsInChildren<VFXVolumetricLight>(true))
@@ -102,8 +113,10 @@ namespace AD3D_VehicleSolution.Items
             }
             foreach (var animator in art.GetComponentsInChildren<Animator>(true))
             {
-                animator.enabled = false;   // an FBX import Animator: the parts are moved by BelugaController
-                Detail($"disabled the model's Animator at {Geometry.Path(animator.transform, root)}");
+                // an FBX import Animator: the parts are moved by BelugaController. Destroyed, not disabled, so nothing
+                // that enables animators (or finds one with GetComponentInChildren) can wake it and fight the controller.
+                Detail($"destroyed the model's Animator at {Geometry.Path(animator.transform, root)}");
+                Object.DestroyImmediate(animator);
             }
             var ownColliders = art.GetComponentsInChildren<Collider>(true);
             foreach (var c in ownColliders)
@@ -132,9 +145,14 @@ namespace AD3D_VehicleSolution.Items
             }
             Transform P(string name) => parts.TryGetValue(name, out var t) ? t : null;
             Log($"parts found: {S.AllParts.Length - missing.Count}/{S.AllParts.Length}" + (missing.Count > 0 ? $"; missing: {string.Join(", ", missing)}" : ""));
-            foreach (var name in S.AllParts)
-                if (P(name) != null)
-                    Detail($"{name} -> {Geometry.Path(P(name), root)} at {Geometry.V(root.InverseTransformPoint(P(name).position))}");
+            var optionalFound = new List<string>();
+            foreach (var name in S.OptionalParts)
+            {
+                parts[name] = Geometry.FindPart(model, name);
+                if (parts[name] != null)
+                    optionalFound.Add(name);
+            }
+            Log($"optional parts found: {(optionalFound.Count > 0 ? string.Join(", ", optionalFound) : "none")} (a missing one keeps the Seamoth's position)");
 
             // ---------------------------------------------------------- dock point
             if (S.AlignDockPoint && P(S.Dock) != null && seamothHasBounds)
@@ -149,6 +167,11 @@ namespace AD3D_VehicleSolution.Items
                 else
                     Warn($"VB_Dock is {shift.magnitude:0.00} m from the Seamoth's top {Geometry.V(seamothTop)}: more than {S.MaxDockShift} m, model not shifted");
             }
+
+            // the parts where they end up (after the dock shift), in vehicle space
+            foreach (var name in S.AllParts.Concat(S.OptionalParts))
+                if (P(name) != null)
+                    Detail($"{name} -> {Geometry.Path(P(name), root)} at {Geometry.V(root.InverseTransformPoint(P(name).position))}");
 
             // ---------------------------------------------------------- the Seamoth's renderers
             var hidden = new List<Renderer>();
@@ -211,16 +234,41 @@ namespace AD3D_VehicleSolution.Items
             }
             Log($"Seamoth colliders switched off: {hiddenColliders.Count}; kept: {functional.Count}");
 
+            // the model's colliders take the layer the Seamoth's solid hull used (the bundle's layers are the Unity
+            // project's, which need not match the game's)
+            if (replaceColliders)
+            {
+                var hullLayers = hiddenColliders.Where(c => !c.isTrigger).GroupBy(c => c.gameObject.layer).OrderByDescending(g => g.Count()).ToList();
+                if (hullLayers.Count > 0)
+                {
+                    var layer = hullLayers[0].Key;
+                    Detail("Seamoth solid hull collider layers: " + string.Join(", ", hullLayers.Select(g => $"{LayerMask.LayerToName(g.Key)} ({g.Key}) x{g.Count()}")));
+                    var objects = new HashSet<GameObject>(ownColliders.Select(c => c.gameObject));
+                    if (colliders != null)
+                        objects.Add(colliders.gameObject);
+                    foreach (var go in objects)
+                        go.layer = layer;
+                    Log($"model collider objects ({objects.Count}) -> layer '{LayerMask.LayerToName(layer)}' ({layer}), the Seamoth hull's most common");
+                }
+                else
+                    Warn("no solid Seamoth hull collider to take a layer from: the model's colliders keep their own layers");
+            }
+
             // Vehicle.collisionModel (private): the objects the game deactivates while docked or grabbed
             var collisionField = replaceColliders ? AccessTools.Field(typeof(Vehicle), "collisionModel") : null;
             if (!replaceColliders)
                 Log("Vehicle.collisionModel and disableDockedColliders left as the Seamoth has them");
             else if (collisionField != null)
             {
+                // appended, not replaced: whatever else the game switches with it (its own collision objects, which
+                // stay off anyway) keeps being handled the game's way
                 var old = collisionField.GetValue(seamoth) as GameObject[];
                 Detail("Vehicle.collisionModel was: " + (old == null ? "(null)" : string.Join(", ", old.Select(g => g != null ? Geometry.Path(g.transform, root) : "(null)"))));
-                collisionField.SetValue(seamoth, colliders != null ? new[] { colliders.gameObject } : new GameObject[0]);
-                Log($"Vehicle.collisionModel -> {(colliders != null ? Geometry.Path(colliders, root) : "(empty)")}");
+                var list = old ?? new GameObject[0];
+                if (colliders != null)
+                    list = new[] { colliders.gameObject }.Concat(list).ToArray();
+                collisionField.SetValue(seamoth, list);
+                Log($"Vehicle.collisionModel: {(colliders != null ? Geometry.Path(colliders, root) + " added" : "nothing added (no Collider child)")}; {list.Length} objects");
             }
             else
                 Warn("Vehicle.collisionModel not found (game update?): the model's colliders stay on while docked");
@@ -328,10 +376,21 @@ namespace AD3D_VehicleSolution.Items
             else if (P(S.PowerCell) == null)
                 Warn("no VB_PowerCell: the power cell slot stays where the Seamoth has it");
 
-            if (seamoth.storageInputs != null)
-                foreach (var si in seamoth.storageInputs)
-                    if (si != null)
-                        Detail($"storage module input slot {si.slotID}: {Geometry.Path(si.transform, root)} (left where the Seamoth has it)");
+            MoveStorageInputs(seamoth, root, P(S.ModuleStorageL), P(S.ModuleStorageR), pins);
+            MoveTorpedoTubes(seamoth, root, P(S.Torpedo), pins);
+
+            // every click target the Beluga has: a trigger is only clickable on the Useable layer (Targeting.Filter)
+            foreach (var c in functional)
+            {
+                var target = HandTargetOf(c.transform, root);
+                if (target == null)
+                    continue;
+                var ok = !c.isTrigger || c.gameObject.layer == LayerID.Useable;
+                if (ok)
+                    Detail($"click target {Geometry.Path(c.transform, root)} ({target.GetType().Name}): trigger={c.isTrigger} layer={LayerMask.LayerToName(c.gameObject.layer)}");
+                else
+                    Warn($"click target {Geometry.Path(c.transform, root)} ({target.GetType().Name}) is a trigger on layer '{LayerMask.LayerToName(c.gameObject.layer)}', not Useable: the game will not offer it (left as the Seamoth has it)");
+            }
 
             // ---------------------------------------------------------- bubbles
             if (S.MoveBubblesToProps && seamoth.bubbles != null && P(S.PropL) != null && P(S.PropR) != null)
@@ -340,6 +399,12 @@ namespace AD3D_VehicleSolution.Items
                 pins.Add(seamoth.bubbles.transform);
                 Detail($"bubbles {Geometry.Path(seamoth.bubbles.transform, root)} moved between the propellers");
             }
+
+            // ---------------------------------------------------------- hover text
+            // Vehicle.OnHandHover shows handLabel through Language (translate: true); the key is registered in Plugin,
+            // and a missing key would show as is
+            Log($"Vehicle.handLabel '{seamoth.handLabel}' -> '{S.HandLabel}'");
+            seamoth.handLabel = S.HandLabel;
 
             // ---------------------------------------------------------- stats
             var f0 = seamoth.forwardForce;
@@ -624,6 +689,83 @@ namespace AD3D_VehicleSolution.Items
             Log($"headlights moved to the lamp markers: {count} (toggled by the Seamoth's own ToggleLights)");
         }
 
+        // SeaMoth.storageInputs: the storage module flaps and their click boxes, two a side. Each side moves as a group
+        // (keeping the spacing of its slots) so its centre lands on VB_ModuleStorageL/R.
+        private static void MoveStorageInputs(SeaMoth seamoth, Transform root, Transform left, Transform right, List<Transform> pins)
+        {
+            var inputs = (seamoth.storageInputs ?? new SeamothStorageInput[0]).Where(si => si != null).ToList();
+            if (inputs.Count == 0)
+            {
+                Warn("SeaMoth.storageInputs is empty: no storage module flaps to place");
+                return;
+            }
+            Vector3 Centre(SeamothStorageInput si) => si.collider != null ? Geometry.ColliderCentre(si.collider) : si.transform.position;
+
+            foreach (var isLeft in new[] { true, false })
+            {
+                var name = isLeft ? S.ModuleStorageL : S.ModuleStorageR;
+                var marker = isLeft ? left : right;
+                var group = inputs.Where(si => root.InverseTransformPoint(Centre(si)).x < 0f == isLeft).ToList();
+                if (group.Count == 0)
+                    continue;
+                var slots = string.Join(", ", group.Select(si => si.slotID));
+                if (marker == null)
+                {
+                    Log($"no {name}: storage module slots {slots} stay where the Seamoth has them");
+                    foreach (var si in group)
+                        Detail($"storage module input slot {si.slotID}: {Geometry.Path(si.transform, root)} at {Geometry.V(root.InverseTransformPoint(Centre(si)))}");
+                    continue;
+                }
+                var centre = Vector3.zero;
+                foreach (var si in group)
+                    centre += Centre(si);
+                centre /= group.Count;
+                var delta = marker.position - centre;
+                foreach (var si in group)
+                {
+                    si.transform.position += delta;
+                    pins.Add(si.transform);
+                    if (si.collider != null && !si.collider.transform.IsChildOf(si.transform))
+                    {
+                        si.collider.transform.position += delta;
+                        pins.Add(si.collider.transform);
+                    }
+                    Detail($"storage module input slot {si.slotID}: {Geometry.Path(si.transform, root)} now at {Geometry.V(root.InverseTransformPoint(Centre(si)))}");
+                }
+                Log($"storage module slots {slots} moved by {Geometry.V(root.InverseTransformVector(delta))} to {name}");
+            }
+        }
+
+        // SeaMoth.torpedoTubeLeft/Right: only their positions are used (Vehicle.TorpedoShot aims along the camera).
+        // Both move together so their midpoint lands on VB_Torpedo.
+        private static void MoveTorpedoTubes(SeaMoth seamoth, Transform root, Transform marker, List<Transform> pins)
+        {
+            var tubes = new[] { seamoth.torpedoTubeLeft, seamoth.torpedoTubeRight }.Where(t => t != null).Distinct().ToList();
+            if (tubes.Count == 0)
+            {
+                Warn("the Seamoth has no torpedo tubes set");
+                return;
+            }
+            if (marker == null)
+            {
+                Log($"no {S.Torpedo}: torpedoes leave from the Seamoth's tubes " + string.Join(", ", tubes.Select(t => Geometry.V(root.InverseTransformPoint(t.position)))));
+                return;
+            }
+            var mid = Vector3.zero;
+            foreach (var t in tubes)
+                mid += t.position;
+            mid /= tubes.Count;
+            var delta = marker.position - mid;
+            foreach (var t in tubes)
+            {
+                // a tube under another one moves with it
+                if (!tubes.Any(o => o != t && t.IsChildOf(o)))
+                    t.position += delta;
+                pins.Add(t);
+            }
+            Log($"torpedo tubes moved by {Geometry.V(root.InverseTransformVector(delta))} to {S.Torpedo}: " + string.Join(", ", tubes.Select(t => $"{Geometry.Path(t, root)} {Geometry.V(root.InverseTransformPoint(t.position))}")));
+        }
+
         private static StorageContainer MakeCargoBay(GameObject rootGo, Transform root, Transform art, Transform marker)
         {
             // the items' root is a direct child of the prefab root, or the saved items lose their parent on load
@@ -646,6 +788,8 @@ namespace AD3D_VehicleSolution.Items
             var door = new GameObject("BelugaCargoDoor");
             door.transform.SetParent(root, false);
             door.transform.localPosition = at;
+            // a trigger is only a click target on the Useable layer (Targeting.Filter); a solid box would block the player
+            door.layer = LayerID.Useable;
             var box = door.AddComponent<BoxCollider>();
             box.isTrigger = true;
             box.size = Vector3.one * S.StorageClickBoxSize;
@@ -660,7 +804,7 @@ namespace AD3D_VehicleSolution.Items
             container.preventDeconstructionIfNotEmpty = false;
             if (container.onUse == null)
                 container.onUse = new StorageContainer.UseEvent();
-            Log($"cargo bay {S.StorageWidth}x{S.StorageHeight} at {Geometry.V(at)}, items under {Geometry.Path(storageRoot.transform, root)} (ChildObjectIdentifier '{identifier.ClassId}')");
+            Log($"cargo bay {S.StorageWidth}x{S.StorageHeight} at {Geometry.V(at)}, click box trigger on layer '{LayerMask.LayerToName(door.layer)}' ({door.layer}), items under {Geometry.Path(storageRoot.transform, root)} (ChildObjectIdentifier '{identifier.ClassId}')");
             return container;
         }
     }

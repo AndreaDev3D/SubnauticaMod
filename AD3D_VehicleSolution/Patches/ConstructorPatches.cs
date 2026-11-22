@@ -22,9 +22,10 @@ namespace AD3D_VehicleSolution.Patches
         [HarmonyPrefix]
         public static void CraftPrefix(TechType techType) => _craftingBeluga = IsBeluga(techType);
 
+        // a finalizer, not a postfix: it runs even when Craft throws, so the flag never sticks
         [HarmonyPatch(typeof(ConstructorInput), "Craft")]
-        [HarmonyPostfix]
-        public static void CraftPostfix() => _craftingBeluga = false;
+        [HarmonyFinalizer]
+        public static void CraftFinalizer() => _craftingBeluga = false;
 
         // ConstructorInput.ReturnValidCraftingPosition(Vector3): the Seamoth skips it, so does the Beluga
         [HarmonyPatch(typeof(ConstructorInput), "ReturnValidCraftingPosition")]

@@ -17,9 +17,12 @@ namespace AD3D_VehicleSolution.Runtime
     // the player was put on leaving.
     public static class BelugaDiagnostics
     {
-        private static string _path;   // set once the file has been written this session
+        private static string _path;   // set once the file has been written for the current prefab
 
         public static string FilePath => Path.Combine(Plugin.PluginFolder, S.DiagnosticsFile);
+
+        // called by each conversion of the prefab (each load of a save): the next Beluga spawned writes a fresh file
+        public static void Reset() => _path = null;
 
         private static bool Wanted => Plugin.ModConfig != null && Plugin.ModConfig.WriteDiagnostics;
 
@@ -42,7 +45,7 @@ namespace AD3D_VehicleSolution.Runtime
                 VehicleFields(sb, beluga);
                 sb.AppendLine();
                 sb.AppendLine("== Markers (vehicle space) ==");
-                foreach (var name in S.AllParts)
+                foreach (var name in S.AllParts.Concat(S.OptionalParts))
                 {
                     var t = beluga.model != null ? Geometry.FindPart(beluga.model, name) : null;
                     sb.AppendLine(t == null ? $"{name}: MISSING" : $"{name}: {Geometry.Path(t, beluga.transform)} at {Geometry.V(beluga.transform.InverseTransformPoint(t.position))}, vehicle-space rotation {Geometry.V((Quaternion.Inverse(beluga.transform.rotation) * t.rotation).eulerAngles)}");
@@ -117,7 +120,7 @@ namespace AD3D_VehicleSolution.Runtime
             string G(GameObject g) => g == null ? "(none)" : Geometry.Path(g.transform, root);
 
             sb.AppendLine($"forwardForce {sm.forwardForce}, backwardForce {sm.backwardForce}, sidewardForce {sm.sidewardForce}, verticalForce {sm.verticalForce}, sidewaysTorque {sm.sidewaysTorque}, controlSheme {sm.controlSheme}, stabilizeRoll {sm.stabilizeRoll}, playerSits {sm.playerSits}, enginePowerConsumption {sm.enginePowerConsumption}");
-            sb.AppendLine($"playerPosition {G(sm.playerPosition)}; leftHandPlug {P(sm.leftHandPlug)}; rightHandPlug {P(sm.rightHandPlug)}");
+            sb.AppendLine($"playerPosition {G(sm.playerPosition)}; leftHandPlug {P(sm.leftHandPlug)}; rightHandPlug {P(sm.rightHandPlug)}; handLabel '{sm.handLabel}'; playerFullyEntered {sm.playerFullyEntered}");
             var collision = AccessTools.Field(typeof(Vehicle), "collisionModel")?.GetValue(sm) as GameObject[];
             sb.AppendLine("collisionModel " + (collision == null ? "(null)" : string.Join(", ", collision.Select(G))));
             sb.AppendLine("disableDockedColliders " + (sm.disableDockedColliders == null ? "(null)" : string.Join(", ", sm.disableDockedColliders.Select(P))));
@@ -211,7 +214,7 @@ namespace AD3D_VehicleSolution.Runtime
                 case Rigidbody rb:
                     return $"{name} mass {rb.mass} kinematic {rb.isKinematic}";
                 case Animator a:
-                    return $"{name} enabled {a.enabled} controller {(a.runtimeAnimatorController != null ? a.runtimeAnimatorController.name : "none")}";
+                    return $"{name} enabled {a.enabled} cullingMode {a.cullingMode} controller {(a.runtimeAnimatorController != null ? a.runtimeAnimatorController.name : "none")}";
                 case Canvas cv:
                     return $"{name} enabled {cv.enabled} {cv.renderMode}";
                 case MeshFilter mf:

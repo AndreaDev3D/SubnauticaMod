@@ -10,6 +10,8 @@ namespace AD3D_VehicleSolution.Data
         public const string Description =
             "A sturdy one-person utility submersible with a cargo bay. Slower than the Seamoth, dives deeper, carries more.";
         public const string HullName = "BELUGA";                    // the default vehicle name (the Seamoth's is "SEAMOTH")
+        public const string HandLabel = "Enter Beluga";             // Vehicle.handLabel (also registered as a language key)
+        public const float FullyEnteredTimeout = 4f;                 // seconds aboard before the playerFullyEntered safety net
         public const string BundleName = "vehiclesolution.asset";   // bundle "vehiclesolution", variant "asset"
         public const string DiagnosticsFile = "Beluga_diagnostics.txt";   // written next to the plugin DLL
 
@@ -94,10 +96,17 @@ namespace AD3D_VehicleSolution.Data
         public const string Storage = "VB_Storage";
         public const string Dock = "VB_Dock";
 
+        // optional: where they are missing, the Seamoth's positions are kept
+        public const string ModuleStorageL = "VB_ModuleStorageL";   // storage module flap and click box, left side (-X)
+        public const string ModuleStorageR = "VB_ModuleStorageR";   // the same, right side
+        public const string Torpedo = "VB_Torpedo";                 // torpedo launch point, low on the bow
+
         public static readonly string[] AllParts =
         {
             Hull, Canopy, Hatch, ThrusterL, ThrusterR, PropL, PropR, StickL, StickR, StorageLid,
             Eye, Seat, Exit, LightL, LightR, Upgrades, PowerCell, Storage, Dock,
         };
+
+        public static readonly string[] OptionalParts = { ModuleStorageL, ModuleStorageR, Torpedo };
     }
 }

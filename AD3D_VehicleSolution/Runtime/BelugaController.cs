@@ -67,9 +67,12 @@ namespace AD3D_VehicleSolution.Runtime
         private Vector3 _propLAxis, _propRAxis;
         private float _tilt, _propSpeed, _propAngle, _stickYaw, _stickPitch, _lookYaw, _lookPitch;
 
-        private bool _subscribed, _wasPiloting;
+        private bool _subscribed, _wasPiloting, _fullyEnteredChecked;
         private int _eyePasses;
-        private float _stillSince;
+        private float _stillSince, _aboardSince;
+
+        // Vehicle.playerFullyEntered has a protected setter; null if a game update changed it
+        private static readonly System.Reflection.MethodInfo FullyEnteredSetter = AccessTools.PropertySetter(typeof(Vehicle), "playerFullyEntered");
 
         private void Start()
         {
@@ -250,10 +253,35 @@ namespace AD3D_VehicleSolution.Runtime
                 {
                     _eyePasses = 0;
                     _stillSince = Time.time;
+                    _aboardSince = Time.time;
+                    _fullyEnteredChecked = false;
                 }
                 AlignEye(player);
+                CheckFullyEntered();
             }
             _wasPiloting = piloting;
+        }
+
+        // SeaMoth.DeselectSlots (the exit key) does nothing until playerFullyEntered, which the Seamoth's enter
+        // animation sets through an animation event. Should that event never come, set it after a few seconds aboard.
+        private void CheckFullyEntered()
+        {
+            if (_fullyEnteredChecked || Time.time - _aboardSince < S.FullyEnteredTimeout)
+                return;
+            _fullyEnteredChecked = true;
+            if (seamoth.playerFullyEntered)
+                return;
+            seamoth.OnPlayerEntered();   // the animation event's own handler: sets it when a Player is under the vehicle
+            var how = "SeaMoth.OnPlayerEntered()";
+            if (!seamoth.playerFullyEntered && FullyEnteredSetter != null)
+            {
+                FullyEnteredSetter.Invoke(seamoth, new object[] { true });
+                how = "the Vehicle.playerFullyEntered setter";
+            }
+            if (seamoth.playerFullyEntered)
+                Once("fullyentered", $"playerFullyEntered was still false {S.FullyEnteredTimeout} s after boarding (the enter animation event did not come): set through {how}, so the exit key works", true);
+            else
+                Once("fullyenteredfail", $"playerFullyEntered is still false {S.FullyEnteredTimeout} s after boarding and could not be set: the exit key may not work", true);
         }
 
         private void LateUpdate()
@@ -325,7 +353,7 @@ namespace AD3D_VehicleSolution.Runtime
             _eyePasses++;
             var error = transform.InverseTransformVector(eye.position - cam.transform.position);
             var seatLocal = transform.InverseTransformPoint(seat.position);
-            var report = $"eye check {_eyePasses}: camera at {Geometry.V(transform.InverseTransformPoint(cam.transform.position))}, VB_Eye at {Geometry.V(transform.InverseTransformPoint(eye.position))}, error {Geometry.V(error)} ({error.magnitude * 100f:0.0} cm), seat at {Geometry.V(seatLocal)}, player at {Geometry.V(transform.InverseTransformPoint(player.transform.position))}";
+            var report = $"eye check {_eyePasses}: camera at {Geometry.V(transform.InverseTransformPoint(cam.transform.position))}, VB_Eye at {Geometry.V(transform.InverseTransformPoint(eye.position))}, error {Geometry.V(error)} ({error.magnitude * 100f:0.0} cm), seat at {Geometry.V(seatLocal)}, player at {Geometry.V(transform.InverseTransformPoint(player.transform.position))}, playerFullyEntered {seamoth.playerFullyEntered}";
 
             if (error.magnitude <= S.EyeTolerance)
             {
@@ -378,33 +406,69 @@ namespace AD3D_VehicleSolution.Runtime
 
         // ------------------------------------------------------------------ exit
 
-        // Player.ExitLockedMode (the exit key) puts the player 3 m away at random, then reports the mode change:
-        // put him at VB_Exit instead when the way there from the seat is clear.
+        // Called by PlayerExitPatch at the start of Player.ExitLockedMode (the exit key), before the game's own search
+        // (SpawnNearby: 10 random spots 3 m away, and the player stays seated if none is clear). Puts the player at
+        // VB_Exit when that spot is free of the world (the game's own capsule trace from the seat, ignoring the Beluga)
+        // and of the Beluga's own colliders (a player-size capsule there). Returns true when he was placed; the game
+        // then finishes the exit without searching. False leaves the game's behaviour untouched.
+        public bool TryPlaceAtExit(Player player)
+        {
+            if (player == null || seamoth == null || exit == null)
+                return false;
+            // docking, death, or inside a sub: the game's way
+            if (player.currentSub != null || seamoth.docked || seamoth.liveMixin == null || !seamoth.liveMixin.IsAlive())
+                return false;
+            var pc = player.playerController;
+            if (pc == null)
+                return false;
+
+            var from = seat != null ? seat.position : transform.position;
+            var to = exit.position;
+            var local = Geometry.V(transform.InverseTransformPoint(to));
+            if (!pc.WayToPositionClear(to, gameObject, true, from))
+            {
+                Once("exitblocked", $"the way to VB_Exit {local} is blocked by the world here: the game looks for an exit spot", true);
+                BelugaDiagnostics.OnExit(this, $"VB_Exit {local} blocked by the world; the game's search decides");
+                return false;
+            }
+            var own = OwnColliderAt(player, to);
+            if (own != null)
+            {
+                Once("exitinside", $"VB_Exit {local} overlaps the Beluga's own collider {Geometry.Path(own.transform, transform)}: move VB_Exit clear of the hull; the game looks for an exit spot", true);
+                BelugaDiagnostics.OnExit(this, $"VB_Exit {local} inside own collider {Geometry.Path(own.transform, transform)}; the game's search decides");
+                return false;
+            }
+
+            player.transform.parent = null;
+            player.SetPosition(to);
+            if (MainCameraControl.main != null)
+                MainCameraControl.main.LookAt(transform.position + transform.forward * 10f);   // as the game does
+            BelugaDiagnostics.OnExit(this, $"player placed at VB_Exit {local} (vehicle space), world {Geometry.V(to)}");
+            return true;
+        }
+
+        // The first of the Beluga's own enabled, solid colliders a player-size capsule at 'at' would overlap (the
+        // game's capsule: controllerRadius + 0.01, the swim height under water, the standing height above it)
+        private Collider OwnColliderAt(Player player, Vector3 at)
+        {
+            var pc = player.playerController;
+            var height = Mathf.Max(0f, (at.y < 0f ? pc.swimheight : pc.standheight) - pc.cameraOffset);
+            var half = Vector3.up * (0.5f * height);
+            foreach (var c in Physics.OverlapCapsule(at - half, at + half, pc.controllerRadius + 0.01f, ~0, QueryTriggerInteraction.Ignore))
+                if (c != null && c.transform.IsChildOf(transform) && !c.transform.IsChildOf(player.transform))
+                    return c;
+            return null;
+        }
+
+        // diagnostics only: where the player ended up after leaving (placing is TryPlaceAtExit's job)
         private void OnPlayerModeChanged(Player.Mode mode)
         {
             if (mode != Player.Mode.Normal || !_wasPiloting)
                 return;
             _wasPiloting = false;
             var player = Player.main;
-            if (player == null || seamoth == null)
-                return;
-            // docking (the bay takes the player), death, or something else that parented him: not ours to move
-            if (player.currentSub != null || seamoth.docked || seamoth.liveMixin == null || !seamoth.liveMixin.IsAlive() || player.transform.parent != null)
-                return;
-            if (exit == null)
-                return;
-
-            var from = seat != null ? seat.position : transform.position;
-            var to = exit.position;
-            if (!player.playerController.WayToPositionClear(to, gameObject, true, from))
-            {
-                Once("exitblocked", $"the way to VB_Exit {Geometry.V(transform.InverseTransformPoint(to))} is blocked here: the player keeps the game's exit spot", true);
-                BelugaDiagnostics.OnExit(this, $"exit blocked at {Geometry.V(to)}; game's spot {Geometry.V(player.transform.position)}");
-                return;
-            }
-            var gameSpot = player.transform.position;
-            player.SetPosition(to);
-            BelugaDiagnostics.OnExit(this, $"player moved from the game's exit spot {Geometry.V(transform.InverseTransformPoint(gameSpot))} to VB_Exit {Geometry.V(transform.InverseTransformPoint(to))} (vehicle space)");
+            if (player != null)
+                BelugaDiagnostics.OnExit(this, $"player now at {Geometry.V(transform.InverseTransformPoint(player.transform.position))} (vehicle space), parent {(player.transform.parent != null ? player.transform.parent.name : "none")}");
         }
     }
 }

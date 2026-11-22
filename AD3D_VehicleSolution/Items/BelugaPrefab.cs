@@ -5,6 +5,7 @@ using Nautilus.Assets;
 using Nautilus.Assets.Gadgets;
 using Nautilus.Assets.PrefabTemplates;
 using Nautilus.Crafting;
+using Nautilus.Handlers;
 using Nautilus.Utility;
 using System;
 using System.Collections;
@@ -24,15 +25,35 @@ namespace AD3D_VehicleSolution.Items
 
         public PrefabInfo PrefabInfo { get; }
 
+        // false: no icon in the bundle; Plugin then runs RegisterSeamothIcon once the game's sprites are loaded
+        public bool HasOwnIcon { get; }
+
         public BelugaPrefab()
         {
             var icon = Plugin.AssetBundle.LoadAsset<Texture2D>($"{BelugaSettings.ClassId}.png");
-            if (icon == null)
-                Plugin.Logger.LogInfo($"{BelugaSettings.ClassId}.png is not in the bundle: the Beluga uses the Seamoth's icon");
+            HasOwnIcon = icon != null;
             PrefabInfo = PrefabInfo
-                .WithTechType(BelugaSettings.ClassId, BelugaSettings.DisplayName, BelugaSettings.Description, unlockAtStart: true)
-                .WithIcon(icon != null ? ImageUtils.LoadSpriteFromTexture(icon) : SpriteManager.Get(TechType.Seamoth));
+                .WithTechType(BelugaSettings.ClassId, BelugaSettings.DisplayName, BelugaSettings.Description, unlockAtStart: true);
+            if (HasOwnIcon)
+                PrefabInfo = PrefabInfo.WithIcon(ImageUtils.LoadSpriteFromTexture(icon));
+            else
+                Plugin.Logger.LogInfo($"{BelugaSettings.ClassId}.png is not in the bundle: the Beluga gets the Seamoth's icon once the game's sprites are loaded");
             TechType = PrefabInfo.TechType;
+        }
+
+        // SpriteManager.Get before SpriteManager.hasInitialized logs a race-condition error and returns the default
+        // sprite, so the Seamoth's icon is fetched only after the game has loaded its atlases.
+        public static IEnumerator RegisterSeamothIcon()
+        {
+            yield return new WaitUntil(() => SpriteManager.hasInitialized);
+            var sprite = SpriteManager.Get(TechType.Seamoth);
+            if (sprite == null)
+            {
+                Plugin.Logger.LogWarning("Beluga: the Seamoth's icon was not found: the Beluga shows the default icon");
+                yield break;
+            }
+            SpriteHandler.RegisterSprite(TechType, sprite);
+            Plugin.Logger.LogInfo($"Beluga: registered the Seamoth's icon for {TechType}");
         }
 
         public static bool InBundle() =>
