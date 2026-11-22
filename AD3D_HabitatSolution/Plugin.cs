@@ -32,6 +32,8 @@ namespace AD3D_HabitatSolution
 
         public static ModData ModData { get; private set; }
 
+        public static ModConfig ModConfig { get; private set; }
+
         private void Awake()
         {
             Logger = base.Logger;
@@ -43,6 +45,7 @@ namespace AD3D_HabitatSolution
                 Logger.LogInfo($"{BundleName} is missing: no Habitat items are available");
 
             ModData = SaveDataHandler.RegisterSaveDataCache<ModData>();
+            ModConfig = OptionsPanelHandler.RegisterModOptions<ModConfig>();
 
             InitializePrefabs();
 
@@ -105,6 +108,68 @@ namespace AD3D_HabitatSolution
             }
             else
                 Logger.LogInfo("Habitat_Kitchen is not in the bundle yet: the Kitchen is not available");
+
+            // Fills its tank with drinking water, on power; drink from the tap or take bottles from its store
+            if (FurniturePrefab.InBundle("Habitat_Desalinator"))
+            {
+                new FurniturePrefab("Habitat_Desalinator", "Water Desalinator",
+                    "Fills its glass tank with drinking water on the base's power. Drink straight from the tap, or take bottled water from its store of six. It can also be built outside.",
+                    new RecipeData
+                    {
+                        craftAmount = 1,
+                        Ingredients = new List<Ingredient>
+                        {
+                            new Ingredient(TechType.Titanium, 3),
+                            new Ingredient(TechType.Glass, 2),
+                            new Ingredient(TechType.CopperWire, 1),
+                            new Ingredient(TechType.Silicone, 1),
+                        }
+                    })
+                {
+                    // UseGlass stays off: the game's vehicle glass renders milky inside a base and hid the water
+                    Flags = Nautilus.Utility.ConstructableFlags.Ground | Nautilus.Utility.ConstructableFlags.Inside |
+                        Nautilus.Utility.ConstructableFlags.Outside | Nautilus.Utility.ConstructableFlags.AllowedOnConstructable |
+                        Nautilus.Utility.ConstructableFlags.Rotatable,
+                    Configure = machine =>
+                    {
+                        DesalinatorStation.Configure(machine);
+
+                        // temporary: the size follows its "size % (test)" option until the final size is chosen
+                        var size = machine.AddComponent<Runtime.SizeTest>();
+                        size.Option = "Desalinator";
+                        var parts = new List<Transform>();
+                        foreach (Transform child in machine.transform)
+                            parts.Add(child);
+                        size.Capture(parts.ToArray());
+                        size.Apply();
+                    },
+                }.Register();
+            }
+            else
+                Logger.LogInfo("Habitat_Desalinator is not in the bundle yet: the Water Desalinator is not available");
+
+#if SN
+            // Sitting is the game's own Swivel Chair under our model
+            if (SeatPrefab.InBundle("Habitat_Chair"))
+            {
+                new SeatPrefab("Habitat_Chair", "Chair", "A padded seat on a pedestal. Sit down and rest.",
+                    new RecipeData
+                    {
+                        craftAmount = 1,
+                        Ingredients = new List<Ingredient>
+                        {
+                            new Ingredient(TechType.Titanium, 2),
+                            new Ingredient(TechType.FiberMesh, 1),
+                        }
+                    })
+                {
+                    SeatHeight = 0.5f,
+                    SizeOption = "Chair",   // temporary, until the final size is chosen
+                }.Register();
+            }
+            else
+                Logger.LogInfo("Habitat_Chair is not in the bundle yet: the Chair is not available");
+#endif
         }
     }
 }

@@ -40,7 +40,7 @@ namespace AD3D_HabitatSolution.Runtime
         private float _pantryTime = -10f;
 
         // Where the Kitchen may take ingredients from besides the player's inventory: its two cupboards and every
-        // Habitat fridge in the same base or sub (see Patches/KitchenPantryPatches.cs). Refreshed twice a second.
+        // Habitat fridge and water desalinator in the same base or sub (see Patches/KitchenPantryPatches.cs). Refreshed twice a second.
         public List<ItemsContainer> Pantry()
         {
             if (Time.unscaledTime - _pantryTime < 0.5f)
@@ -60,6 +60,16 @@ namespace AD3D_HabitatSolution.Runtime
                     : (fridge.transform.position - transform.position).sqrMagnitude < 20f * 20f;
                 if (sameHome)
                     _pantry.Add(fridge.Container);
+            }
+            foreach (var desalinator in DesalinatorController.All)
+            {
+                if (desalinator == null || desalinator.Store == null || desalinator.Store.container == null)
+                    continue;
+                var sameHome = home != null
+                    ? desalinator.GetComponentInParent<SubRoot>() == home
+                    : (desalinator.transform.position - transform.position).sqrMagnitude < 20f * 20f;
+                if (sameHome)
+                    _pantry.Add(desalinator.Store.container);
             }
             return _pantry;
         }

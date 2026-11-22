@@ -18,6 +18,11 @@ namespace AD3D_HabitatSolution.Items.Furniture
 
         public CustomPrefab CustomPrefab { get; }   // for gadgets (a craft tree, ...) added before Register()
 
+        // floor item: it may rotate (wall items must not, see issue 6)
+        public ConstructableFlags Flags = ConstructableFlags.Ground | ConstructableFlags.Inside |
+            ConstructableFlags.AllowedOnConstructable | ConstructableFlags.Rotatable;
+        public bool UseGlass;   // the model has a "...TRANSPARENT" material that should become the game's own glass
+
         public Action<GameObject> Configure;                     // per-prefab components, set in Plugin.cs
         public Func<GameObject, IEnumerator> ConfigureAsync;     // same, for what needs another prefab loaded first
 
@@ -46,17 +51,21 @@ namespace AD3D_HabitatSolution.Items.Furniture
 
         private IEnumerator GetGameObject(IOut<GameObject> result)
         {
+            if (UseGlass)
+                yield return Runtime.GlassModifier.WaitUntilReady();   // the game's glass is loaded at the main menu
+
             var prefab = UnityEngine.Object.Instantiate(Plugin.AssetBundle.LoadAsset<GameObject>($"{PrefabInfo.ClassID}.prefab"));
             prefab.name = PrefabInfo.ClassID;
             prefab.SetActive(false); // Nautilus caches the prefab as it is handed back: it must stay inactive
 
             PrefabUtils.AddBasicComponents(prefab, PrefabInfo.ClassID, PrefabInfo.TechType, LargeWorldEntity.CellLevel.Medium);
-            MaterialUtils.ApplySNShaders(prefab);
+            if (UseGlass)
+                MaterialUtils.ApplySNShaders(prefab, 4f, 1f, 1f, new Runtime.GlassModifier());
+            else
+                MaterialUtils.ApplySNShaders(prefab);
 
-            // floor item: it may rotate (wall items must not, see issue 6)
-            var constructable = PrefabUtils.AddConstructable(prefab, PrefabInfo.TechType,
-                ConstructableFlags.Ground | ConstructableFlags.Inside | ConstructableFlags.AllowedOnConstructable |
-                ConstructableFlags.Rotatable, prefab.transform.GetChild(0).gameObject);
+            var constructable = PrefabUtils.AddConstructable(prefab, PrefabInfo.TechType, Flags,
+                prefab.transform.GetChild(0).gameObject);
             constructable.forceUpright = true;
 #if SN
             constructable.ExcludeFromSubParentRigidbody();

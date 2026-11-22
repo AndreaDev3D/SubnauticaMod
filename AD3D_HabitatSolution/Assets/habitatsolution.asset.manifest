@@ -1,9 +1,9 @@
 ManifestFileVersion: 0
-CRC: 459954835
+CRC: 2727551205
 Hashes:
   AssetFileHash:
     serializedVersion: 2
-    Hash: 7ac0f0a090779228990810b7bd2d5bf8
+    Hash: 97ba5782839fbce0841926bf5c5ceb8e
   TypeTreeHash:
     serializedVersion: 2
     Hash: bb28e223b524cc6b7637a7337cb8f8b5
@@ -31,6 +31,7 @@ SerializeReferenceClassIdentifiers: []
 Assets:
 - Assets/Habitat Solution/Icons/Habitat_PeeperStew.png
 - Assets/Habitat Solution/Prefabs/Habitat_Fridge.prefab
+- Assets/Habitat Solution/Icons/Habitat_Chair.png
 - Assets/Habitat Solution/Prefabs/Food/Habitat_PeeperStew.prefab
 - Assets/Habitat Solution/Prefabs/Food/Habitat_PotatoMash.prefab
 - Assets/Habitat Solution/Icons/Habitat_ReginaldChowder.png
@@ -39,7 +40,10 @@ Assets:
 - Assets/Habitat Solution/Prefabs/Food/Habitat_ReginaldChowder.prefab
 - Assets/Habitat Solution/Icons/Habitat_DeepSashimiBento.png
 - Assets/Habitat Solution/Prefabs/Habitat_Kitchen.prefab
+- Assets/Habitat Solution/Prefabs/Habitat_Chair.prefab
+- Assets/Habitat Solution/Icons/Habitat_Desalinator.png
 - Assets/Habitat Solution/Icons/Habitat_PotatoMash.png
+- Assets/Habitat Solution/Prefabs/Habitat_Desalinator.prefab
 - Assets/Habitat Solution/Prefabs/Food/Habitat_PeeperNigiriBento.prefab
 - Assets/Habitat Solution/Prefabs/Food/Habitat_ReefMakiBento.prefab
 - Assets/Habitat Solution/Prefabs/Food/Habitat_BladderfishBroth.prefab
