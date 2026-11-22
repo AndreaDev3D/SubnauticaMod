@@ -24,7 +24,10 @@ namespace AD3D_HabitatSolution.Runtime
         // null when the model has no part of that name
         public static HingedDoor Find(Transform body, string doorName, Vector3 worldAxis, float angle)
         {
-            foreach (var child in body.GetComponentsInChildren<Transform>(true))
+            // Only in the model itself (the first child): while a piece is being built the game adds a temporary copy
+            // of the model under the same root, with parts of the same names.
+            var model = body.childCount > 0 ? body.GetChild(0) : body;
+            foreach (var child in model.GetComponentsInChildren<Transform>(true))
                 if (child.name == doorName)
                     return new HingedDoor(body, child, worldAxis, angle);
             return null;

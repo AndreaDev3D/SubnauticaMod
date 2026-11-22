@@ -77,12 +77,9 @@ namespace AD3D_HabitatSolution.Runtime
             _identifier = GetComponent<PrefabIdentifier>();
             _constructable = GetComponent<Constructable>();
 
-            foreach (var part in GetComponentsInChildren<Transform>(true))
-            {
-                if (part.name == WaterName) _water = part;
-                else if (part.name == NeedleName) _needle = part;
-                else if (part.name == TapHandleName) _tapHandle = part;
-            }
+            _water = FindPart(WaterName);
+            _needle = FindPart(NeedleName);
+            _tapHandle = FindPart(TapHandleName);
             for (var i = 1; i <= 12; i++)
             {
                 var bottle = FindPart($"{BottlePrefix}{i}");
@@ -166,9 +163,14 @@ namespace AD3D_HabitatSolution.Runtime
             }
         }
 
+        // Only in the model itself (the first child). While a piece is being built the game adds a temporary copy of the
+        // model under the same root, for the build effect, with parts of the same names: taking one of those leaves the
+        // real part untouched once the copy is gone a second after building.
         private Transform FindPart(string partName)
         {
-            foreach (var part in GetComponentsInChildren<Transform>(true))
+            if (transform.childCount == 0)
+                return null;
+            foreach (var part in transform.GetChild(0).GetComponentsInChildren<Transform>(true))
                 if (part.name == partName)
                     return part;
             return null;
