@@ -14,6 +14,7 @@ namespace AD3D_HabitatSolution.Runtime
         public float BottleWater = 20f;         // what one Filtered Water holds
         public float SecondsPerBottle = 420f;   // the game's Water Filtration Machine takes 840
         public float PowerPerSecond = 0.85f;    // while it is working
+        public float PowerReserve = 25f;        // it stops below this much base energy, and restarts above twice it
         public float DrinkAmount = 20f;         // most that one drink gives
         public float TickSeconds = 1f;
 
@@ -44,6 +45,7 @@ namespace AD3D_HabitatSolution.Runtime
         public float Level => Mathf.Clamp01(Water / TankCapacity);
         public bool Powered { get; private set; } = true;
         public bool Working { get; private set; }
+        public bool LowPower { get; private set; }   // the base is nearly empty: it rests to leave a reserve
 
         private PrefabIdentifier _identifier;
         private Constructable _constructable;
@@ -218,9 +220,27 @@ namespace AD3D_HabitatSolution.Runtime
 #endif
             Powered = !needsPower || (_relay != null && _relay.IsPowered());
 
+            // It never takes a base's last energy: a machine that drinks every trickle the moment it arrives makes
+            // the whole base flicker on and off. Below the reserve it rests, and it starts again only well above it.
+            var available = _relay != null ? _relay.GetPower() : 0f;
+            var wasResting = LowPower;
+            if (!needsPower)
+                LowPower = false;
+            else if (LowPower)
+                LowPower = available < PowerReserve * 2f;
+            else
+                LowPower = available < PowerReserve;
+            if (LowPower != wasResting)
+            {
+                var max = _relay != null ? _relay.GetMaxPower() : 0f;
+                Plugin.Logger.LogInfo(LowPower
+                    ? $"Desalinator: base power is {available:0.#}/{max:0}: resting until it is back above {PowerReserve * 2f:0}"
+                    : $"Desalinator: base power is {available:0.#}/{max:0}: working again");
+            }
+
             var room = StoreHasRoom;
             var limit = TankCapacity + (room ? BottleWater : 0f);
-            Working = Powered && Water < limit - 0.0001f;
+            Working = Powered && !LowPower && Water < limit - 0.0001f;
             if (Working)
             {
                 if (needsPower && _relay != null)
@@ -250,7 +270,9 @@ namespace AD3D_HabitatSolution.Runtime
 
         public void HoverTap()
         {
-            var text = Powered ? "Drink Water" : "Drink Water (no power: the tank is not refilling)";
+            var text = !Powered ? "Drink Water (no power: the tank is not refilling)"
+                : LowPower ? "Drink Water (base power is low: the tank is not refilling)"
+                : "Drink Water";
             HandReticle.main.SetText(HandReticle.TextType.Hand, text, false, GameInput.Button.LeftHand);
             HandReticle.main.SetText(HandReticle.TextType.HandSubscript, $"Tank: {Level:P0}", false);
             HandReticle.main.SetIcon(HandReticle.IconType.Hand);

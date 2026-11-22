@@ -119,7 +119,8 @@ namespace AD3D_HabitatSolution.Runtime
                 _relay = PowerSource.FindRelay(transform);
 
             var powered = _relay != null && _relay.IsPowered();
-            if (powered && perishable.Count > 0 && PowerPerSecond > 0f)
+            // it never takes a base's last energy: a machine that drinks every trickle makes the whole base flicker
+            if (powered && perishable.Count > 0 && PowerPerSecond > 0f && _relay.GetPower() > 5f)
                 _relay.ModifyPower(-PowerPerSecond * seconds, out _);
 
             if (powered)

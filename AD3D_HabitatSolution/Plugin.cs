@@ -32,8 +32,6 @@ namespace AD3D_HabitatSolution
 
         public static ModData ModData { get; private set; }
 
-        public static ModConfig ModConfig { get; private set; }
-
         private void Awake()
         {
             Logger = base.Logger;
@@ -45,7 +43,6 @@ namespace AD3D_HabitatSolution
                 Logger.LogInfo($"{BundleName} is missing: no Habitat items are available");
 
             ModData = SaveDataHandler.RegisterSaveDataCache<ModData>();
-            ModConfig = OptionsPanelHandler.RegisterModOptions<ModConfig>();
 
             InitializePrefabs();
 
@@ -130,19 +127,7 @@ namespace AD3D_HabitatSolution
                     Flags = Nautilus.Utility.ConstructableFlags.Ground | Nautilus.Utility.ConstructableFlags.Inside |
                         Nautilus.Utility.ConstructableFlags.Outside | Nautilus.Utility.ConstructableFlags.AllowedOnConstructable |
                         Nautilus.Utility.ConstructableFlags.Rotatable,
-                    Configure = machine =>
-                    {
-                        DesalinatorStation.Configure(machine);
-
-                        // temporary: the size follows its "size % (test)" option until the final size is chosen
-                        var size = machine.AddComponent<Runtime.SizeTest>();
-                        size.Option = "Desalinator";
-                        var parts = new List<Transform>();
-                        foreach (Transform child in machine.transform)
-                            parts.Add(child);
-                        size.Capture(parts.ToArray());
-                        size.Apply();
-                    },
+                    Configure = DesalinatorStation.Configure,
                 }.Register();
             }
             else
@@ -164,7 +149,6 @@ namespace AD3D_HabitatSolution
                     })
                 {
                     SeatHeight = 0.5f,
-                    SizeOption = "Chair",   // temporary, until the final size is chosen
                 }.Register();
             }
             else

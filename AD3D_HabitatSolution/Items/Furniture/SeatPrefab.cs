@@ -1,5 +1,5 @@
 #if SN
-using AD3D_HabitatSolution.Runtime;
+
 using Nautilus.Assets;
 using Nautilus.Assets.Gadgets;
 using Nautilus.Assets.PrefabTemplates;
@@ -18,8 +18,7 @@ namespace AD3D_HabitatSolution.Items.Furniture
         public PrefabInfo PrefabInfo { get; }
         public RecipeData RecipeData { get; }
 
-        public float SeatHeight = 0.495f;   // top of the seat cushion on our model, at the size it was delivered in
-        public string SizeOption;           // temporary: which "size % (test)" option scales it, if any
+        public float SeatHeight = 0.5f;   // top of the seat cushion on our model, at the size it was delivered in
 
         public SeatPrefab(string classID, string friendlyName, string description, RecipeData recipeData)
         {
@@ -79,21 +78,6 @@ namespace AD3D_HabitatSolution.Items.Furniture
             var sky = chair.GetComponent<SkyApplier>();
             if (sky != null)
                 sky.renderers = model.GetComponentsInChildren<Renderer>(true);
-
-            if (!string.IsNullOrEmpty(SizeOption))
-            {
-                var size = chair.AddComponent<SizeTest>();
-                size.Option = SizeOption;
-                var bench = chair.GetComponent<Bench>();
-                if (bench != null && bench.playerTarget != null)
-                {
-                    size.Lift = bench.playerTarget;   // a bigger chair has a higher seat
-                    size.LiftPerScale = SeatHeight;
-                }
-                if (shape != null) size.Capture(model, shape);
-                else size.Capture(model);
-                size.Apply();
-            }
         }
     }
 }
