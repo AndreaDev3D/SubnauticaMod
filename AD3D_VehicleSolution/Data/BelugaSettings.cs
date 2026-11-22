@@ -1,0 +1,103 @@
+namespace AD3D_VehicleSolution.Data
+{
+    // Every tuning value and name of the Beluga, in one place. The prefab and the controller read these; nothing else
+    // hardcodes them. Change a value, rebuild, test.
+    public static class BelugaSettings
+    {
+        // ------------------------------------------------------------------ identity
+        public const string ClassId = "Vehicle_Beluga";            // class id, TechType name, bundle prefab and icon name
+        public const string DisplayName = "Beluga";
+        public const string Description =
+            "A sturdy one-person utility submersible with a cargo bay. Slower than the Seamoth, dives deeper, carries more.";
+        public const string HullName = "BELUGA";                    // the default vehicle name (the Seamoth's is "SEAMOTH")
+        public const string BundleName = "vehiclesolution.asset";   // bundle "vehiclesolution", variant "asset"
+        public const string DiagnosticsFile = "Beluga_diagnostics.txt";   // written next to the plugin DLL
+
+        // ------------------------------------------------------------------ build
+        public const string ConstructorTab = "Vehicles";            // the Mobile Vehicle Bay's tab (CraftTree.ConstructorScheme)
+        public const float BuildSeconds = 10f;                       // the Seamoth's is 10; an unknown vehicle would get 3
+
+        // ------------------------------------------------------------------ stats (relative to the cloned Seamoth)
+        public const float BaseCrushDepth = 300f;                    // CrushDamage.kBaseCrushDepth (Seamoth 200); modules add on top
+        public const float ForwardForceFactor = 0.85f;               // Vehicle.forwardForce
+        public const float SidewardForceFactor = 1f;                 // Vehicle.sidewardForce
+        public const float VerticalForceFactor = 1f;                 // Vehicle.verticalForce
+        public const float BackwardForceFactor = 1f;                 // Vehicle.backwardForce
+        public const float HealthFactor = 1.5f;                      // LiveMixinData.maxHealth (the data is copied first)
+
+        // ------------------------------------------------------------------ cargo bay
+        public const int StorageWidth = 4;
+        public const int StorageHeight = 6;
+        public const string StorageLabel = "CARGO BAY";
+        public const string StorageHoverText = "Open cargo bay";
+        public const float StorageClickBoxSize = 0.7f;               // the click box centred on VB_Storage (metres)
+        public const float StorageLidOpenAngle = 90f;
+
+        // ------------------------------------------------------------------ hatch
+        public const float HatchOpenAngle = 100f;
+        public const float HatchOpenDistance = 4f;                   // player outside and this close: the hatch opens
+        public const float HatchSpeed = 4f;                          // exponential rate, 1/s
+
+        // ------------------------------------------------------------------ thrusters and propellers
+        public const float ThrusterMaxTilt = 35f;                    // degrees either way (the model allows 45)
+        public const float ThrusterTiltRate = 3f;                    // exponential rate, 1/s
+        public const float ThrusterTiltSign = 1f;                    // -1 if the nacelles tilt the wrong way in game
+        public const float PropIdleSpeed = 90f;                      // degrees/s with a pilot aboard and no input
+        public const float PropMaxSpeed = 1440f;                     // degrees/s at full thrust
+        public const float PropSpinRate = 2f;                        // exponential spin-up/down rate, 1/s
+        public const bool PropsCounterRotate = true;                 // the right propeller turns the other way
+
+        // ------------------------------------------------------------------ joysticks and hands
+        public const float StickMaxTilt = 15f;                       // degrees at full steering
+        public const float StickTiltSign = 1f;                       // -1 if the sticks lean the wrong way
+        public const float StickSpeed = 8f;                          // exponential rate, 1/s
+        public const bool MoveSticksToSeamothGrip = true;            // put VB_StickL/R where the Seamoth's sticks are, relative to the pilot
+        public const float MaxStickMove = 0.35f;                     // ...but never further than this; beyond it the hands go to the stick instead
+        public const float GripHeightFraction = 0.7f;                // where on the stick a hand holds when it goes to the stick (0 base, 1 top)
+
+        // ------------------------------------------------------------------ pilot's eye
+        public const float DefaultEyeAboveSeat = 0.75f;              // only while nothing is measured yet and VB_Seat is missing
+        public const float EyeTolerance = 0.02f;                     // metres: a smaller error is left alone
+        public const float MaxEyeCorrection = 0.8f;                  // metres: a larger one is not applied (something else is wrong)
+        public const float EyeSettleSeconds = 0.6f;                  // seated and still this long before measuring
+        public const float EyeMaxLookAngle = 25f;                    // measure only while the pilot looks roughly ahead
+        public const int EyeMaxPasses = 3;                           // measurements per boarding
+
+        // ------------------------------------------------------------------ docking
+        public const bool AlignDockPoint = true;                     // shift the model so VB_Dock sits where the Seamoth's top is
+        public const float MaxDockShift = 1f;                        // metres; a larger shift is not applied
+
+        // ------------------------------------------------------------------ what of the Seamoth stays visible
+        public const bool KeepScreenEffect = true;                   // SeaMoth.screenEffectModel (speed streaks round the camera)
+        public const bool MoveBubblesToProps = true;                 // SeaMoth.bubbles to between VB_PropL and VB_PropR
+        public const bool HideWorldCanvases = true;                  // the hull name plate (SubName.hullName) and the like
+
+        // ------------------------------------------------------------------ the model's contract
+        public const string ColliderChild = "Collider";              // child 1 of the bundle prefab
+        public const string Hull = "VB_Hull";
+        public const string Canopy = "VB_Canopy";
+        public const string Hatch = "VB_Hatch";
+        public const string ThrusterL = "VB_ThrusterL";
+        public const string ThrusterR = "VB_ThrusterR";
+        public const string PropL = "VB_PropL";
+        public const string PropR = "VB_PropR";
+        public const string StickL = "VB_StickL";
+        public const string StickR = "VB_StickR";
+        public const string StorageLid = "VB_StorageLid";
+        public const string Eye = "VB_Eye";
+        public const string Seat = "VB_Seat";
+        public const string Exit = "VB_Exit";
+        public const string LightL = "VB_LightL";
+        public const string LightR = "VB_LightR";
+        public const string Upgrades = "VB_Upgrades";
+        public const string PowerCell = "VB_PowerCell";
+        public const string Storage = "VB_Storage";
+        public const string Dock = "VB_Dock";
+
+        public static readonly string[] AllParts =
+        {
+            Hull, Canopy, Hatch, ThrusterL, ThrusterR, PropL, PropR, StickL, StickR, StorageLid,
+            Eye, Seat, Exit, LightL, LightR, Upgrades, PowerCell, Storage, Dock,
+        };
+    }
+}

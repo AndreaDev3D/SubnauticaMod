@@ -1,0 +1,61 @@
+using AD3D_Common;
+using AD3D_VehicleSolution.Data;
+using BepInEx;
+using BepInEx.Logging;
+using HarmonyLib;
+using Nautilus.Handlers;
+using System.IO;
+using System.Reflection;
+using UnityEngine;
+
+namespace AD3D_VehicleSolution
+{
+    [BepInPlugin(PluginInfo.PLUGIN_GUID, PluginInfo.PLUGIN_NAME, PluginInfo.PLUGIN_VERSION)]
+    [BepInDependency("com.snmodding.nautilus")]
+    public class Plugin : BaseUnityPlugin
+    {
+        public new static ManualLogSource Logger { get; private set; }
+
+        public static Assembly Assembly { get; } = Assembly.GetExecutingAssembly();
+
+        public static string PluginFolder => Path.GetDirectoryName(Assembly.Location);
+
+        // null until the bundle exists: nothing is registered without it
+        public static AssetBundle AssetBundle { get; private set; }
+
+        public static ModConfig ModConfig { get; private set; }
+
+        private void Awake()
+        {
+            Logger = base.Logger;
+
+#if SN
+            ModConfig = OptionsPanelHandler.RegisterModOptions<ModConfig>();
+
+            var bundlePath = Path.Combine(PluginFolder, "Assets", BelugaSettings.BundleName);
+            if (File.Exists(bundlePath))
+                AssetBundle = Helper.GetAssetBundle(Assembly.Location, BelugaSettings.BundleName);
+            else
+                Logger.LogInfo($"{BelugaSettings.BundleName} is missing ({bundlePath}): no vehicles are available");
+
+            InitializePrefabs();
+
+            Harmony.CreateAndPatchAll(Assembly, PluginInfo.PLUGIN_GUID);
+#else
+            Logger.LogInfo($"The {BelugaSettings.DisplayName} is not available in Below Zero yet: nothing is registered");
+#endif
+            Logger.LogInfo($"Plugin {PluginInfo.PLUGIN_GUID} is loaded!");
+        }
+
+#if SN
+        private void InitializePrefabs()
+        {
+            // only once the bundle has its prefab
+            if (Items.BelugaPrefab.InBundle())
+                new Items.BelugaPrefab().Register();
+            else
+                Logger.LogInfo($"{BelugaSettings.ClassId} is not in the bundle yet: the {BelugaSettings.DisplayName} is not available");
+        }
+#endif
+    }
+}
