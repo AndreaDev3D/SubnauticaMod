@@ -43,47 +43,10 @@ namespace AD3D_HabitatSolution.Items.Furniture
                 Plugin.Logger.LogWarning($"Desalinator: tap '{TapName}' not found: nothing to drink from");
         }
 
-        // A click area for one named part of the model: a box over the part as seen from the front (+Z), padded, and
-        // placed in front of the part and of every collider of the machine that overlaps it.
+        // A click area for one named part of the model (see ClickBox)
         private static GameObject HandBox(GameObject machine, string partName, string boxName, float pad)
         {
-            Transform part = null;
-            foreach (var child in machine.GetComponentsInChildren<Transform>(true))
-                if (child.name == partName)
-                    part = child;
-            var mesh = part != null ? part.GetComponent<MeshFilter>() : null;
-            if (mesh == null || mesh.sharedMesh == null)
-                return null;
-
-            // the part's box in the machine's own space (the prefab is inactive here, so renderer bounds are not usable)
-            var local = mesh.sharedMesh.bounds;
-            var bounds = new Bounds(machine.transform.InverseTransformPoint(part.TransformPoint(local.center)), Vector3.zero);
-            for (var i = 0; i < 8; i++)
-            {
-                var corner = local.center + Vector3.Scale(local.extents,
-                    new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
-                bounds.Encapsulate(machine.transform.InverseTransformPoint(part.TransformPoint(corner)));
-            }
-            bounds.Expand(new Vector3(pad * 2f, pad * 2f, 0f));
-
-            var front = bounds.max.z;
-            foreach (var other in machine.GetComponentsInChildren<BoxCollider>(true))
-            {
-                var centre = machine.transform.InverseTransformPoint(other.transform.TransformPoint(other.center));
-                var half = other.size * 0.5f;
-                var overlaps = centre.y - half.y < bounds.max.y && centre.y + half.y > bounds.min.y
-                    && centre.x - half.x < bounds.max.x && centre.x + half.x > bounds.min.x;
-                if (overlaps)
-                    front = Mathf.Max(front, centre.z + half.z);
-            }
-
-            var holder = new GameObject(boxName);
-            holder.transform.SetParent(machine.transform, false);
-            var box = holder.AddComponent<BoxCollider>();
-            const float depth = 0.06f;
-            box.center = new Vector3(bounds.center.x, bounds.center.y, front + 0.04f - depth * 0.5f);
-            box.size = new Vector3(bounds.size.x, bounds.size.y, depth);
-            return holder;
+            return ClickBox.Make(machine, boxName, pad, partName);
         }
     }
 }

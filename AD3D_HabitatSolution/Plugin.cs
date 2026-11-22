@@ -31,6 +31,7 @@ namespace AD3D_HabitatSolution
         public static AssetBundle AssetBundle { get; private set; }
 
         public static ModData ModData { get; private set; }
+        public static ModConfig ModConfig { get; private set; }   // temporary size options (see Data/ModConfig.cs)
 
         private void Awake()
         {
@@ -43,6 +44,7 @@ namespace AD3D_HabitatSolution
                 Logger.LogInfo($"{BundleName} is missing: no Habitat items are available");
 
             ModData = SaveDataHandler.RegisterSaveDataCache<ModData>();
+            ModConfig = OptionsPanelHandler.RegisterModOptions<ModConfig>();
 
             InitializePrefabs();
 
@@ -133,6 +135,75 @@ namespace AD3D_HabitatSolution
             else
                 Logger.LogInfo("Habitat_Desalinator is not in the bundle yet: the Water Desalinator is not available");
 
+            // Heals at its scanner pad and makes first aid kits into its four-kit locker, on power
+            if (FurniturePrefab.InBundle("Habitat_MedicalStation"))
+            {
+                new FurniturePrefab("Habitat_MedicalStation", "Medical Station",
+                    "Press a hand on its scanner pad to be healed on the base's power. It also makes first aid kits and keeps up to four ready behind its glass door.",
+                    new RecipeData
+                    {
+                        craftAmount = 1,
+                        Ingredients = new List<Ingredient>
+                        {
+                            new Ingredient(TechType.Titanium, 3),
+                            new Ingredient(TechType.Glass, 1),
+                            new Ingredient(TechType.ComputerChip, 1),
+                            new Ingredient(TechType.FiberMesh, 2),
+                        }
+                    })
+                {
+                    Configure = MedicalStation.Configure,
+                }.Register();
+            }
+            else
+                Logger.LogInfo("Habitat_MedicalStation is not in the bundle yet: the Medical Station is not available");
+
+            // Three buttons: a snack, water or a nutrient block from the base's power, into its pick-up tray
+            if (FurniturePrefab.InBundle("Habitat_VendingMachine"))
+            {
+                new FurniturePrefab("Habitat_VendingMachine", "Vending Machine",
+                    "Press a button and it makes a snack, a bottle of water or a nutrient block from the base's power and drops it into the pick-up tray.",
+                    new RecipeData
+                    {
+                        craftAmount = 1,
+                        Ingredients = new List<Ingredient>
+                        {
+                            new Ingredient(TechType.Titanium, 4),
+                            new Ingredient(TechType.Glass, 2),
+                            new Ingredient(TechType.ComputerChip, 1),
+                            new Ingredient(TechType.CopperWire, 1),
+                        }
+                    })
+                {
+                    Configure = VendingStation.Configure,
+                }.Register();
+            }
+            else
+                Logger.LogInfo("Habitat_VendingMachine is not in the bundle yet: the Vending Machine is not available");
+
+            // Two fish of a kind in its tank breed on power; the young go into its catch drawer
+            if (FurniturePrefab.InBundle("Habitat_BreederTank"))
+            {
+                new FurniturePrefab("Habitat_BreederTank", "Breeder Tank",
+                    "Put two fish of the same kind into its tank. On the base's power they breed, and the young go straight into the catch drawer.",
+                    new RecipeData
+                    {
+                        craftAmount = 1,
+                        Ingredients = new List<Ingredient>
+                        {
+                            new Ingredient(TechType.Titanium, 4),
+                            new Ingredient(TechType.Glass, 3),
+                            new Ingredient(TechType.ComputerChip, 1),
+                            new Ingredient(TechType.Silicone, 1),
+                        }
+                    })
+                {
+                    Configure = BreederTank.Configure,
+                }.Register();
+            }
+            else
+                Logger.LogInfo("Habitat_BreederTank is not in the bundle yet: the Breeder Tank is not available");
+
 #if SN
             // Sitting is the game's own Swivel Chair under our model
             if (SeatPrefab.InBundle("Habitat_Chair"))
@@ -153,6 +224,43 @@ namespace AD3D_HabitatSolution
             }
             else
                 Logger.LogInfo("Habitat_Chair is not in the bundle yet: the Chair is not available");
+
+            // Grows what the game's indoor growbed grows, in four pockets, and picks what is ripe into its drawer
+            if (FurniturePrefab.InBundle("Habitat_PlantGrower"))
+            {
+                new FurniturePrefab("Habitat_PlantGrower", "Plant Grower",
+                    "A glass grow chamber with four planting pockets. On the base's power its arm picks what is ripe into the harvest drawer, and plants a crop again once it has been harvested whole.",
+                    new RecipeData
+                    {
+                        craftAmount = 1,
+                        Ingredients = new List<Ingredient>
+                        {
+                            new Ingredient(TechType.Titanium, 4),
+                            new Ingredient(TechType.Glass, 2),
+                            new Ingredient(TechType.ComputerChip, 1),
+                            new Ingredient(TechType.CopperWire, 1),
+                        }
+                    })
+                {
+                    Configure = machine =>
+                    {
+                        PlantGrowerStation.Configure(machine);
+
+                        // temporary, until the final size is chosen in game: everything under the root follows the option
+                        var size = machine.AddComponent<Runtime.SizeTest>();
+                        size.Option = "PlantGrower";
+                        size.MoveOnlyPrefix = "PlantSlot";   // a plant's size is its own: PlantGrowerController fits it to its pocket
+                        var parts = new List<Transform>();
+                        foreach (Transform child in machine.transform)
+                            parts.Add(child);
+                        size.Capture(parts.ToArray());
+                        size.Apply();
+                    },
+                    ConfigureAsync = PlantGrowerStation.ConfigureAsync,
+                }.Register();
+            }
+            else
+                Logger.LogInfo("Habitat_PlantGrower is not in the bundle yet: the Plant Grower is not available");
 #endif
         }
     }

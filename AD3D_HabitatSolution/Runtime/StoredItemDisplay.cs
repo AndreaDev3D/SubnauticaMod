@@ -14,6 +14,10 @@ namespace AD3D_HabitatSolution.Runtime
         private readonly List<GameObject> _shown = new List<GameObject>();
         private bool _dirty = true;
 
+        // 0: items are shown at their own size. Otherwise nothing is shown bigger than this share of the distance
+        // between the two closest spots (a melon in a drawer made for six crops).
+        public float MaxSizeOfSpacing;
+
         // upright: the piece itself. A spot only gives the place; the model's markers keep their import axes, so the
         // item stands the way the piece stands, not the way the marker is turned.
         public StoredItemDisplay(ItemsContainer container, Transform[] spots, Transform upright)
@@ -48,6 +52,15 @@ namespace AD3D_HabitatSolution.Runtime
                 return;
             _dirty = false;
             Clear();
+            var maxSize = 0f;
+            if (MaxSizeOfSpacing > 0f && _spots.Length > 1)
+            {
+                var nearest = float.MaxValue;
+                for (var a = 0; a < _spots.Length; a++)
+                    for (var b = a + 1; b < _spots.Length; b++)
+                        nearest = Mathf.Min(nearest, Vector3.Distance(_spots[a].position, _spots[b].position));
+                maxSize = nearest * MaxSizeOfSpacing;
+            }
             var i = 0;
             foreach (InventoryItem item in _container)
             {
@@ -55,7 +68,7 @@ namespace AD3D_HabitatSolution.Runtime
                     break;
                 if (item == null || item.item == null)
                     continue;
-                var copy = LookOnlyCopy(item.item.gameObject, _spots[i], _upright);
+                var copy = LookOnlyCopy(item.item.gameObject, _spots[i], _upright, maxSize);
                 if (copy != null)
                     _shown.Add(copy);
                 i++;
@@ -64,7 +77,8 @@ namespace AD3D_HabitatSolution.Runtime
 
         // A copy of an item (or of an item's prefab) that keeps only what is seen: meshes, renderers and the sky
         // lighting. Standing on the spot: its lowest point sits at the spot's origin.
-        public static GameObject LookOnlyCopy(GameObject source, Transform spot, Transform upright)
+        // maxSize: 0, or the biggest the copy may be in any direction (it is scaled down to it).
+        public static GameObject LookOnlyCopy(GameObject source, Transform spot, Transform upright, float maxSize = 0f)
         {
             if (source == null || spot == null || upright == null)
                 return null;
@@ -94,14 +108,26 @@ namespace AD3D_HabitatSolution.Runtime
             var renderers = copy.GetComponentsInChildren<Renderer>();
             if (renderers.Length > 0)
             {
-                var bounds = renderers[0].bounds;
-                foreach (var renderer in renderers)
-                    bounds.Encapsulate(renderer.bounds);
+                var bounds = Around(renderers);
+                var biggest = Mathf.Max(bounds.size.x, bounds.size.y, bounds.size.z);
+                if (maxSize > 0f && biggest > maxSize)
+                {
+                    copy.transform.localScale *= maxSize / biggest;
+                    bounds = Around(renderers);
+                }
                 var up = upright.up;
                 var lift = Vector3.Dot(spot.position - bounds.center, up) + Vector3.Dot(bounds.extents, Abs(up));
                 copy.transform.position += up * lift;
             }
             return copy;
+        }
+
+        private static Bounds Around(Renderer[] renderers)
+        {
+            var bounds = renderers[0].bounds;
+            foreach (var renderer in renderers)
+                bounds.Encapsulate(renderer.bounds);
+            return bounds;
         }
 
         private static Vector3 Abs(Vector3 v) => new Vector3(Mathf.Abs(v.x), Mathf.Abs(v.y), Mathf.Abs(v.z));

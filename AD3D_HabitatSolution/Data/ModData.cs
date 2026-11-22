@@ -11,5 +11,15 @@ namespace AD3D_HabitatSolution.Data
 
         // Water desalinators: prefab id -> the water in the tank
         public Dictionary<string, float> DesalinatorWater { get; set; } = new Dictionary<string, float>();
+
+        // Plant growers: prefab id -> per pocket, the seed it was planted with ("" when empty), with a "*" after it
+        // once that plant has been seen growing there
+        public Dictionary<string, List<string>> GrowerSeeds { get; set; } = new Dictionary<string, List<string>>();
+
+        // Medical stations: prefab id -> how far the next first aid kit is (0..1)
+        public Dictionary<string, float> MedicalProgress { get; set; } = new Dictionary<string, float>();
+
+        // Breeder tanks: prefab id -> how far the next young fish is (0..1)
+        public Dictionary<string, float> BreederProgress { get; set; } = new Dictionary<string, float>();
     }
 }
