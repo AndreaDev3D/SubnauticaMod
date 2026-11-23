@@ -21,5 +21,15 @@ namespace AD3D_HabitatSolution.Data
 
         // Breeder tanks: prefab id -> how far the next young fish is (0..1)
         public Dictionary<string, float> BreederProgress { get; set; } = new Dictionary<string, float>();
+
+        // Jukeboxes: prefab id -> the track, the volume step and whether it was playing
+        public Dictionary<string, JukeboxSave> Jukeboxes { get; set; } = new Dictionary<string, JukeboxSave>();
+    }
+
+    public class JukeboxSave
+    {
+        public string Track { get; set; }      // the file name in the Music folder ("Song.mp3")
+        public int VolumeStep { get; set; }    // into JukeboxController.VolumeSteps
+        public bool Playing { get; set; }      // it starts this track again from its start when the save loads
     }
 }

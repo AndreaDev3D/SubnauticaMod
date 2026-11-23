@@ -23,5 +23,13 @@ namespace AD3D_HabitatSolution.Data
         [Slider("Breeder Tank size % (test)", 70, 160, DefaultValue = 100, Step = 5,
             Tooltip = "Temporary: scales the Breeder Tank so its final size can be chosen. Ones already placed follow it at once.")]
         public int BreederTankScalePercent { get; set; } = 100;
+
+        [Slider("Jukebox size % (test)", 70, 160, DefaultValue = 100, Step = 5,
+            Tooltip = "Temporary: scales the Jukebox so its final size can be chosen. Ones already placed follow it at once.")]
+        public int JukeboxScalePercent { get; set; } = 100;
+
+        [Slider("Speaker size % (test)", 70, 160, DefaultValue = 100, Step = 5,
+            Tooltip = "Temporary: scales the Speaker so its final size can be chosen. Ones already placed follow it at once.")]
+        public int SpeakerScalePercent { get; set; } = 100;
     }
 }

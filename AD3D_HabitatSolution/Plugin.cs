@@ -216,6 +216,59 @@ namespace AD3D_HabitatSolution
             else
                 Logger.LogInfo("Habitat_BreederTank is not in the bundle yet: the Breeder Tank is not available");
 
+            // Plays the player's own music files from the mod's Music folder, on power
+            if (FurniturePrefab.InBundle("Habitat_Jukebox"))
+            {
+                Runtime.MusicLibrary.EnsureFolder();
+                new FurniturePrefab("Habitat_Jukebox", "Jukebox",
+                    "Plays your own music: put .mp3, .ogg or .wav files in the Music folder of the mod. It plays on the base's power, and every Speaker in the same base plays along.",
+                    new RecipeData
+                    {
+                        craftAmount = 1,
+                        Ingredients = new List<Ingredient>
+                        {
+                            new Ingredient(TechType.Titanium, 3),
+                            new Ingredient(TechType.Glass, 1),
+                            new Ingredient(TechType.ComputerChip, 1),
+                            new Ingredient(TechType.CopperWire, 1),
+                        }
+                    })
+                {
+                    Configure = machine =>
+                    {
+                        JukeboxStation.ConfigureJukebox(machine);
+                        Runtime.SizeTest.Add(machine, "Jukebox");   // temporary, until the size is chosen in game
+                    },
+                }.Register();
+            }
+            else
+                Logger.LogInfo("Habitat_Jukebox is not in the bundle yet: the Jukebox is not available");
+
+            // Repeats the nearest playing Jukebox of the same base, in step with it
+            if (FurniturePrefab.InBundle("Habitat_Speaker"))
+            {
+                new FurniturePrefab("Habitat_Speaker", "Speaker",
+                    "Plays along with the Jukebox in the same base, in step with it. No controls: start the music on the Jukebox.",
+                    new RecipeData
+                    {
+                        craftAmount = 1,
+                        Ingredients = new List<Ingredient>
+                        {
+                            new Ingredient(TechType.Titanium, 2),
+                            new Ingredient(TechType.CopperWire, 1),
+                        }
+                    })
+                {
+                    Configure = speaker =>
+                    {
+                        JukeboxStation.ConfigureSpeaker(speaker);
+                        Runtime.SizeTest.Add(speaker, "Speaker");   // temporary, until the size is chosen in game
+                    },
+                }.Register();
+            }
+            else
+                Logger.LogInfo("Habitat_Speaker is not in the bundle yet: the Speaker is not available");
+
 #if SN
             // Sitting is the game's own Swivel Chair under our model
             if (SeatPrefab.InBundle("Habitat_Chair"))
