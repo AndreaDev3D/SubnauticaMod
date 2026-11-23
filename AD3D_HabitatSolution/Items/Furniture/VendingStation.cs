@@ -10,27 +10,6 @@ namespace AD3D_HabitatSolution.Items.Furniture
         public static void Configure(GameObject machine)
         {
             var controller = machine.AddComponent<VendingMachineController>();
-            controller.Products = new[]
-            {
-                // the orange button: the three snacks in turn
-                new VendingMachineController.Product
-                {
-                    Label = "Snack", Energy = 30f,
-                    Items = new[] { TechType.Snack1, TechType.Snack2, TechType.Snack3 },
-                },
-                // the teal button
-                new VendingMachineController.Product
-                {
-                    Label = "Water", Energy = 35f,
-                    Items = new[] { TechType.FilteredWater },
-                },
-                // the white button
-                new VendingMachineController.Product
-                {
-                    Label = "Nutrient Block", Energy = 90f,
-                    Items = new[] { TechType.NutrientBlock },
-                },
-            };
 
             // the storage root must be a direct child of the prefab root, or the stored items lose their parent on load
             var root = new GameObject("TrayStorage");
@@ -55,13 +34,14 @@ namespace AD3D_HabitatSolution.Items.Furniture
             else
                 Plugin.Logger.LogWarning($"Vending Machine: flap '{controller.FlapName}' not found: nowhere for a product to land");
 
-            for (var i = 0; i < controller.Products.Length; i++)
+            var menu = VendingMachineController.Menu;   // what each button sells is defined in the controller
+            for (var i = 0; i < menu.Length; i++)
             {
                 var name = $"{controller.ButtonPrefix}{i + 1}";
                 var button = ClickBox.Make(machine, $"Button{i + 1}", 0.015f, name);
                 if (button == null)
                 {
-                    Plugin.Logger.LogWarning($"Vending Machine: button '{name}' not found: {controller.Products[i].Label} is not sold");
+                    Plugin.Logger.LogWarning($"Vending Machine: button '{name}' not found: {menu[i].Label} is not sold");
                     continue;
                 }
                 var target = button.AddComponent<VendingButton>();

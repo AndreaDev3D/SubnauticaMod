@@ -9,7 +9,6 @@ namespace AD3D_HabitatSolution.Runtime
     // sells.
     public class VendingMachineController : MonoBehaviour
     {
-        [System.Serializable]
         public class Product
         {
             public string Label;          // on hover: "Snack", "Water"
@@ -17,8 +16,21 @@ namespace AD3D_HabitatSolution.Runtime
             public float Energy;          // what one costs
         }
 
-        // set per prefab in Plugin.cs; one entry per button, in the buttons' order
-        public Product[] Products = new Product[0];
+        // What it sells: one entry per button, in the buttons' order.
+        // It lives here, in code, not on the prefab: when the game copies a prefab, Unity carries over a
+        // component's numbers, texts and references, but NOT values of a mod's own classes, so a product list set
+        // on the prefab arrived empty on every placed machine (2026-11-23: buttons with nothing to sell, bare shelves).
+        public static readonly Product[] Menu =
+        {
+            // the orange button: the three snacks in turn
+            new Product { Label = "Snack", Energy = 30f, Items = new[] { TechType.Snack1, TechType.Snack2, TechType.Snack3 } },
+            // the teal button
+            new Product { Label = "Water", Energy = 35f, Items = new[] { TechType.FilteredWater } },
+            // the white button
+            new Product { Label = "Nutrient Block", Energy = 90f, Items = new[] { TechType.NutrientBlock } },
+        };
+
+        private static Product[] Products => Menu;
         public float PowerReserve = 25f;      // it does not sell when that would leave the base less than this
         public float VendSeconds = 1.6f;      // from the press to the product landing in the tray
         public float TickSeconds = 1f;
