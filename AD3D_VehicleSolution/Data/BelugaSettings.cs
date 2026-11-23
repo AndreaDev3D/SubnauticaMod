@@ -1,19 +1,22 @@
 namespace AD3D_VehicleSolution.Data
 {
-    // Every tuning value and name of the Beluga, in one place. The prefab and the controller read these; nothing else
+    // Every tuning value and name of the Dugong, in one place. The prefab and the controller read these; nothing else
     // hardcodes them. Change a value, rebuild, test.
     public static class BelugaSettings
     {
         // ------------------------------------------------------------------ identity
-        public const string ClassId = "Vehicle_Beluga";            // class id, TechType name, bundle prefab and icon name
-        public const string DisplayName = "Beluga";
+        public const string ClassId = "Vehicle_Dugong";            // class id and TechType name
+        // The bundle's prefab and icon keep the working name the model was made under (the vehicle was renamed
+        // to Dugong on 2026-11-23, before any release); so do this code's file and class names.
+        public const string AssetName = "Vehicle_Beluga";
+        public const string DisplayName = "Dugong";
         public const string Description =
             "A sturdy one-person utility submersible with a cargo bay. Slower than the Seamoth, dives deeper, carries more.";
-        public const string HullName = "BELUGA";                    // the default vehicle name (the Seamoth's is "SEAMOTH")
-        public const string HandLabel = "Enter Beluga";             // Vehicle.handLabel (also registered as a language key)
+        public const string HullName = "DUGONG";                    // the default vehicle name (the Seamoth's is "SEAMOTH")
+        public const string HandLabel = "Enter Dugong";             // Vehicle.handLabel (also registered as a language key)
         public const float FullyEnteredTimeout = 4f;                 // seconds aboard before the playerFullyEntered safety net
         public const string BundleName = "vehiclesolution.asset";   // bundle "vehiclesolution", variant "asset"
-        public const string DiagnosticsFile = "Beluga_diagnostics.txt";   // written next to the plugin DLL
+        public const string DiagnosticsFile = "Dugong_diagnostics.txt";   // written next to the plugin DLL
 
         // ------------------------------------------------------------------ build
         public const string ConstructorTab = "Vehicles";            // the Mobile Vehicle Bay's tab (CraftTree.ConstructorScheme)

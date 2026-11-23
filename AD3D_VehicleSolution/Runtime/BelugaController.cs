@@ -7,9 +7,9 @@ using S = AD3D_VehicleSolution.Data.BelugaSettings;
 
 namespace AD3D_VehicleSolution.Runtime
 {
-    // Everything the Beluga does on top of the game's Seamoth: the model's moving parts, the pilot's eye at VB_Eye,
+    // Everything the Dugong does on top of the game's Seamoth: the model's moving parts, the pilot's eye at VB_Eye,
     // the exit at VB_Exit, and keeping the Seamoth's own renderers, colliders and moved points the way the conversion
-    // left them. The fields are set by BelugaConversion on the prefab (Instantiate copies them to every Beluga).
+    // left them. The fields are set by BelugaConversion on the prefab (Instantiate copies them to every Dugong).
     public class BelugaController : MonoBehaviour
     {
         public SeaMoth seamoth;
@@ -27,7 +27,7 @@ namespace AD3D_VehicleSolution.Runtime
         public static bool Is(Component c) => c != null && c.GetComponent<BelugaController>() != null;
 
         // where the seat must be for the camera to sit at VB_Eye (vehicle space), measured once and used by every
-        // Beluga for the rest of the session
+        // Dugong for the rest of the session
         private static bool _learnedSeat;
         private static Vector3 _learnedSeatLocal;
 
@@ -38,9 +38,9 @@ namespace AD3D_VehicleSolution.Runtime
             if (!Said.Add(key))
                 return;
             if (warning)
-                Plugin.Logger.LogWarning("Beluga: " + line);
+                Plugin.Logger.LogWarning("Dugong: " + line);
             else
-                Plugin.Logger.LogInfo("Beluga: " + line);
+                Plugin.Logger.LogInfo("Dugong: " + line);
             BelugaDiagnostics.Append(line);
         }
 
@@ -56,7 +56,7 @@ namespace AD3D_VehicleSolution.Runtime
             }
             catch (System.Exception e)
             {
-                Plugin.Logger.LogWarning($"Beluga: Vehicle.{name} not found ({e.Message}): the sticks follow the mouse instead");
+                Plugin.Logger.LogWarning($"Dugong: Vehicle.{name} not found ({e.Message}): the sticks follow the mouse instead");
                 return null;
             }
         }
@@ -295,7 +295,7 @@ namespace AD3D_VehicleSolution.Runtime
                     continue;
                 if ((transform.InverseTransformPoint(t.position) - pinnedLocal[i]).sqrMagnitude > 1e-6f)
                 {
-                    Once("pin " + t.name, $"'{t.name}' was moved by something in the game (the Seamoth's animator?): held at its Beluga place every frame", true);
+                    Once("pin " + t.name, $"'{t.name}' was moved by something in the game (the Seamoth's animator?): held at its Dugong place every frame", true);
                     t.position = transform.TransformPoint(pinnedLocal[i]);
                 }
             }
@@ -374,7 +374,7 @@ namespace AD3D_VehicleSolution.Runtime
             _learnedSeat = true;
             _learnedSeatLocal = seatLocal + error;
             _stillSince = Time.time;
-            Plugin.Logger.LogInfo($"Beluga: {report} -> seat moved to {Geometry.V(_learnedSeatLocal)}");
+            Plugin.Logger.LogInfo($"Dugong: {report} -> seat moved to {Geometry.V(_learnedSeatLocal)}");
             BelugaDiagnostics.OnSeated(this, report + $" -> seat moved to {Geometry.V(_learnedSeatLocal)}");
             if (error.magnitude > 0.25f)
                 Once("eyebig", $"VB_Seat and VB_Eye disagree with the game's seated pose by {error.magnitude:0.00} m: the pilot's body may clip the seat; move VB_Seat by {Geometry.V(error)}", true);
@@ -408,8 +408,8 @@ namespace AD3D_VehicleSolution.Runtime
 
         // Called by PlayerExitPatch at the start of Player.ExitLockedMode (the exit key), before the game's own search
         // (SpawnNearby: 10 random spots 3 m away, and the player stays seated if none is clear). Puts the player at
-        // VB_Exit when that spot is free of the world (the game's own capsule trace from the seat, ignoring the Beluga)
-        // and of the Beluga's own colliders (a player-size capsule there). Returns true when he was placed; the game
+        // VB_Exit when that spot is free of the world (the game's own capsule trace from the seat, ignoring the Dugong)
+        // and of the Dugong's own colliders (a player-size capsule there). Returns true when he was placed; the game
         // then finishes the exit without searching. False leaves the game's behaviour untouched.
         public bool TryPlaceAtExit(Player player)
         {
@@ -434,7 +434,7 @@ namespace AD3D_VehicleSolution.Runtime
             var own = OwnColliderAt(player, to);
             if (own != null)
             {
-                Once("exitinside", $"VB_Exit {local} overlaps the Beluga's own collider {Geometry.Path(own.transform, transform)}: move VB_Exit clear of the hull; the game looks for an exit spot", true);
+                Once("exitinside", $"VB_Exit {local} overlaps the Dugong's own collider {Geometry.Path(own.transform, transform)}: move VB_Exit clear of the hull; the game looks for an exit spot", true);
                 BelugaDiagnostics.OnExit(this, $"VB_Exit {local} inside own collider {Geometry.Path(own.transform, transform)}; the game's search decides");
                 return false;
             }
@@ -447,7 +447,7 @@ namespace AD3D_VehicleSolution.Runtime
             return true;
         }
 
-        // The first of the Beluga's own enabled, solid colliders a player-size capsule at 'at' would overlap (the
+        // The first of the Dugong's own enabled, solid colliders a player-size capsule at 'at' would overlap (the
         // game's capsule: controllerRadius + 0.01, the swim height under water, the standing height above it)
         private Collider OwnColliderAt(Player player, Vector3 at)
         {

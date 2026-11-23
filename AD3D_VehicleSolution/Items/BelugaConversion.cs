@@ -10,8 +10,8 @@ using S = AD3D_VehicleSolution.Data.BelugaSettings;
 
 namespace AD3D_VehicleSolution.Items
 {
-    // Turns an inactive clone of the Seamoth prefab into the Beluga, once, before Nautilus caches it:
-    //  - the Beluga model from the bundle goes under the root (and is shifted so VB_Dock sits where the Seamoth's top is);
+    // Turns an inactive clone of the Seamoth prefab into the Dugong, once, before Nautilus caches it:
+    //  - the Dugong model from the bundle goes under the root (and is shifted so VB_Dock sits where the Seamoth's top is);
     //  - the Seamoth's hull renderers are switched off (not destroyed: SeaMoth, SubName, SkyApplier, VFXConstructing
     //    and the animator keep references to them);
     //  - the Seamoth's colliders are switched off, except the ones its hand targets use; Vehicle.collisionModel becomes
@@ -29,13 +29,13 @@ namespace AD3D_VehicleSolution.Items
         private static void Log(string line)
         {
             Report.Add(line);
-            Plugin.Logger.LogInfo("Beluga: " + line);
+            Plugin.Logger.LogInfo("Dugong: " + line);
         }
 
         private static void Warn(string line)
         {
             Report.Add("WARNING " + line);
-            Plugin.Logger.LogWarning("Beluga: " + line);
+            Plugin.Logger.LogWarning("Dugong: " + line);
         }
 
         private static void Detail(string line) => Report.Add("  " + line);
@@ -103,7 +103,7 @@ namespace AD3D_VehicleSolution.Items
                 model = art.transform;
             }
             if (colliders == null)
-                Warn($"the bundle prefab has no '{S.ColliderChild}' child: the Beluga has NO hull colliders (it will pass through everything)");
+                Warn($"the bundle prefab has no '{S.ColliderChild}' child: the Dugong has NO hull colliders (it will pass through everything)");
             Log($"model '{model.name}', colliders '{(colliders != null ? colliders.name : "(none)")}'");
 
             foreach (var rb in art.GetComponentsInChildren<Rigidbody>(true))
@@ -214,7 +214,7 @@ namespace AD3D_VehicleSolution.Items
             // (a model without colliders keeps the Seamoth's: better a wrong shape than falling through the world)
             var replaceColliders = ownColliders.Length > 0;
             if (!replaceColliders)
-                Warn("the model has no colliders: the Seamoth's colliders are KEPT, so the Beluga collides with the Seamoth's shape");
+                Warn("the model has no colliders: the Seamoth's colliders are KEPT, so the Dugong collides with the Seamoth's shape");
             var hiddenColliders = new List<Collider>();
             var functional = new HashSet<Collider>();
             foreach (var c in seamothColliders)
@@ -379,7 +379,7 @@ namespace AD3D_VehicleSolution.Items
             MoveStorageInputs(seamoth, root, P(S.ModuleStorageL), P(S.ModuleStorageR), pins);
             MoveTorpedoTubes(seamoth, root, P(S.Torpedo), pins);
 
-            // every click target the Beluga has: a trigger is only clickable on the Useable layer (Targeting.Filter)
+            // every click target the Dugong has: a trigger is only clickable on the Useable layer (Targeting.Filter)
             foreach (var c in functional)
             {
                 var target = HandTargetOf(c.transform, root);

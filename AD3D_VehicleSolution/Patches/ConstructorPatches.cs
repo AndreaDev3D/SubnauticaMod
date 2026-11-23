@@ -8,8 +8,8 @@ namespace AD3D_VehicleSolution.Patches
 {
     // The Mobile Vehicle Bay treats only TechType.Seamoth and TechType.Exosuit as small vehicles (ConstructorInput.Craft):
     // any other TechType is checked against the Cyclops' "valid craft position" map, gets 3 s of building and spawns
-    // at the bay's default point. These patches give the Beluga the Seamoth's treatment. Each one acts only when the
-    // TechType is the Beluga's; the Seamoth and everything else go through untouched.
+    // at the bay's default point. These patches give the Dugong the Seamoth's treatment. Each one acts only when the
+    // TechType is the Dugong's; the Seamoth and everything else go through untouched.
     [HarmonyPatch]
     public static class ConstructorPatches
     {
@@ -17,7 +17,7 @@ namespace AD3D_VehicleSolution.Patches
 
         private static bool IsBeluga(TechType techType) => techType != TechType.None && techType == BelugaPrefab.TechType;
 
-        // ConstructorInput.Craft(TechType, float): note that the Beluga is being crafted for the position check below
+        // ConstructorInput.Craft(TechType, float): note that the Dugong is being crafted for the position check below
         [HarmonyPatch(typeof(ConstructorInput), "Craft")]
         [HarmonyPrefix]
         public static void CraftPrefix(TechType techType) => _craftingBeluga = IsBeluga(techType);
@@ -27,7 +27,7 @@ namespace AD3D_VehicleSolution.Patches
         [HarmonyFinalizer]
         public static void CraftFinalizer() => _craftingBeluga = false;
 
-        // ConstructorInput.ReturnValidCraftingPosition(Vector3): the Seamoth skips it, so does the Beluga
+        // ConstructorInput.ReturnValidCraftingPosition(Vector3): the Seamoth skips it, so does the Dugong
         [HarmonyPatch(typeof(ConstructorInput), "ReturnValidCraftingPosition")]
         [HarmonyPrefix]
         public static bool ValidPositionPrefix(ref bool __result)
@@ -60,7 +60,7 @@ namespace AD3D_VehicleSolution.Patches
         }
     }
 
-    // SeaMoth.vehicleDefaultName is "SEAMOTH" (used for the name and the ping of a new vehicle): "BELUGA" on a Beluga
+    // SeaMoth.vehicleDefaultName is "SEAMOTH" (used for the name and the ping of a new vehicle): "DUGONG" on a Dugong
     [HarmonyPatch(typeof(SeaMoth), "vehicleDefaultName", MethodType.Getter)]
     public static class SeaMothNamePatch
     {

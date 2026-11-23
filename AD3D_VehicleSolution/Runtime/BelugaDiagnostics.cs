@@ -11,9 +11,9 @@ using S = AD3D_VehicleSolution.Data.BelugaSettings;
 
 namespace AD3D_VehicleSolution.Runtime
 {
-    // "Write Beluga diagnostics" (mod options): on the first Beluga spawned in a session, writes what the conversion
+    // "Write Dugong diagnostics" (mod options): on the first Dugong spawned in a session, writes what the conversion
     // found and did, the whole hierarchy of the cloned Seamoth with its components, and the game's vehicle fields to
-    // Beluga_diagnostics.txt next to the plugin DLL; then appends where the pilot and the camera ended up and where
+    // Dugong_diagnostics.txt next to the plugin DLL; then appends where the pilot and the camera ended up and where
     // the player was put on leaving.
     public static class BelugaDiagnostics
     {
@@ -21,7 +21,7 @@ namespace AD3D_VehicleSolution.Runtime
 
         public static string FilePath => Path.Combine(Plugin.PluginFolder, S.DiagnosticsFile);
 
-        // called by each conversion of the prefab (each load of a save): the next Beluga spawned writes a fresh file
+        // called by each conversion of the prefab (each load of a save): the next Dugong spawned writes a fresh file
         public static void Reset() => _path = null;
 
         private static bool Wanted => Plugin.ModConfig != null && Plugin.ModConfig.WriteDiagnostics;
@@ -33,7 +33,7 @@ namespace AD3D_VehicleSolution.Runtime
             try
             {
                 var sb = new StringBuilder();
-                sb.AppendLine($"Beluga diagnostics, {DateTime.Now:yyyy-MM-dd HH:mm:ss}, {PluginInfo.PLUGIN_GUID} {PluginInfo.PLUGIN_VERSION}, game {Application.version}, Unity {Application.unityVersion}");
+                sb.AppendLine($"Dugong diagnostics, {DateTime.Now:yyyy-MM-dd HH:mm:ss}, {PluginInfo.PLUGIN_GUID} {PluginInfo.PLUGIN_VERSION}, game {Application.version}, Unity {Application.unityVersion}");
                 sb.AppendLine($"Vehicle '{beluga.name}' at {Geometry.V(beluga.transform.position)} rot {Geometry.V(beluga.transform.eulerAngles)}");
                 sb.AppendLine("Positions are local to the parent unless 'vehicle space' is said.");
                 sb.AppendLine();
@@ -57,11 +57,11 @@ namespace AD3D_VehicleSolution.Runtime
                 sb.AppendLine("== In game ==");
                 File.WriteAllText(FilePath, sb.ToString());
                 _path = FilePath;
-                Plugin.Logger.LogInfo($"Beluga: diagnostics written to {_path}");
+                Plugin.Logger.LogInfo($"Dugong: diagnostics written to {_path}");
             }
             catch (Exception e)
             {
-                Plugin.Logger.LogError($"Beluga: writing the diagnostics failed: {e}");
+                Plugin.Logger.LogError($"Dugong: writing the diagnostics failed: {e}");
             }
         }
 
@@ -75,7 +75,7 @@ namespace AD3D_VehicleSolution.Runtime
             }
             catch (Exception e)
             {
-                Plugin.Logger.LogWarning($"Beluga: appending to the diagnostics failed: {e.Message}");
+                Plugin.Logger.LogWarning($"Dugong: appending to the diagnostics failed: {e.Message}");
             }
         }
 
@@ -195,11 +195,11 @@ namespace AD3D_VehicleSolution.Runtime
             switch (c)
             {
                 case Renderer r:
-                    var hidden = beluga.hiddenRenderers != null && beluga.hiddenRenderers.Contains(r) ? " SWITCHED-OFF-BY-BELUGA" : "";
+                    var hidden = beluga.hiddenRenderers != null && beluga.hiddenRenderers.Contains(r) ? " SWITCHED-OFF-BY-DUGONG" : "";
                     var mats = r.sharedMaterials != null ? string.Join(", ", r.sharedMaterials.Select(m => m != null ? $"{m.name} ({(m.shader != null ? m.shader.name : "?")})" : "null")) : "";
                     return $"{name} enabled {r.enabled}{hidden} materials [{mats}]";
                 case Collider col:
-                    var off = beluga.hiddenColliders != null && beluga.hiddenColliders.Contains(col) ? " SWITCHED-OFF-BY-BELUGA" : "";
+                    var off = beluga.hiddenColliders != null && beluga.hiddenColliders.Contains(col) ? " SWITCHED-OFF-BY-DUGONG" : "";
                     var shape = col switch
                     {
                         BoxCollider b => $"centre {Geometry.V(b.center)} size {Geometry.V(b.size)}",

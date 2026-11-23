@@ -15,7 +15,7 @@ using static CraftData;
 
 namespace AD3D_VehicleSolution.Items
 {
-    // The Beluga is the game's Seamoth, cloned: its SeaMoth component, rigidbody, energy, upgrade console, damage,
+    // The Dugong is the game's Seamoth, cloned: its SeaMoth component, rigidbody, energy, upgrade console, damage,
     // crush depth, HUD, sounds, docking and save/load all stay the game's. BelugaConversion swaps what is seen and
     // touched (model, colliders, seat, lights, hand targets) and BelugaController animates the model.
     public class BelugaPrefab
@@ -30,14 +30,14 @@ namespace AD3D_VehicleSolution.Items
 
         public BelugaPrefab()
         {
-            var icon = Plugin.AssetBundle.LoadAsset<Texture2D>($"{BelugaSettings.ClassId}.png");
+            var icon = Plugin.AssetBundle.LoadAsset<Texture2D>($"{BelugaSettings.AssetName}.png");
             HasOwnIcon = icon != null;
             PrefabInfo = PrefabInfo
                 .WithTechType(BelugaSettings.ClassId, BelugaSettings.DisplayName, BelugaSettings.Description, unlockAtStart: true);
             if (HasOwnIcon)
                 PrefabInfo = PrefabInfo.WithIcon(ImageUtils.LoadSpriteFromTexture(icon));
             else
-                Plugin.Logger.LogInfo($"{BelugaSettings.ClassId}.png is not in the bundle: the Beluga gets the Seamoth's icon once the game's sprites are loaded");
+                Plugin.Logger.LogInfo($"{BelugaSettings.AssetName}.png is not in the bundle: the Dugong gets the Seamoth's icon once the game's sprites are loaded");
             TechType = PrefabInfo.TechType;
         }
 
@@ -49,15 +49,15 @@ namespace AD3D_VehicleSolution.Items
             var sprite = SpriteManager.Get(TechType.Seamoth);
             if (sprite == null)
             {
-                Plugin.Logger.LogWarning("Beluga: the Seamoth's icon was not found: the Beluga shows the default icon");
+                Plugin.Logger.LogWarning("Dugong: the Seamoth's icon was not found: the Dugong shows the default icon");
                 yield break;
             }
             SpriteHandler.RegisterSprite(TechType, sprite);
-            Plugin.Logger.LogInfo($"Beluga: registered the Seamoth's icon for {TechType}");
+            Plugin.Logger.LogInfo($"Dugong: registered the Seamoth's icon for {TechType}");
         }
 
         public static bool InBundle() =>
-            Plugin.AssetBundle != null && Plugin.AssetBundle.LoadAsset<GameObject>($"{BelugaSettings.ClassId}.prefab") != null;
+            Plugin.AssetBundle != null && Plugin.AssetBundle.LoadAsset<GameObject>($"{BelugaSettings.AssetName}.prefab") != null;
 
         public static RecipeData Recipe => new RecipeData
         {
@@ -101,16 +101,16 @@ namespace AD3D_VehicleSolution.Items
             // the canopy takes the game's glass, which Nautilus loads at the main menu
             yield return GlassModifier.WaitUntilReady();
             if (!GlassModifier.Ready)
-                Plugin.Logger.LogWarning("Beluga: the game's glass was not ready after 10 s; the canopy keeps its plain transparent material");
+                Plugin.Logger.LogWarning("Dugong: the game's glass was not ready after 10 s; the canopy keeps its plain transparent material");
 
-            var art = Plugin.AssetBundle.LoadAsset<GameObject>($"{BelugaSettings.ClassId}.prefab");
+            var art = Plugin.AssetBundle.LoadAsset<GameObject>($"{BelugaSettings.AssetName}.prefab");
             try
             {
                 BelugaConversion.Convert(seamoth, art);
             }
             catch (Exception e)
             {
-                Plugin.Logger.LogError($"Beluga: converting the Seamoth clone failed part way; the vehicle will look and behave wrongly.\n{e}");
+                Plugin.Logger.LogError($"Dugong: converting the Seamoth clone failed part way; the vehicle will look and behave wrongly.\n{e}");
             }
         }
     }

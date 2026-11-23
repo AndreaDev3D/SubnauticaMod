@@ -60,7 +60,7 @@ namespace AD3D_VehicleSolution
                 LanguageHandler.SetLanguageLine(BelugaSettings.HandLabel, BelugaSettings.HandLabel);
             }
             else
-                Logger.LogInfo($"{BelugaSettings.ClassId} is not in the bundle yet: the {BelugaSettings.DisplayName} is not available");
+                Logger.LogInfo($"{BelugaSettings.AssetName} is not in the bundle yet: the {BelugaSettings.DisplayName} is not available");
         }
 #endif
     }
