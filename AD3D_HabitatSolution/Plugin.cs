@@ -48,6 +48,26 @@ namespace AD3D_HabitatSolution
 
             InitializePrefabs();
 
+            // ---- Modular base experiments E1-E3 (docs/modular-base.md), DEVELOPMENT ONLY: false for a release.
+            //      All code is in Items/Experiments/ (namespace AD3D_HabitatSolution.Experiments); no Harmony patch.
+            const bool ModularBaseExperiments = true;
+            if (ModularBaseExperiments)
+            {
+#if SN
+                try
+                {
+                    Experiments.ModularBaseExperiment.Register();
+                }
+                catch (System.Exception ex)
+                {
+                    Logger.LogError($"[ModularBase] registering the test box failed: {ex}");
+                }
+#else
+                Logger.LogInfo("[ModularBase] the modular base experiments are Subnautica only");
+#endif
+            }
+            // ---- end of modular base experiments
+
             Harmony.CreateAndPatchAll(Assembly, $"{PluginInfo.PLUGIN_GUID}");
             Logger.LogInfo($"Plugin {PluginInfo.PLUGIN_GUID} is loaded!");
         }
