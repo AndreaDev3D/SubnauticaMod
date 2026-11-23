@@ -6,7 +6,7 @@ namespace AD3D_HabitatSolution.Runtime
     // on the floor, so the author can choose the final size in game. It goes once the size is built into the model.
     public class SizeTest : MonoBehaviour
     {
-        public string Option;          // which option: "PlantGrower", "MedicalStation", "VendingMachine", "BreederTank", "Jukebox", "Speaker"
+        public string Option;          // which option: "Jukebox", "Speaker", "Jukebox", "Speaker"
         public Transform[] Targets;    // what is scaled; public, so the references are copied with the prefab
         public string MoveOnlyPrefix;  // optional: targets whose name starts with this move with the piece but keep their own scale
         public Vector3[] BaseScales;
@@ -36,11 +36,7 @@ namespace AD3D_HabitatSolution.Runtime
         {
             if (Plugin.ModConfig == null)
                 return 1f;
-            var percent = Option == "PlantGrower" ? Plugin.ModConfig.PlantGrowerScalePercent
-                : Option == "MedicalStation" ? Plugin.ModConfig.MedicalStationScalePercent
-                : Option == "VendingMachine" ? Plugin.ModConfig.VendingMachineScalePercent
-                : Option == "BreederTank" ? Plugin.ModConfig.BreederTankScalePercent
-                : Option == "Jukebox" ? Plugin.ModConfig.JukeboxScalePercent
+            var percent = Option == "Jukebox" ? Plugin.ModConfig.JukeboxScalePercent
                 : Option == "Speaker" ? Plugin.ModConfig.SpeakerScalePercent
                 : 100;
             return Mathf.Clamp(percent, 50, 200) / 100f;

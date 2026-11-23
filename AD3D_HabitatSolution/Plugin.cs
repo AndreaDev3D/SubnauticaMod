@@ -155,7 +155,6 @@ namespace AD3D_HabitatSolution
                     Configure = machine =>
                     {
                         MedicalStation.Configure(machine);
-                        Runtime.SizeTest.Add(machine, "MedicalStation");   // temporary, until the size is chosen in game
                     },
                 }.Register();
             }
@@ -182,7 +181,6 @@ namespace AD3D_HabitatSolution
                     Configure = machine =>
                     {
                         VendingStation.Configure(machine);
-                        Runtime.SizeTest.Add(machine, "VendingMachine");   // temporary, until the size is chosen in game
                     },
                 }.Register();
             }
@@ -209,7 +207,6 @@ namespace AD3D_HabitatSolution
                     Configure = machine =>
                     {
                         BreederTank.Configure(machine);
-                        Runtime.SizeTest.Add(machine, "BreederTank");   // temporary, until the size is chosen in game
                     },
                 }.Register();
             }
@@ -310,16 +307,6 @@ namespace AD3D_HabitatSolution
                     Configure = machine =>
                     {
                         PlantGrowerStation.Configure(machine);
-
-                        // temporary, until the final size is chosen in game: everything under the root follows the option
-                        var size = machine.AddComponent<Runtime.SizeTest>();
-                        size.Option = "PlantGrower";
-                        size.MoveOnlyPrefix = "PlantSlot";   // a plant's size is its own: PlantGrowerController fits it to its pocket
-                        var parts = new List<Transform>();
-                        foreach (Transform child in machine.transform)
-                            parts.Add(child);
-                        size.Capture(parts.ToArray());
-                        size.Apply();
                     },
                     ConfigureAsync = PlantGrowerStation.ConfigureAsync,
                 }.Register();
