@@ -6,7 +6,7 @@ namespace AD3D_HabitatSolution.Runtime
     // on the floor, so the author can choose the final size in game. It goes once the size is built into the model.
     public class SizeTest : MonoBehaviour
     {
-        public string Option;          // which option: "PlantGrower"
+        public string Option;          // which option: "PlantGrower", "MedicalStation", "VendingMachine", "BreederTank"
         public Transform[] Targets;    // what is scaled; public, so the references are copied with the prefab
         public string MoveOnlyPrefix;  // optional: targets whose name starts with this move with the piece but keep their own scale
         public Vector3[] BaseScales;
@@ -36,7 +36,11 @@ namespace AD3D_HabitatSolution.Runtime
         {
             if (Plugin.ModConfig == null)
                 return 1f;
-            var percent = Option == "PlantGrower" ? Plugin.ModConfig.PlantGrowerScalePercent : 100;
+            var percent = Option == "PlantGrower" ? Plugin.ModConfig.PlantGrowerScalePercent
+                : Option == "MedicalStation" ? Plugin.ModConfig.MedicalStationScalePercent
+                : Option == "VendingMachine" ? Plugin.ModConfig.VendingMachineScalePercent
+                : Option == "BreederTank" ? Plugin.ModConfig.BreederTankScalePercent
+                : 100;
             return Mathf.Clamp(percent, 50, 200) / 100f;
         }
 
@@ -61,5 +65,18 @@ namespace AD3D_HabitatSolution.Runtime
         }
 
         private void Update() => Apply();
+
+        // On the prefab, once everything else has been set up: everything under the root follows the option.
+        public static void Add(GameObject machine, string option, string moveOnlyPrefix = null)
+        {
+            var size = machine.AddComponent<SizeTest>();
+            size.Option = option;
+            size.MoveOnlyPrefix = moveOnlyPrefix;
+            var parts = new System.Collections.Generic.List<Transform>();
+            foreach (Transform child in machine.transform)
+                parts.Add(child);
+            size.Capture(parts.ToArray());
+            size.Apply();
+        }
     }
 }

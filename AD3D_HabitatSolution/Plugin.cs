@@ -152,7 +152,11 @@ namespace AD3D_HabitatSolution
                         }
                     })
                 {
-                    Configure = MedicalStation.Configure,
+                    Configure = machine =>
+                    {
+                        MedicalStation.Configure(machine);
+                        Runtime.SizeTest.Add(machine, "MedicalStation");   // temporary, until the size is chosen in game
+                    },
                 }.Register();
             }
             else
@@ -175,7 +179,11 @@ namespace AD3D_HabitatSolution
                         }
                     })
                 {
-                    Configure = VendingStation.Configure,
+                    Configure = machine =>
+                    {
+                        VendingStation.Configure(machine);
+                        Runtime.SizeTest.Add(machine, "VendingMachine");   // temporary, until the size is chosen in game
+                    },
                 }.Register();
             }
             else
@@ -198,7 +206,11 @@ namespace AD3D_HabitatSolution
                         }
                     })
                 {
-                    Configure = BreederTank.Configure,
+                    Configure = machine =>
+                    {
+                        BreederTank.Configure(machine);
+                        Runtime.SizeTest.Add(machine, "BreederTank");   // temporary, until the size is chosen in game
+                    },
                 }.Register();
             }
             else

@@ -55,6 +55,7 @@ namespace AD3D_HabitatSolution.Runtime
         private Vector3 _needleAxis;
         private readonly List<Transform> _catchSpots = new List<Transform>();
         private StoredItemDisplay _display;
+        private Transform _waterPart;
         private Bounds _water;
         private bool _hasWater;
         private float _sinceTick;
@@ -90,6 +91,7 @@ namespace AD3D_HabitatSolution.Runtime
             if (transform.childCount > 0)
                 _glow = new GlowControl(transform.GetChild(0).gameObject);
             var water = FindPart(WaterName);
+            _waterPart = water;
             if (water != null)
             {
                 _hasWater = PartBox(water, out _water);
@@ -233,6 +235,9 @@ namespace AD3D_HabitatSolution.Runtime
             else
                 LowPower = available < PowerReserve;
 
+            if (_waterPart != null)
+                _hasWater = PartBox(_waterPart, out _water);   // follows the size while it is being chosen
+
             var pairs = Pairs();
             Breeding = Powered && !LowPower && pairs.Count > 0 && CatchHasRoom;
             if (pairs.Count == 0)
@@ -297,9 +302,10 @@ namespace AD3D_HabitatSolution.Runtime
                 var height = half.y * 0.8f * Mathf.Sin(phase * 3.1f) + half.y * 0.15f * Mathf.Sin(a * 0.7f + phase);
                 var position = _water.center + new Vector3(wide * Mathf.Cos(a), height, deep * Mathf.Sin(a));
                 var heading = new Vector3(-wide * Mathf.Sin(a) * turn, 0f, deep * Mathf.Cos(a) * turn);
-                track.localPosition = position;
+                // in the world: the tracks' own parent may be scaled while the size is being chosen
+                track.position = transform.TransformPoint(position);
                 if (heading.sqrMagnitude > 0.00001f)
-                    track.localRotation = Quaternion.LookRotation(heading.normalized, Vector3.up);
+                    track.rotation = transform.rotation * Quaternion.LookRotation(heading.normalized, Vector3.up);
             }
         }
 

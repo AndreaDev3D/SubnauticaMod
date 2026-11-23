@@ -11,5 +11,17 @@ namespace AD3D_HabitatSolution.Data
         [Slider("Plant Grower size % (test)", 70, 160, DefaultValue = 100, Step = 5,
             Tooltip = "Temporary: scales the Plant Grower so its final size can be chosen. Ones already placed follow it at once.")]
         public int PlantGrowerScalePercent { get; set; } = 100;
+
+        [Slider("Medical Station size % (test)", 70, 160, DefaultValue = 100, Step = 5,
+            Tooltip = "Temporary: scales the Medical Station so its final size can be chosen. Ones already placed follow it at once.")]
+        public int MedicalStationScalePercent { get; set; } = 100;
+
+        [Slider("Vending Machine size % (test)", 50, 140, DefaultValue = 100, Step = 5,
+            Tooltip = "Temporary: scales the Vending Machine so its final size can be chosen. Ones already placed follow it at once.")]
+        public int VendingMachineScalePercent { get; set; } = 100;
+
+        [Slider("Breeder Tank size % (test)", 70, 160, DefaultValue = 100, Step = 5,
+            Tooltip = "Temporary: scales the Breeder Tank so its final size can be chosen. Ones already placed follow it at once.")]
+        public int BreederTankScalePercent { get; set; } = 100;
     }
 }
