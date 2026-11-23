@@ -47,7 +47,8 @@ namespace AD3D_HabitatSolution.Runtime
         private Constructable _constructable;
         private PowerRelay _relay;
         private GlowControl _glow;
-        private HingedDoor _hatch;
+        private Transform _hatch;
+        private Quaternion _hatchShut, _hatchOpen;
         private Transform _drawer, _needle;
         private Vector3 _drawerClosed;
         private float _drawerNow, _needleNow;
@@ -86,7 +87,22 @@ namespace AD3D_HabitatSolution.Runtime
                     break;
                 _catchSpots.Add(spot);
             }
-            _hatch = HingedDoor.Find(transform, HatchName, transform.right, HatchAngle);
+            // The feeding hatch lies on top of the hood, hinged along its back edge: it opens whichever way lifts
+            // its middle (the usual "away from the unit" test of a door cannot tell the two ways apart on a lid).
+            _hatch = FindPart(HatchName);
+            if (_hatch != null)
+            {
+                _hatchShut = _hatch.localRotation;
+                var sign = 1f;
+                if (PartBox(_hatch, out var lid))
+                {
+                    var arm = transform.TransformPoint(lid.center) - _hatch.position;
+                    var one = Vector3.Dot(Quaternion.AngleAxis(HatchAngle, transform.right) * arm, transform.up);
+                    var other = Vector3.Dot(Quaternion.AngleAxis(-HatchAngle, transform.right) * arm, transform.up);
+                    sign = one >= other ? 1f : -1f;
+                }
+                _hatchOpen = _hatchShut * Quaternion.AngleAxis(HatchAngle * sign, _hatch.InverseTransformDirection(transform.right));
+            }
 
             if (transform.childCount > 0)
                 _glow = new GlowControl(transform.GetChild(0).gameObject);
@@ -315,8 +331,9 @@ namespace AD3D_HabitatSolution.Runtime
 
             if (_hatch != null)
             {
-                _hatch.Open = Tank != null && Tank.GetOpen();
-                _hatch.Update(DoorSpeed);
+                var open = Tank != null && Tank.GetOpen();
+                _hatch.localRotation = Quaternion.Slerp(_hatch.localRotation, open ? _hatchOpen : _hatchShut,
+                    1f - Mathf.Exp(-DoorSpeed * Time.deltaTime));
             }
 
             if (_drawer != null)
