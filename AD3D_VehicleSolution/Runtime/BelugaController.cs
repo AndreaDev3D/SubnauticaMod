@@ -359,6 +359,7 @@ namespace AD3D_VehicleSolution.Runtime
             {
                 _eyePasses = S.EyeMaxPasses;
                 Once("eyeok", "pilot's eye is at VB_Eye. " + report);
+                Once("body", BelugaDiagnostics.PilotBody(this, player));
                 BelugaDiagnostics.OnSeated(this, report + " -> within tolerance");
                 return;
             }

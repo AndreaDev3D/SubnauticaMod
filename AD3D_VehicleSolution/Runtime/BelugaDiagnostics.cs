@@ -104,6 +104,59 @@ namespace AD3D_VehicleSolution.Runtime
 
         public static void OnExit(BelugaController beluga, string report) => Append("exit: " + report);
 
+        // Where the seated pilot's body really is, in the vehicle's own space: the player, the camera, the main
+        // bones of the body model, every renderer of the player (drawn or not) and the two hand holds. Written to
+        // the log once per vehicle, whatever the diagnostics option says: it is what the cockpit has to be fitted to.
+        public static string PilotBody(BelugaController beluga, Player player)
+        {
+            var sb = new StringBuilder("pilot body, vehicle space (x right, y up, z forward):");
+            try
+            {
+                var t = beluga.transform;
+                sb.Append($" player root {Geometry.V(t.InverseTransformPoint(player.transform.position))}");
+                var cam = MainCamera.camera;
+                if (cam != null)
+                    sb.Append($", camera {Geometry.V(t.InverseTransformPoint(cam.transform.position))} near clip {cam.nearClipPlane:0.###} fov {cam.fieldOfView:0}");
+                if (beluga.seamoth != null)
+                    sb.Append($", hand holds L {PlugInfo(beluga, beluga.seamoth.leftHandPlug)} R {PlugInfo(beluga, beluga.seamoth.rightHandPlug)}");
+                if (beluga.stickL != null)
+                    sb.Append($", VB_StickL {Geometry.V(t.InverseTransformPoint(beluga.stickL.position))}");
+                if (beluga.stickR != null)
+                    sb.Append($", VB_StickR {Geometry.V(t.InverseTransformPoint(beluga.stickR.position))}");
+
+                sb.AppendLine().Append("  bones:");
+                var count = 0;
+                string[] want = { "head", "neck", "pelvis", "hips", "spine", "clav", "shoulder", "elbow", "hand", "thigh", "knee", "calf", "foot" };
+                string[] skip = { "finger", "thumb", "index", "mid", "ring", "pinky", "attach", "target", "socket", "twist", "roll", "ik" };
+                foreach (var bone in player.GetComponentsInChildren<Transform>(true))
+                {
+                    var name = bone.name.ToLowerInvariant();
+                    var wanted = false;
+                    foreach (var w in want) if (name.Contains(w)) wanted = true;
+                    foreach (var k in skip) if (name.Contains(k)) wanted = false;
+                    if (!wanted || bone.GetComponent<Renderer>() != null)
+                        continue;
+                    sb.Append($" {bone.name} {Geometry.V(t.InverseTransformPoint(bone.position))};");
+                    if (++count >= 40) break;
+                }
+
+                sb.AppendLine().Append("  renderers of the player:");
+                count = 0;
+                foreach (var r in player.GetComponentsInChildren<Renderer>(true))
+                {
+                    var b = r.bounds;
+                    sb.Append($" {r.name} [{r.GetType().Name}] {(r.enabled && r.gameObject.activeInHierarchy ? "DRAWN" : "off")} layer {LayerMask.LayerToName(r.gameObject.layer)} "
+                        + $"centre {Geometry.V(t.InverseTransformPoint(b.center))} size {Geometry.V(b.size)};");
+                    if (++count >= 30) break;
+                }
+            }
+            catch (Exception e)
+            {
+                sb.Append($" (failed: {e.Message})");
+            }
+            return sb.ToString();
+        }
+
         private static string PlugInfo(BelugaController beluga, Transform plug) =>
             plug == null ? "(none)" : $"{Geometry.Path(plug, beluga.transform)} at {Geometry.V(beluga.transform.InverseTransformPoint(plug.position))}";
 
