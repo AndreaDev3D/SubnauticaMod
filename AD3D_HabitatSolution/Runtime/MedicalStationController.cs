@@ -25,13 +25,17 @@ namespace AD3D_HabitatSolution.Runtime
 
         // The arm's working pose, as degrees turned from the folded pose about the machine's left-to-right axis
         // (the same numbers as the model's Blender X rotations): from the model's report.
-        public float ArmUpperAngle = 155.16f;
-        public float ArmLowerAngle = -69.51f;
-        public float LampAngle = -50.65f;
+        public float ArmUpperAngle = 169.121f;
+        public float ArmLowerAngle = -124.008f;
+        public float LampAngle = -10.113f;
+        // The shoulder's turntable: how far it turns the arm toward the middle of the machine, where the player
+        // stands (degrees about the vertical; the side is worked out at start). 0 or no turntable in the model: none.
+        public float ArmYawAngle = 44.087f;
 
         public string DoorName = "HM_Door";
         public string KitPrefix = "HM_Kit";     // HM_Kit1 .. HM_Kit4: where the stored kits stand
         public string PadName = "HM_Pad";
+        public string ArmBaseName = "HM_ArmBase";   // optional
         public string ArmUpperName = "HM_ArmUpper";
         public string ArmLowerName = "HM_ArmLower";
         public string LampName = "HM_Lamp";
@@ -51,9 +55,10 @@ namespace AD3D_HabitatSolution.Runtime
         private GameObject _kitPrefab;
         private HingedDoor _door;
         private GlowControl _glow;
-        private Transform _needle, _upper, _lower, _lamp;
-        private Quaternion _needleRest, _upperRest, _lowerRest, _lampRest;
-        private Vector3 _needleAxis, _upperAxis, _lowerAxis, _lampAxis;
+        private Transform _needle, _base, _upper, _lower, _lamp;
+        private Quaternion _needleRest, _baseRest, _upperRest, _lowerRest, _lampRest;
+        private Vector3 _needleAxis, _baseAxis, _upperAxis, _lowerAxis, _lampAxis;
+        private float _yaw;
         private float _needleNow, _armNow;
         private readonly List<Transform> _kitSpots = new List<Transform>();
         private StoredItemDisplay _display;
@@ -89,6 +94,23 @@ namespace AD3D_HabitatSolution.Runtime
                 _upperAxis = _upper.InverseTransformDirection(transform.right);
                 _lowerAxis = _lower.InverseTransformDirection(transform.right);
                 _lampAxis = _lamp.InverseTransformDirection(transform.right);
+
+                _base = FindPart(ArmBaseName);
+                if (_base != null && !Mathf.Approximately(ArmYawAngle, 0f))
+                {
+                    _baseRest = _base.localRotation;
+                    _baseAxis = _base.InverseTransformDirection(transform.up);
+                    // whichever way brings the lamp nearer the machine's middle
+                    var angle = Mathf.Abs(ArmYawAngle);
+                    _base.localRotation = _baseRest * Quaternion.AngleAxis(angle, _baseAxis);
+                    var one = Mathf.Abs(transform.InverseTransformPoint(_lamp.position).x);
+                    _base.localRotation = _baseRest * Quaternion.AngleAxis(-angle, _baseAxis);
+                    var other = Mathf.Abs(transform.InverseTransformPoint(_lamp.position).x);
+                    _base.localRotation = _baseRest;
+                    _yaw = one <= other ? angle : -angle;
+                }
+                else
+                    _base = null;
             }
             else
                 _upper = null;
@@ -306,6 +328,8 @@ namespace AD3D_HabitatSolution.Runtime
             {
                 _armNow = Mathf.MoveTowards(_armNow, Healing ? 1f : 0f, Time.deltaTime / Mathf.Max(ArmSeconds, 0.1f));
                 var s = Mathf.SmoothStep(0f, 1f, _armNow);
+                if (_base != null)
+                    _base.localRotation = _baseRest * Quaternion.AngleAxis(_yaw * s, _baseAxis);
                 _upper.localRotation = _upperRest * Quaternion.AngleAxis(ArmUpperAngle * s, _upperAxis);
                 _lower.localRotation = _lowerRest * Quaternion.AngleAxis(ArmLowerAngle * s, _lowerAxis);
                 _lamp.localRotation = _lampRest * Quaternion.AngleAxis(LampAngle * s, _lampAxis);
