@@ -1,9 +1,9 @@
 ManifestFileVersion: 0
-CRC: 2756559771
+CRC: 1065061091
 Hashes:
   AssetFileHash:
     serializedVersion: 2
-    Hash: 15606e4c5478cf2d59cbac9e98a04d3d
+    Hash: 04aad0f613c9fbdf67fb6d6349a41cd3
   TypeTreeHash:
     serializedVersion: 2
     Hash: bb28e223b524cc6b7637a7337cb8f8b5
@@ -30,7 +30,11 @@ ClassTypes:
 SerializeReferenceClassIdentifiers: []
 Assets:
 - Assets/Habitat Solution/Icons/Habitat_PeeperStew.png
+- Assets/Habitat Solution/Prefabs/Habitat_VendingMachine.prefab
 - Assets/Habitat Solution/Prefabs/Habitat_Fridge.prefab
+- Assets/Habitat Solution/Icons/Habitat_VendingMachine.png
+- Assets/Habitat Solution/Icons/Habitat_BreederTank.png
+- Assets/Habitat Solution/Prefabs/Habitat_PlantGrower.prefab
 - Assets/Habitat Solution/Icons/Habitat_Chair.png
 - Assets/Habitat Solution/Prefabs/Food/Habitat_PeeperStew.prefab
 - Assets/Habitat Solution/Prefabs/Food/Habitat_PotatoMash.prefab
@@ -38,9 +42,11 @@ Assets:
 - Assets/Habitat Solution/Icons/Habitat_Fridge.png
 - Assets/Habitat Solution/Icons/Habitat_Kitchen.png
 - Assets/Habitat Solution/Prefabs/Food/Habitat_ReginaldChowder.prefab
+- Assets/Habitat Solution/Icons/Habitat_MedicalStation.png
 - Assets/Habitat Solution/Icons/Habitat_DeepSashimiBento.png
 - Assets/Habitat Solution/Prefabs/Habitat_Kitchen.prefab
 - Assets/Habitat Solution/Prefabs/Habitat_Chair.prefab
+- Assets/Habitat Solution/Icons/Habitat_PlantGrower.png
 - Assets/Habitat Solution/Icons/Habitat_Desalinator.png
 - Assets/Habitat Solution/Icons/Habitat_PotatoMash.png
 - Assets/Habitat Solution/Prefabs/Habitat_Desalinator.prefab
@@ -48,9 +54,11 @@ Assets:
 - Assets/Habitat Solution/Prefabs/Food/Habitat_ReefMakiBento.prefab
 - Assets/Habitat Solution/Prefabs/Food/Habitat_BladderfishBroth.prefab
 - Assets/Habitat Solution/Icons/Habitat_MelonSalad.png
+- Assets/Habitat Solution/Prefabs/Habitat_MedicalStation.prefab
 - Assets/Habitat Solution/Prefabs/Food/Habitat_DeepSashimiBento.prefab
 - Assets/Habitat Solution/Prefabs/Food/Habitat_MelonSalad.prefab
 - Assets/Habitat Solution/Icons/Habitat_PeeperNigiriBento.png
+- Assets/Habitat Solution/Prefabs/Habitat_BreederTank.prefab
 - Assets/Habitat Solution/Icons/Habitat_ReefMakiBento.png
 - Assets/Habitat Solution/Icons/Habitat_BladderfishBroth.png
 Dependencies: []

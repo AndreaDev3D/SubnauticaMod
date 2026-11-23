@@ -50,6 +50,7 @@ namespace AD3D_HabitatSolution.Runtime
 
         public bool Powered { get; private set; } = true;
         public bool LowPower { get; private set; }
+        public bool Resting { get; private set; }   // the base holds less than half: no harvesting
 
         private PrefabIdentifier _identifier;
         private Constructable _constructable;
@@ -290,13 +291,15 @@ namespace AD3D_HabitatSolution.Runtime
 
             var plants = Plants;
             var planted = plants != null ? plants.count : 0;
-            var working = Powered && !LowPower && planted > 0;
+            // background work only uses the base's surplus (see PowerRule)
+            Resting = needsPower && PowerRule.Resting(_relay, Resting, PowerReserve);
+            var working = Powered && !Resting && planted > 0;
             if (working && needsPower && _relay != null)
                 _relay.ModifyPower(-PowerPerSecond * seconds, out _);
 
             if (Planter != null && Planter.storageContainer != null)
                 Planter.storageContainer.hoverText = !Powered ? "Open Plant Grower (no power: not harvesting)"
-                    : LowPower ? "Open Plant Grower (base power is low: not harvesting)"
+                    : Resting ? $"Open Plant Grower ({PowerRule.Why(_relay)}: not harvesting)"
                     : "Open Plant Grower";
 
             if (plants != null)

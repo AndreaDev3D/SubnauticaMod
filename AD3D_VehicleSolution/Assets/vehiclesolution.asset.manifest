@@ -1,9 +1,9 @@
 ManifestFileVersion: 0
-CRC: 3801891569
+CRC: 2063963338
 Hashes:
   AssetFileHash:
     serializedVersion: 2
-    Hash: e6999c7b03fe534041eb0e1c3e491158
+    Hash: 18fef509096bca3f96b33660f04ff03a
   TypeTreeHash:
     serializedVersion: 2
     Hash: 9626d1e5594bcd45e9e1124d05c56ab0
@@ -32,6 +32,5 @@ ClassTypes:
 SerializeReferenceClassIdentifiers: []
 Assets:
 - Assets/Vehicle Solution/Icons/Vehicle_Beluga.png
-- Assets/Vehicle Solution/Models/Vehicle_Beluga.fbx
 - Assets/Vehicle Solution/Prefabs/Vehicle_Beluga.prefab
 Dependencies: []

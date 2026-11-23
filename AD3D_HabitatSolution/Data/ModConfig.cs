@@ -6,6 +6,11 @@ namespace AD3D_HabitatSolution.Data
     [Menu(PluginInfo.PLUGIN_NAME + " Settings")]
     public class ModConfig : ConfigFile
     {
+        // Temporary, while the base power problem of the test save is being looked into.
+        [Toggle("Write power reports (test)",
+            Tooltip = "Temporary: when a Water Desalinator starts or stops for lack of power, writes what feeds the base and what every power relay nearby is connected to into the log (at most six times a session).")]
+        public bool PowerReports { get; set; } = true;
+
         // Temporary, for choosing a new piece's final size in game. Once a size is chosen it is built into the model
         // and its option goes.
         [Slider("Plant Grower size % (test)", 70, 160, DefaultValue = 100, Step = 5,

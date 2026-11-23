@@ -40,6 +40,7 @@ namespace AD3D_HabitatSolution.Runtime
 
         public bool Powered { get; private set; } = true;
         public bool LowPower { get; private set; }
+        public bool Resting { get; private set; }   // the base holds less than half: no breeding
         public bool Breeding { get; private set; }
         public float Progress { get; private set; }
 
@@ -251,11 +252,18 @@ namespace AD3D_HabitatSolution.Runtime
             else
                 LowPower = available < PowerReserve;
 
+            // background work only uses the base's surplus (see PowerRule)
+            Resting = needsPower && PowerRule.Resting(_relay, Resting, PowerReserve);
+
             if (_waterPart != null)
                 _hasWater = PartBox(_waterPart, out _water);   // follows the size while it is being chosen
 
             var pairs = Pairs();
-            Breeding = Powered && !LowPower && pairs.Count > 0 && CatchHasRoom;
+            Breeding = Powered && !Resting && pairs.Count > 0 && CatchHasRoom;
+            if (Tank != null)
+                Tank.hoverText = !Powered ? "Open Breeder Tank (no power: not breeding)"
+                    : Resting ? $"Open Breeder Tank ({PowerRule.Why(_relay)}: not breeding)"
+                    : "Open Breeder Tank";
             if (pairs.Count == 0)
                 Progress = 0f;
             if (Breeding && !_spawning)

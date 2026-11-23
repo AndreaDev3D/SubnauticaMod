@@ -45,7 +45,8 @@ namespace AD3D_HabitatSolution.Runtime
         public StorageContainer Store;
 
         public bool Powered { get; private set; } = true;
-        public bool LowPower { get; private set; }
+        public bool LowPower { get; private set; }   // the base is nearly empty: no healing either
+        public bool Resting { get; private set; }    // the base holds less than half: no kits are made
         public bool Healing { get; private set; }
         public float Progress { get; private set; }   // of the kit being made, 0..1
 
@@ -201,7 +202,13 @@ namespace AD3D_HabitatSolution.Runtime
             else
                 LowPower = available < PowerReserve;
 
-            if (Powered && !LowPower && StoreHasRoom && _kitPrefab != null)
+            // background work only uses the base's surplus (see PowerRule)
+            Resting = needsPower && PowerRule.Resting(_relay, Resting, PowerReserve);
+            if (Store != null)
+                Store.hoverText = !Powered ? "Open Kit Locker (no power: no kits are made)"
+                    : Resting ? $"Open Kit Locker ({PowerRule.Why(_relay)}: no kits are made)"
+                    : "Open Kit Locker";
+            if (Powered && !Resting && StoreHasRoom && _kitPrefab != null)
             {
                 if (needsPower && _relay != null)
                     _relay.ModifyPower(-KitPowerPerSecond * seconds, out _);

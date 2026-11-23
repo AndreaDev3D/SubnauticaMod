@@ -45,7 +45,8 @@ namespace AD3D_HabitatSolution.Runtime
         public float Level => Mathf.Clamp01(Water / TankCapacity);
         public bool Powered { get; private set; } = true;
         public bool Working { get; private set; }
-        public bool LowPower { get; private set; }   // the base is nearly empty: it rests to leave a reserve
+        public bool LowPower { get; private set; }   // the base is nearly empty
+        public bool Resting { get; private set; }    // the base holds less than half: the tank is not refilled
 
         private PrefabIdentifier _identifier;
         private Constructable _constructable;
@@ -232,17 +233,23 @@ namespace AD3D_HabitatSolution.Runtime
                 LowPower = available < PowerReserve * 2f;
             else
                 LowPower = available < PowerReserve;
-            if (LowPower != wasResting)
+            // background work only uses the base's surplus (see PowerRule)
+            var rested = Resting;
+            Resting = needsPower && PowerRule.Resting(_relay, Resting, PowerReserve);
+            if (Resting != rested)
             {
                 var max = _relay != null ? _relay.GetMaxPower() : 0f;
-                Plugin.Logger.LogInfo(LowPower
-                    ? $"Desalinator: base power is {available:0.#}/{max:0}: resting until it is back above {PowerReserve * 2f:0}"
+                Plugin.Logger.LogInfo(Resting
+                    ? $"Desalinator: base power is {available:0.#}/{max:0}: resting until it is back above {Mathf.Max(PowerReserve * 2f, max * PowerRule.ResumeAboveShare):0}"
                     : $"Desalinator: base power is {available:0.#}/{max:0}: working again");
+#if SN
+                PowerReport.Write(_relay, transform.position, Resting ? "a desalinator rests" : "a desalinator works again");
+#endif
             }
 
             var room = StoreHasRoom;
             var limit = TankCapacity + (room ? BottleWater : 0f);
-            Working = Powered && !LowPower && Water < limit - 0.0001f;
+            Working = Powered && !Resting && Water < limit - 0.0001f;
             if (Working)
             {
                 if (needsPower && _relay != null)
@@ -273,7 +280,7 @@ namespace AD3D_HabitatSolution.Runtime
         public void HoverTap()
         {
             var text = !Powered ? "Drink Water (no power: the tank is not refilling)"
-                : LowPower ? "Drink Water (base power is low: the tank is not refilling)"
+                : Resting ? $"Drink Water ({PowerRule.Why(_relay)}: the tank is not refilling)"
                 : "Drink Water";
             HandReticle.main.SetText(HandReticle.TextType.Hand, text, false, GameInput.Button.LeftHand);
             HandReticle.main.SetText(HandReticle.TextType.HandSubscript, $"Tank: {Level:P0}", false);
