@@ -23,5 +23,23 @@ namespace AD3D_HabitatSolution.Data
         [Slider("Speaker size % (test)", 70, 160, DefaultValue = 100, Step = 5,
             Tooltip = "Temporary: scales the Speaker so its final size can be chosen. Ones already placed follow it at once.")]
         public int SpeakerScalePercent { get; set; } = 100;
+
+        [Slider("Laboratory size % (test)", 70, 160, DefaultValue = 100, Step = 5,
+            Tooltip = "Temporary: scales the Laboratory so its final size can be chosen. Ones already placed follow it at once.")]
+        public int LaboratoryScalePercent { get; set; } = 100;
+
+#if SN
+        [Slider("Toilet size % (test)", 70, 160, DefaultValue = 100, Step = 5,
+            Tooltip = "Temporary: scales the Toilet so its final size can be chosen; where you sit follows. Ones already placed follow it at once.")]
+        public int ToiletScalePercent { get; set; } = 100;
+#endif
+
+        [Slider("Wash Basin size % (test)", 70, 160, DefaultValue = 100, Step = 5,
+            Tooltip = "Temporary: scales the Wash Basin so its final size can be chosen. Ones already placed follow it at once.")]
+        public int WashBasinScalePercent { get; set; } = 100;
+
+        [Slider("Shower Cabin size % (test)", 70, 160, DefaultValue = 100, Step = 5,
+            Tooltip = "Temporary: scales the Shower Cabin so its final size can be chosen. Ones already placed follow it at once.")]
+        public int ShowerScalePercent { get; set; } = 100;
     }
 }

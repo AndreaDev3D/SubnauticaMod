@@ -266,6 +266,78 @@ namespace AD3D_HabitatSolution
             else
                 Logger.LogInfo("Habitat_Speaker is not in the bundle yet: the Speaker is not available");
 
+            // A crafting station for first aid kits and double batches of basic chemicals
+            if (FurniturePrefab.InBundle("Habitat_Laboratory"))
+            {
+                var lab = new FurniturePrefab("Habitat_Laboratory", "Laboratory",
+                    "A chemistry bench with a centrifuge: makes first aid kits, and basic chemicals two at a time from one set of ingredients, with the base's power. It takes ingredients from your inventory and its own cupboard.",
+                    new RecipeData
+                    {
+                        craftAmount = 1,
+                        Ingredients = new List<Ingredient>
+                        {
+                            new Ingredient(TechType.Titanium, 4),
+                            new Ingredient(TechType.Glass, 2),
+                            new Ingredient(TechType.ComputerChip, 1),
+                            new Ingredient(TechType.CopperWire, 1),
+                            new Ingredient(TechType.Silicone, 1),
+                        }
+                    });
+                var labMenu = lab.CustomPrefab.CreateFabricator(out CraftTree.Type labTree);
+                LaboratoryStation.AddMenu(labMenu);
+                lab.Configure = prefab =>
+                {
+                    LaboratoryStation.Configure(prefab, labTree);
+                    Runtime.SizeTest.Add(prefab, "Laboratory");   // temporary, until the size is chosen in game
+                };
+                lab.ConfigureAsync = LaboratoryStation.ConfigureAsync;
+                lab.Register();
+            }
+            else
+                Logger.LogInfo("Habitat_Laboratory is not in the bundle yet: the Laboratory is not available");
+
+            // Bathroom set (light functions only): a basin to drink from with a mirror cabinet, and a shower
+            if (FurniturePrefab.InBundle("Habitat_WashBasin"))
+            {
+                new FurniturePrefab("Habitat_WashBasin", "Wash Basin",
+                    "A basin with a mirror cabinet. Its tap gives a sip of water from the base's power; the cabinet holds small things.",
+                    new RecipeData
+                    {
+                        craftAmount = 1,
+                        Ingredients = new List<Ingredient>
+                        {
+                            new Ingredient(TechType.Titanium, 2),
+                            new Ingredient(TechType.Glass, 1),
+                        }
+                    })
+                {
+                    Configure = BathroomSet.ConfigureWashBasin,
+                }.Register();
+            }
+            else
+                Logger.LogInfo("Habitat_WashBasin is not in the bundle yet: the Wash Basin is not available");
+
+            if (FurniturePrefab.InBundle("Habitat_Shower"))
+            {
+                new FurniturePrefab("Habitat_Shower", "Shower Cabin",
+                    "A glass shower cabin. Step inside and the water runs, on the base's power.",
+                    new RecipeData
+                    {
+                        craftAmount = 1,
+                        Ingredients = new List<Ingredient>
+                        {
+                            new Ingredient(TechType.Titanium, 3),
+                            new Ingredient(TechType.Glass, 2),
+                            new Ingredient(TechType.CopperWire, 1),
+                        }
+                    })
+                {
+                    Configure = BathroomSet.ConfigureShower,
+                }.Register();
+            }
+            else
+                Logger.LogInfo("Habitat_Shower is not in the bundle yet: the Shower Cabin is not available");
+
 #if SN
             // Sitting is the game's own Swivel Chair under our model
             if (SeatPrefab.InBundle("Habitat_Chair"))
@@ -286,6 +358,25 @@ namespace AD3D_HabitatSolution
             }
             else
                 Logger.LogInfo("Habitat_Chair is not in the bundle yet: the Chair is not available");
+
+            // Sits like the Chair (the game's Swivel Chair under our model), so it is Subnautica only as well
+            if (SeatPrefab.InBundle("Habitat_Toilet"))
+            {
+                new SeatPrefab("Habitat_Toilet", "Toilet", "A toilet. Sit down; the lid lifts as you come near.",
+                    new RecipeData
+                    {
+                        craftAmount = 1,
+                        Ingredients = new List<Ingredient>
+                        {
+                            new Ingredient(TechType.Titanium, 2),
+                        }
+                    })
+                {
+                    Configure = BathroomSet.ConfigureToilet,
+                }.Register();
+            }
+            else
+                Logger.LogInfo("Habitat_Toilet is not in the bundle yet: the Toilet is not available");
 
             // Grows what the game's indoor growbed grows, in four pockets, and picks what is ripe into its drawer
             if (FurniturePrefab.InBundle("Habitat_PlantGrower"))

@@ -10,7 +10,7 @@ namespace AD3D_HabitatSolution.Runtime
     //  - cupboard doors: open while their storage is open
     //  - glow: off without power; the hob rings, oven and screens pulse while it cooks
     //  - sounds: the Fabricator's open, close and working sounds
-    public class KitchenController : MonoBehaviour
+    public class KitchenController : MonoBehaviour, ICraftPantry
     {
         // set on the prefab in KitchenStation
         public StorageContainer CupboardLeft;
@@ -40,7 +40,8 @@ namespace AD3D_HabitatSolution.Runtime
         private float _pantryTime = -10f;
 
         // Where the Kitchen may take ingredients from besides the player's inventory: its two cupboards and every
-        // Habitat fridge, water desalinator and plant grower (its harvest drawer) in the same base or sub (see Patches/KitchenPantryPatches.cs). Refreshed twice a second.
+        // Habitat fridge, water desalinator, breeder tank (its catch drawer), laboratory cupboard and plant grower (its
+        // harvest drawer) in the same base or sub (see Patches/KitchenPantryPatches.cs). Refreshed twice a second.
         public List<ItemsContainer> Pantry()
         {
             if (Time.unscaledTime - _pantryTime < 0.5f)
@@ -80,6 +81,16 @@ namespace AD3D_HabitatSolution.Runtime
                     : (breeder.transform.position - transform.position).sqrMagnitude < 20f * 20f;
                 if (sameHome)
                     _pantry.Add(breeder.Catch.container);
+            }
+            foreach (var lab in LaboratoryController.All)
+            {
+                if (lab == null || lab.Cupboard == null || lab.Cupboard.container == null)
+                    continue;
+                var sameHome = home != null
+                    ? lab.GetComponentInParent<SubRoot>() == home
+                    : (lab.transform.position - transform.position).sqrMagnitude < 20f * 20f;
+                if (sameHome)
+                    _pantry.Add(lab.Cupboard.container);
             }
 #if SN
             foreach (var grower in PlantGrowerController.All)

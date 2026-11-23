@@ -5,19 +5,20 @@ using UnityEngine;
 
 namespace AD3D_HabitatSolution.Patches
 {
-    // While the Kitchen's crafting menu is open, the game counts and consumes ingredients from the kitchen's pantry
-    // (its cupboards and the fridges of the same base) as well as the player's inventory. The inventory is used first.
-    // Nothing changes for any other crafting station: the patches do nothing unless the open menu belongs to a Kitchen.
+    // While the crafting menu of a Kitchen or a Laboratory is open, the game counts and consumes ingredients from that
+    // station's pantry (the Kitchen: its cupboards and the fridges and stores of the same base; the Laboratory: its
+    // cupboard) as well as the player's inventory. The inventory is used first. Nothing changes for any other crafting
+    // station: the patches do nothing unless the open menu belongs to one of these two.
     internal static class KitchenPantry
     {
         private static readonly AccessTools.FieldRef<uGUI_CraftingMenu, bool> MenuIsDirty =
             AccessTools.FieldRefAccess<uGUI_CraftingMenu, bool>("isDirty");
 
         private static int _frame = -1;
-        private static KitchenController _active;
+        private static ICraftPantry _active;
 
-        // the Kitchen whose menu is open now, if any (looked up once per frame)
-        public static KitchenController Active()
+        // the station whose menu is open now, if any (looked up once per frame)
+        public static ICraftPantry Active()
         {
             if (_frame == Time.frameCount)
                 return _active;
@@ -25,8 +26,17 @@ namespace AD3D_HabitatSolution.Patches
             _active = null;
             var menu = uGUI.main != null ? uGUI.main.craftingMenu : null;
             var crafter = menu != null ? menu.client as GhostCrafter : null;
-            if (crafter != null)
-                _active = crafter.GetComponent<KitchenController>();
+            if (crafter == null)
+                return null;
+            var kitchen = crafter.GetComponent<KitchenController>();
+            if (kitchen != null)
+                _active = kitchen;
+            else
+            {
+                var lab = crafter.GetComponent<LaboratoryController>();
+                if (lab != null)
+                    _active = lab;
+            }
             return _active;
         }
 

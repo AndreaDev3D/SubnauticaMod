@@ -400,7 +400,8 @@ namespace AD3D_HabitatSolution.Runtime
                 emission.enabled = on;
         }
 
-        private static Material FindBubbleMaterial()
+        // also used by the Shower Cabin for its spray (who: whose log line it is)
+        internal static Material FindBubbleMaterial(string who = "Desalinator", string what = "bubbles")
         {
             Material best = null;
             foreach (var renderer in Resources.FindObjectsOfTypeAll<ParticleSystemRenderer>())
@@ -416,7 +417,7 @@ namespace AD3D_HabitatSolution.Runtime
                     break;
             }
             if (best != null)
-                Plugin.Logger.LogInfo($"Desalinator: bubbles use the game's material '{best.name}'");
+                Plugin.Logger.LogInfo($"{who}: {what} use the game's material '{best.name}'");
             return best;
         }
 

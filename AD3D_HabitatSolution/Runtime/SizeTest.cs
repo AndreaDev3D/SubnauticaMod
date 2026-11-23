@@ -6,13 +6,14 @@ namespace AD3D_HabitatSolution.Runtime
     // on the floor, so the author can choose the final size in game. It goes once the size is built into the model.
     public class SizeTest : MonoBehaviour
     {
-        public string Option;          // which option: "Jukebox", "Speaker", "Jukebox", "Speaker"
+        public string Option;          // which option: "Jukebox", "Speaker", "Laboratory", "Toilet", "WashBasin", "Shower"
         public Transform[] Targets;    // what is scaled; public, so the references are copied with the prefab
         public string MoveOnlyPrefix;  // optional: targets whose name starts with this move with the piece but keep their own scale
         public Vector3[] BaseScales;
         public Vector3[] BasePositions;
         public Transform Lift;         // optional: something that must rise with the piece (where the player sits)
         public float LiftPerScale;     // metres it rises per 100% of extra size
+        public Vector3 LiftShift;      // or, in any direction: how far it moves per 100% of extra size, in its parent's space
         public Vector3 LiftBase;
 
         private float _applied = -1f;
@@ -38,6 +39,12 @@ namespace AD3D_HabitatSolution.Runtime
                 return 1f;
             var percent = Option == "Jukebox" ? Plugin.ModConfig.JukeboxScalePercent
                 : Option == "Speaker" ? Plugin.ModConfig.SpeakerScalePercent
+                : Option == "Laboratory" ? Plugin.ModConfig.LaboratoryScalePercent
+#if SN
+                : Option == "Toilet" ? Plugin.ModConfig.ToiletScalePercent
+#endif
+                : Option == "WashBasin" ? Plugin.ModConfig.WashBasinScalePercent
+                : Option == "Shower" ? Plugin.ModConfig.ShowerScalePercent
                 : 100;
             return Mathf.Clamp(percent, 50, 200) / 100f;
         }
@@ -58,7 +65,7 @@ namespace AD3D_HabitatSolution.Runtime
                 Targets[i].localPosition = BasePositions[i] * factor;
             }
             if (Lift != null)
-                Lift.localPosition = LiftBase + Vector3.up * LiftPerScale * (factor - 1f);
+                Lift.localPosition = LiftBase + (Vector3.up * LiftPerScale + LiftShift) * (factor - 1f);
             _applied = factor;
         }
 

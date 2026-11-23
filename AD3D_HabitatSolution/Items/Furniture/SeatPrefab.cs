@@ -20,6 +20,9 @@ namespace AD3D_HabitatSolution.Items.Furniture
 
         public float SeatHeight = 0.5f;   // top of the seat cushion on our model, at the size it was delivered in
 
+        // what a seat of another kind adds once our model is in place (the Toilet): the chair root and our model
+        public System.Action<GameObject, Transform> Configure;
+
         public SeatPrefab(string classID, string friendlyName, string description, RecipeData recipeData)
         {
             var icon = Plugin.AssetBundle.LoadAsset<Texture2D>($"{classID}.png");
@@ -78,6 +81,8 @@ namespace AD3D_HabitatSolution.Items.Furniture
             var sky = chair.GetComponent<SkyApplier>();
             if (sky != null)
                 sky.renderers = model.GetComponentsInChildren<Renderer>(true);
+
+            Configure?.Invoke(chair, model);
         }
     }
 }
