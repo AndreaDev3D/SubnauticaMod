@@ -17,7 +17,7 @@ namespace AD3D_HabitatSolution.Items.Furniture
         public PrefabInfo PrefabInfo { get; }
         public RecipeData RecipeData { get; }
 
-        public Vector2Int StorageSize = new Vector2Int(6, 6);
+        public Vector2Int StorageSize = new Vector2Int(6, 8);
         public Action<FridgeController> Configure;   // per-prefab tuning, set in Plugin.cs
 
         public FridgePrefab(string classID, string friendlyName, string description, RecipeData recipeData)
@@ -72,6 +72,7 @@ namespace AD3D_HabitatSolution.Items.Furniture
             storage.storageRoot = identifier;
             storage.width = StorageSize.x;
             storage.height = StorageSize.y;
+            storage.storageLabel = "Fridge";   // the title over the grid (the game shows "STORAGE" without one)
             storage.preventDeconstructionIfNotEmpty = true;
 
             var controller = prefab.AddComponent<FridgeController>();

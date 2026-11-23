@@ -70,7 +70,7 @@ namespace AD3D_HabitatSolution
                         }
                     })
                 {
-                    StorageSize = new Vector2Int(6, 6),
+                    StorageSize = new Vector2Int(6, 8),
                     Configure = fridge =>
                     {
                         fridge.PowerPerSecond = 0.01f;
