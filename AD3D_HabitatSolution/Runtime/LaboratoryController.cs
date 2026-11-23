@@ -43,10 +43,15 @@ namespace AD3D_HabitatSolution.Runtime
         public Color GlassTint = new Color(0.75f, 0.92f, 1f, 0.10f);
 
         // The arm's working pose, as degrees turned from the modelled (rest) pose about the bench's front-to-back
-        // axis, joint by joint. 0 until the model's report gives them (as for the Medical Station).
-        public float ArmUpperAngle = 0f;
-        public float ArmLowerAngle = 0f;
-        public float LensAngle = 0f;
+        // axis, joint by joint. From the model (Laboratory v1, "arm_work_turns_y_deg"): the lens comes down level over
+        // the middle of the worktop. A turn about the model's +Y in Blender is the same turn about the bench's forward.
+        public float ArmUpperAngle = -108.672f;
+        public float ArmLowerAngle = 156.225f;
+        public float LensAngle = -87.553f;
+
+        // The gauge faces 40 degrees to the side, so its needle turns about the dial's own outward direction, given
+        // here against the bench (x right, y up, z forward). From the model (Laboratory v1).
+        public Vector3 NeedleAxis = new Vector3(-0.6428f, 0f, 0.7660f);
 
         private static readonly AccessTools.FieldRef<GhostCrafter, bool> Opened =
             AccessTools.FieldRefAccess<GhostCrafter, bool>("_opened");
@@ -97,7 +102,8 @@ namespace AD3D_HabitatSolution.Runtime
             if (_needle != null)
             {
                 _needleRest = _needle.localRotation;
-                _needleAxis = _needle.InverseTransformDirection(transform.forward);   // clockwise as seen from the front
+                // clockwise as seen from in front of the dial
+                _needleAxis = _needle.InverseTransformDirection(transform.TransformDirection(NeedleAxis.normalized));
             }
             _upper = PartTools.Find(model, ArmUpperName);
             _lower = PartTools.Find(model, ArmLowerName);
