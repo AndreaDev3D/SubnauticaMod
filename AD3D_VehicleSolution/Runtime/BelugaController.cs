@@ -87,6 +87,14 @@ namespace AD3D_VehicleSolution.Runtime
 
             BelugaDiagnostics.OnSpawn(this);   // first, so the set-up notes below land in the file too
             SetUpParts();
+            try
+            {
+                BelugaDashboard.Attach(this);   // made on each instance, never on the prefab
+            }
+            catch (System.Exception e)
+            {
+                Once("dashattach", $"live dashboard not added ({e.GetType().Name}: {e.Message}); the printed screen stays", true);
+            }
             if (_learnedSeat && seat != null)
                 MoveSeat(_learnedSeatLocal);
             EnforceHidden();

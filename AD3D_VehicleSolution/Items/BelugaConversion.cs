@@ -395,9 +395,19 @@ namespace AD3D_VehicleSolution.Items
             // ---------------------------------------------------------- bubbles
             if (S.MoveBubblesToProps && seamoth.bubbles != null && P(S.PropL) != null && P(S.PropR) != null)
             {
-                seamoth.bubbles.transform.position = (P(S.PropL).position + P(S.PropR).position) * 0.5f;
-                pins.Add(seamoth.bubbles.transform);
-                Detail($"bubbles {Geometry.Path(seamoth.bubbles.transform, root)} moved between the propellers");
+                // One stream behind each thruster. (The middle point between the two propellers, used at first, is
+                // inside the cabin: the bubbles came out behind the pilot's seat.) The game plays and stops the one
+                // particle system it knows; the second is its child, so it plays and stops with it.
+                var astern = root.TransformVector(Vector3.back * S.BubblesBehindProp);
+                var bubbles = seamoth.bubbles.transform;
+                bubbles.position = P(S.PropL).position + astern;
+                var twin = Object.Instantiate(seamoth.bubbles.gameObject, bubbles);
+                twin.name = seamoth.bubbles.gameObject.name + "_Right";
+                twin.transform.position = P(S.PropR).position + astern;
+                twin.transform.rotation = bubbles.rotation;
+                twin.transform.localScale = Vector3.one;
+                pins.Add(bubbles);
+                Detail($"bubbles {Geometry.Path(bubbles, root)} moved behind the left propeller, with a twin behind the right one");
             }
 
             // ---------------------------------------------------------- hover text

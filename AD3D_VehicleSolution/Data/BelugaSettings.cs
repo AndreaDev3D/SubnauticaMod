@@ -79,8 +79,23 @@ namespace AD3D_VehicleSolution.Data
 
         // ------------------------------------------------------------------ what of the Seamoth stays visible
         public const bool KeepScreenEffect = true;                   // SeaMoth.screenEffectModel (speed streaks round the camera)
-        public const bool MoveBubblesToProps = true;                 // SeaMoth.bubbles to between VB_PropL and VB_PropR
+        public const bool MoveBubblesToProps = true;                 // SeaMoth.bubbles to behind each propeller (one stream per thruster)
+        public const float BubblesBehindProp = 0.45f;                // metres behind each propeller, toward the stern
         public const bool HideWorldCanvases = true;                  // the hull name plate (SubName.hullName) and the like
+
+        // ------------------------------------------------------------------ live dashboard (BelugaDashboard)
+        // A world-space canvas laid over the cockpit screen's face (VB_Screen / VB_ScreenRight / VB_ScreenUp).
+        public const float DashboardGap = 0.002f;                    // metres in front of the face (it has 4 mm free)
+        public const float DashboardUnitsWide = 560f;                // the layout's canvas units across the face...
+        public const float DashboardUnitsHigh = 280f;                // ...and up it (a 2:1 face; another shape stretches the layout to fit)
+        public const float DashboardRange = 6f;                      // metres: player this close (or piloting) -> the display runs
+        public const float DashboardUpdateInterval = 0.25f;          // seconds between refreshes (at most 4 a second)
+        public const int DashboardSortingOrder = 10;                 // drawn after the canopy glass and other default-order transparents
+        public const float LowPowerFraction = 0.2f;                  // under it: LOW POWER, PWR bar amber
+        public const float HullDamageFraction = 0.35f;               // under it: HULL DAMAGE, HULL bar red
+        public const float DepthWarnFraction = 0.9f;                 // depth over crush depth from here on: DEPTH!
+        public const float DepthBarAmber = 0.8f;                     // DEPTH bar amber from here, red from DepthBarRed
+        public const float DepthBarRed = 0.95f;
 
         // ------------------------------------------------------------------ the model's contract
         public const string ColliderChild = "Collider";              // child 1 of the bundle prefab
@@ -108,6 +123,9 @@ namespace AD3D_VehicleSolution.Data
         public const string ModuleStorageL = "VB_ModuleStorageL";   // storage module flap and click box, left side (-X)
         public const string ModuleStorageR = "VB_ModuleStorageR";   // the same, right side
         public const string Torpedo = "VB_Torpedo";                 // torpedo launch point, low on the bow
+        public const string Screen = "VB_Screen";                   // centre of the cockpit screen's face, on the face plane
+        public const string ScreenRight = "VB_ScreenRight";         // middle of the face's right edge, as the pilot sees it
+        public const string ScreenUp = "VB_ScreenUp";               // middle of the face's top edge
 
         public static readonly string[] AllParts =
         {
@@ -115,6 +133,7 @@ namespace AD3D_VehicleSolution.Data
             Eye, Seat, Exit, LightL, LightR, Upgrades, PowerCell, Storage, Dock,
         };
 
-        public static readonly string[] OptionalParts = { ModuleStorageL, ModuleStorageR, Torpedo };
+        // the screen markers are optional too: without all three (and VB_Eye) there is no live dashboard
+        public static readonly string[] OptionalParts = { ModuleStorageL, ModuleStorageR, Torpedo, Screen, ScreenRight, ScreenUp };
     }
 }
