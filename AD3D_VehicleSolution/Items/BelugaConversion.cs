@@ -640,7 +640,7 @@ namespace AD3D_VehicleSolution.Items
                 var bottom = Mathf.Min(b.min.y, root.InverseTransformPoint(ourStick.position).y);
                 grip = new Vector3(b.center.x, Mathf.Lerp(bottom, b.max.y, S.GripHeightFraction), b.center.z);
             }
-            plug.position = root.TransformPoint(grip);
+            plug.position = root.TransformPoint(grip + Vector3.back * S.HandBehindGrip + Vector3.up * S.HandAboveGrip);
             plug.SetParent(ourStick, true);
             Log($"{side} hand goes to VB_Stick's grip at {Geometry.V(grip)} (it was {Geometry.V(plugNew - grip)} from the Seamoth's hold relative to the pilot)");
             return false;

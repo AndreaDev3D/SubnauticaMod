@@ -58,6 +58,11 @@ namespace AD3D_VehicleSolution.Data
         public const float StickSpeed = 8f;                          // exponential rate, 1/s
         public const bool MoveSticksToSeamothGrip = true;            // put VB_StickL/R where the Seamoth's sticks are, relative to the pilot
         public const float MaxStickMove = 0.35f;                     // ...but never further than this; beyond it the hands go to the stick instead
+        // The hand hold is where the pilot's WRIST goes; the palm lies about 7 cm ahead of it. So the hold sits that far
+        // behind the stick's grip (toward the pilot) and a little above it, or the hand ends up in front of the stick
+        // (seen in game on 2026-11-23: wrist on the grip, fingers past it).
+        public const float HandBehindGrip = 0.07f;
+        public const float HandAboveGrip = 0.015f;
         public const float GripHeightFraction = 0.7f;                // where on the stick a hand holds when it goes to the stick (0 base, 1 top)
 
         // ------------------------------------------------------------------ pilot's eye
