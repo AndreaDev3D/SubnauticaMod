@@ -67,6 +67,8 @@ namespace AD3D_HabitatSolution.Runtime
         private float _waterFullHeight;   // in the water's own units along its vertical
         private float _waterRadius;
         private float _sinceTick;
+        private float _sinceStart;
+        private int _reports;
         private bool _hooked;
 
         private void OnEnable() => All.Add(this);
@@ -246,6 +248,13 @@ namespace AD3D_HabitatSolution.Runtime
                 PowerReport.Write(_relay, transform.position, Resting ? "a desalinator rests" : "a desalinator works again");
 #endif
             }
+
+#if SN
+            // temporary: the network once it has settled after loading, and again later
+            _sinceStart += seconds;
+            if (_reports == 0 && _sinceStart > 45f) { _reports = 1; PowerReport.Write(_relay, transform.position, "45 s after loading"); }
+            if (_reports == 1 && _sinceStart > 180f) { _reports = 2; PowerReport.Write(_relay, transform.position, "3 min after loading"); }
+#endif
 
             var room = StoreHasRoom;
             var limit = TankCapacity + (room ? BottleWater : 0f);
