@@ -27,6 +27,9 @@ namespace AD3D_HabitatSolution.Runtime
         public float DoorSpeed = 6f;
         public float DrawerOut = 0.655f;       // how far the drawer comes out, as a share of its own depth (0.50 m of 0.76 m)
         public Color GlassTint = new Color(0.75f, 0.92f, 1f, 0.10f);
+        // the grow light: a soft violet wash over the plants (the colour of horticultural UV lamps), on with the power
+        public Color GrowLightColor = new Color(0.62f, 0.34f, 1f);
+        public float GrowLightIntensity = 0.9f;
 
         public string DoorLeftName = "HG_DoorL";
         public string DoorRightName = "HG_DoorR";
@@ -82,6 +85,7 @@ namespace AD3D_HabitatSolution.Runtime
         private Quaternion _upperRest, _lowerRest, _gripperRest;
         private Vector3 _upperAxis, _lowerAxis, _gripperAxis;
         private Pose _pose;
+        private Light _growLight;
 
         private struct Pose
         {
@@ -186,6 +190,7 @@ namespace AD3D_HabitatSolution.Runtime
             if (Slots == null || Slots.Length == 0)
                 return;
             var soil = Slots[0].localPosition.y;
+            PlaceGrowLight(soil);
             if (_carriage != null)
             {
                 var lowest = float.MaxValue;
@@ -207,6 +212,36 @@ namespace AD3D_HabitatSolution.Runtime
             }
             if (wide < float.MaxValue) _pocketWide = wide * 0.95f;
             if (deep < float.MaxValue) _pocketDeep = deep * 0.95f;
+        }
+
+        // The grow light hangs under the hood, over the middle of the tray, and shines straight down. It is the
+        // piece's own object (not part of the model), placed from the pockets and the arm's carriage, so it follows
+        // the model's size.
+        private void PlaceGrowLight(float soil)
+        {
+            if (_growLight == null)
+            {
+                var holder = new GameObject("GrowLight");
+                holder.transform.SetParent(transform, false);
+                _growLight = holder.AddComponent<Light>();
+                _growLight.type = LightType.Spot;
+                _growLight.spotAngle = 125f;
+                _growLight.shadows = LightShadows.None;
+                _growLight.color = GrowLightColor;
+                _growLight.intensity = GrowLightIntensity;
+                _growLight.enabled = false;
+            }
+            var middle = Vector3.zero;
+            foreach (var slot in Slots)
+                middle += slot.localPosition;
+            middle /= Slots.Length;
+            var top = soil + 1.0f;
+            if (_carriage != null && PartBox(_carriage, out var box) && box.max.y > soil + 0.4f)
+                top = box.max.y + 0.03f;
+            var holderTransform = _growLight.transform;
+            holderTransform.localPosition = new Vector3(middle.x, top, middle.z);
+            holderTransform.localRotation = Quaternion.Euler(90f, 0f, 0f);   // straight down
+            _growLight.range = (top - soil) * 1.6f * Mathf.Max(0.01f, transform.lossyScale.y);
         }
 
         // a part's mesh box in the piece's own space
@@ -777,6 +812,12 @@ namespace AD3D_HabitatSolution.Runtime
         {
             var lit = Powered && !LowPower;
             _glow?.Set(lit ? 1f : 0f);
+            if (_growLight != null)
+            {
+                _growLight.color = GrowLightColor;
+                _growLight.intensity = GrowLightIntensity;
+                _growLight.enabled = lit;
+            }
 
             var planterOpen = Planter != null && Planter.storageContainer != null && Planter.storageContainer.GetOpen();
             if (_doorLeft != null)
