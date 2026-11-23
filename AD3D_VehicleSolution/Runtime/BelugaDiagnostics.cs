@@ -126,7 +126,7 @@ namespace AD3D_VehicleSolution.Runtime
 
                 sb.AppendLine().Append("  bones:");
                 var count = 0;
-                string[] want = { "head", "neck", "pelvis", "hips", "spine", "clav", "shoulder", "elbow", "hand", "thigh", "knee", "calf", "foot" };
+                string[] want = { "head", "neck", "pelvis", "hips", "spine", "clav", "shoulder", "elbow", "hand", "thigh", "knee", "calf", "shin", "leg", "foot", "ankle", "toe", "heel", "ball" };
                 string[] skip = { "finger", "thumb", "index", "mid", "ring", "pinky", "attach", "target", "socket", "twist", "roll", "ik" };
                 foreach (var bone in player.GetComponentsInChildren<Transform>(true))
                 {
@@ -137,7 +137,7 @@ namespace AD3D_VehicleSolution.Runtime
                     if (!wanted || bone.GetComponent<Renderer>() != null)
                         continue;
                     sb.Append($" {bone.name} {Geometry.V(t.InverseTransformPoint(bone.position))};");
-                    if (++count >= 40) break;
+                    if (++count >= 60) break;
                 }
 
                 sb.AppendLine().Append("  renderers of the player:");
