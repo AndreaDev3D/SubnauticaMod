@@ -25,9 +25,9 @@ namespace AD3D_HabitatSolution.Runtime
 
         // The arm's working pose, as degrees turned from the folded pose about the machine's left-to-right axis
         // (the same numbers as the model's Blender X rotations): from the model's report.
-        public float ArmUpperAngle;
-        public float ArmLowerAngle;
-        public float LampAngle;
+        public float ArmUpperAngle = 155.16f;
+        public float ArmLowerAngle = -69.51f;
+        public float LampAngle = -50.65f;
 
         public string DoorName = "HM_Door";
         public string KitPrefix = "HM_Kit";     // HM_Kit1 .. HM_Kit4: where the stored kits stand
