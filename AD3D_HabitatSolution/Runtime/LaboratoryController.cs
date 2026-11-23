@@ -138,7 +138,8 @@ namespace AD3D_HabitatSolution.Runtime
             var working = built && _logic != null && _logic.inProgress;
 
             if (_door != null) { _door.Open = Cupboard != null && Cupboard.GetOpen(); _door.Update(DoorSpeed); }
-            if (_lid != null) { _lid.Open = opened && !working; _lid.Update(DoorSpeed); }
+            // the lens works right above the centrifuge: the lid stays shut until the arm is most of the way back
+            if (_lid != null) { _lid.Open = opened && !working && (_upper == null || _armNow < 0.25f); _lid.Update(DoorSpeed); }
 
             if (opened != _wasOpened)
             {
