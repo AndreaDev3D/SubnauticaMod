@@ -43,11 +43,14 @@ namespace AD3D_HabitatSolution.Runtime
         public Color GlassTint = new Color(0.75f, 0.92f, 1f, 0.10f);
 
         // The arm's working pose, as degrees turned from the modelled (rest) pose about the bench's front-to-back
-        // axis, joint by joint. From the model (Laboratory v1, "arm_work_turns_y_deg"): the lens comes down level over
-        // the middle of the worktop. A turn about the model's +Y in Blender is the same turn about the bench's forward.
-        public float ArmUpperAngle = -108.672f;
-        public float ArmLowerAngle = 156.225f;
-        public float LensAngle = -87.553f;
+        // axis, joint by joint. From the model (Laboratory v1, fix pass 1, "arm_work_turns_y_deg"): the lens comes down
+        // level over the centrifuge's dome, 80 mm above it, and watches the spin. A turn about the model's +Y in
+        // Blender is the same turn about the bench's forward.
+        public float ArmUpperAngle = -56.59f;
+        public float ArmLowerAngle = 66.91f;
+        public float LensAngle = -50.32f;
+        // The lens passes through where the open lid stands, so the arm waits this long after the lid starts to shut.
+        public float ArmWaitsForLid = 0.5f;
 
         // The gauge faces 40 degrees to the side, so its needle turns about the dial's own outward direction, given
         // here against the bench (x right, y up, z forward). From the model (Laboratory v1).
@@ -65,7 +68,7 @@ namespace AD3D_HabitatSolution.Runtime
         private Transform _rotor, _needle, _upper, _lower, _lens;
         private Vector3 _rotorAxis, _needleAxis, _upperAxis, _lowerAxis, _lensAxis;
         private Quaternion _needleRest, _upperRest, _lowerRest, _lensRest;
-        private float _rotorSpeed, _armNow, _needleNow;
+        private float _rotorSpeed, _armNow, _needleNow, _lidShutFor;
         private GlowControl _glow;
         private bool _wasOpened;
         private readonly List<ItemsContainer> _pantry = new List<ItemsContainer>();
@@ -139,7 +142,14 @@ namespace AD3D_HabitatSolution.Runtime
 
             if (_door != null) { _door.Open = Cupboard != null && Cupboard.GetOpen(); _door.Update(DoorSpeed); }
             // the lens works right above the centrifuge: the lid stays shut until the arm is most of the way back
-            if (_lid != null) { _lid.Open = opened && !working && (_upper == null || _armNow < 0.25f); _lid.Update(DoorSpeed); }
+            if (_lid != null)
+            {
+                _lid.Open = opened && !working && (_upper == null || _armNow < 0.25f);
+                _lid.Update(DoorSpeed);
+                _lidShutFor = _lid.Open ? 0f : _lidShutFor + Time.deltaTime;
+            }
+            else
+                _lidShutFor = ArmWaitsForLid;
 
             if (opened != _wasOpened)
             {
@@ -164,7 +174,7 @@ namespace AD3D_HabitatSolution.Runtime
 
             if (_upper != null)
             {
-                _armNow = Mathf.MoveTowards(_armNow, working ? 1f : 0f, dt / Mathf.Max(ArmSeconds, 0.1f));
+                _armNow = Mathf.MoveTowards(_armNow, working && _lidShutFor >= ArmWaitsForLid ? 1f : 0f, dt / Mathf.Max(ArmSeconds, 0.1f));
                 var s = Mathf.SmoothStep(0f, 1f, _armNow);
                 _upper.localRotation = _upperRest * Quaternion.AngleAxis(ArmUpperAngle * s, _upperAxis);
                 _lower.localRotation = _lowerRest * Quaternion.AngleAxis(ArmLowerAngle * s, _lowerAxis);
