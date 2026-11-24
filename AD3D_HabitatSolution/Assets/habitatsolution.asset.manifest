@@ -1,9 +1,9 @@
 ManifestFileVersion: 0
-CRC: 4192339411
+CRC: 4022799379
 Hashes:
   AssetFileHash:
     serializedVersion: 2
-    Hash: ef3db0da79fe1abe7dc4115fc20a0ea9
+    Hash: e21b352cdbb0d78af4bc22bd72879285
   TypeTreeHash:
     serializedVersion: 2
     Hash: bb28e223b524cc6b7637a7337cb8f8b5
@@ -46,21 +46,29 @@ Assets:
 - Assets/Habitat Solution/Icons/Habitat_Kitchen.png
 - Assets/Habitat Solution/Prefabs/Food/Habitat_ReginaldChowder.prefab
 - Assets/Habitat Solution/Icons/Habitat_MedicalStation.png
+- Assets/Habitat Solution/Icons/Habitat_ModuleInnerDoor.png
 - Assets/Habitat Solution/Icons/Habitat_Laboratory.png
 - Assets/Habitat Solution/Icons/Habitat_DeepSashimiBento.png
 - Assets/Habitat Solution/Prefabs/Habitat_Toilet.prefab
 - Assets/Habitat Solution/Prefabs/Habitat_Jukebox.prefab
 - Assets/Habitat Solution/Prefabs/Habitat_Kitchen.prefab
 - Assets/Habitat Solution/Prefabs/Habitat_Chair.prefab
+- Assets/Habitat Solution/Icons/Habitat_ModuleLadder.png
 - Assets/Habitat Solution/Icons/Habitat_PlantGrower.png
 - Assets/Habitat Solution/Icons/Habitat_Speaker.png
+- Assets/Habitat Solution/Icons/Habitat_ModuleWindow.png
+- Assets/Habitat Solution/Icons/Habitat_Module.png
 - Assets/Habitat Solution/Prefabs/Habitat_Laboratory.prefab
 - Assets/Habitat Solution/Icons/Habitat_Desalinator.png
 - Assets/Habitat Solution/Icons/Habitat_Shower.png
+- Assets/Habitat Solution/Prefabs/Habitat_ModuleKit.prefab
 - Assets/Habitat Solution/Icons/Habitat_PotatoMash.png
 - Assets/Habitat Solution/Prefabs/Habitat_Desalinator.prefab
+- Assets/Habitat Solution/Icons/Habitat_ModuleDoor.png
+- Assets/Habitat Solution/Icons/Habitat_ModuleArch.png
 - Assets/Habitat Solution/Prefabs/Habitat_WashBasin.prefab
 - Assets/Habitat Solution/Prefabs/Food/Habitat_PeeperNigiriBento.prefab
+- Assets/Habitat Solution/Icons/Habitat_ModuleInnerWall.png
 - Assets/Habitat Solution/Prefabs/Food/Habitat_ReefMakiBento.prefab
 - Assets/Habitat Solution/Prefabs/Food/Habitat_BladderfishBroth.prefab
 - Assets/Habitat Solution/Icons/Habitat_MelonSalad.png
