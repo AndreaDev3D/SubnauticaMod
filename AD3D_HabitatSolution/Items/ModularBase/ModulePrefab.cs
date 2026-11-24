@@ -64,10 +64,13 @@ namespace AD3D_HabitatSolution.ModularBase
             var seals = new GameObject[4];
             var collars = new GameObject[4];
             // stage 4, optional: the post without its swelling foot, for a post standing on the post below
-            var postsUpper = ModuleParts.HasArt(ModuleParts.PostUpper) ? new GameObject[4] : null;
+            // always four entries (null without the art): Unity turns a null array on a prefab into an EMPTY one when the
+            // piece is instantiated, and an empty array then fails every index (it stopped the whole habitat update)
+            bool hasPostUpper = ModuleParts.HasArt(ModuleParts.PostUpper);
+            var postsUpper = new GameObject[4];
             for (int i = 0; i < 4; i++)
             {
-                if (postsUpper != null)
+                if (hasPostUpper)
                 {
                     postsUpper[i] = ModuleParts.Create(ModuleParts.PostUpper, model, i, out _);
                     postsUpper[i].SetActive(false);

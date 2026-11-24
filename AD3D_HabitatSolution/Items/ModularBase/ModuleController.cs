@@ -511,9 +511,10 @@ namespace AD3D_HabitatSolution.ModularBase
                 bool post = !finished || CornerPost[k];
                 // stage 4: a post standing on the post of the module below is MB_PostUpper (no swelling foot) when the
                 // kit has it
-                bool onPost = post && PostsUpper != null && PostsUpper[k] != null && Below != null && CornerIsPost(Below, k);
+                var upper = PostsUpper != null && k < PostsUpper.Length ? PostsUpper[k] : null;   // an array may arrive empty
+                bool onPost = post && upper != null && Below != null && CornerIsPost(Below, k);
                 Show(Posts?[k], post && !onPost);
-                Show(PostsUpper?[k], onPost);
+                Show(upper, onPost);
                 // the post of the module on top standing on this corner's cap (any corner: the two may be turned)
                 bool postOnTop = finished && Above != null && Above.IsFinished && UpperCornerIsPost(k);
                 // kit 3.1 edge case: a stub corner under an upper POST keeps its high half (a small ledge the post
