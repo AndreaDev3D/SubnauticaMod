@@ -262,6 +262,49 @@ namespace AD3D_HabitatSolution.ModularBase
             return Mathf.Abs(local.x) < D.Half + 0.3f && Mathf.Abs(local.z) < D.Half + 0.3f && local.y > -0.3f && local.y < D.Storey + 0.3f;
         }
 
+        // the player's position in the box (centre, half extents, rotation), 0.3 m wider round and 0.5 m higher and
+        // lower (his origin is about 1.65 m over his feet: inside a storey-high box, never in the storey above or below)
+        internal static bool PlayerInBox(Vector3 centre, Vector3 half, Quaternion rotation)
+        {
+            var player = Player.main;
+            if (player == null)
+                return false;
+            var local = Quaternion.Inverse(rotation) * (player.transform.position - centre);
+            return Mathf.Abs(local.x) < half.x + 0.3f && Mathf.Abs(local.z) < half.z + 0.3f && Mathf.Abs(local.y) < half.y + 0.5f;
+        }
+
+        // What stands in these colliders: "you" (the player), or a piece built in a module ('its name'). Never the
+        // shell (walls, floors, posts, the dividers' walls and node posts), a module's own parts, a panel or a fitting.
+        internal static string InTheWay(Collider[] hits, bool ignorePlayer)
+        {
+            foreach (var c in hits)
+            {
+                if (c == null)
+                    continue;
+                if (c.GetComponentInParent<Player>() != null)
+                {
+                    if (!ignorePlayer)
+                        return "you";
+                    continue;
+                }
+                if (c.GetComponentInParent<ShellPiece>() != null)
+                    continue;
+                Transform piece = null;
+                for (var t = c.transform; t != null; t = t.parent)
+                    if (t.parent != null && t.parent.GetComponent<ModuleController>() != null)
+                    {
+                        piece = t;
+                        break;
+                    }
+                if (piece == null || piece.GetComponent<PrefabIdentifier>() == null)
+                    continue;
+                if (piece.GetComponent<FittingController>() != null || piece.GetComponent<PanelController>() != null)
+                    continue;
+                return $"'{piece.name.Replace("(Clone)", "")}'";
+            }
+            return null;
+        }
+
         // the free neighbouring cell nearest the aim point, if it is close enough to mean it
         private static ModuleController NearestFreeCell(Vector3 aim, out int side)
         {
@@ -547,7 +590,27 @@ namespace AD3D_HabitatSolution.ModularBase
                     if (Mathf.Abs(pl.x - c.x) < D.HatchHalf + 0.3f && Mathf.Abs(pl.z - c.z) < D.HatchHalf + 0.3f && pl.y < 1.0f)
                         return Refuse($"'{p.name.Replace("(Clone)", "")}' stands where the opening goes: move it first", out reason);
                 }
-                PlaceRotation = upper.transform.rotation * D.SideRotation(q);
+                // the storey below: nothing (and not the player) under the opening, where the ladder stands down to its
+                // foot; on both storeys, room (0.4 m round) where a climb lets the player off (fix pass, minor 6)
+                var turn = upper.transform.rotation * D.SideRotation(q);
+                if (lower != null)
+                {
+                    var centre = upper.transform.TransformPoint(new Vector3(c.x, (D.FloorTop + D.Ceiling) / 2f - D.Storey, c.z));
+                    var half = new Vector3(D.HatchHalf + 0.1f, (D.Ceiling - D.FloorTop) / 2f - 0.02f, D.HatchHalf + 0.1f);
+                    string under = InTheWay(Physics.OverlapBox(centre, half, turn, ~0, QueryTriggerInteraction.Ignore), false);
+                    if (under == null && PlayerInBox(centre, half, turn))
+                        under = "you";
+                    if (under != null)
+                        return Refuse(under == "you" ? "Step out from under the opening first: the ladder comes down where you stand"
+                            : $"{under} stands under the opening, where the ladder comes down: move it first", out reason);
+                }
+                foreach (bool up in new[] { true, false })
+                {
+                    string blocked = LadderUse.ExitBlocked(upper.transform.position, turn, up, true);
+                    if (blocked != null)
+                        return Refuse($"{blocked} stands where the ladder lets you off {(up ? "upstairs" : "downstairs")}, beside the opening: move it first", out reason);
+                }
+                PlaceRotation = turn;
             }
             else
             {
@@ -622,7 +685,7 @@ namespace AD3D_HabitatSolution.ModularBase
         private static bool SnapDivider(FittingKind kind, ModuleController m, Vector3 local, out string reason)
         {
             string what = FittingName(kind);
-            if (m.FloorState == SlabState.Open)
+            if (m.FloorState == SlabState.Open || (m.FloorFitting != null && m.FloorFitting.Kind == FittingKind.OpenFloor))
                 return Refuse("This module's floor is open: there is nothing for an inner wall to stand on", out reason);
             Segment? pick = null;
             foreach (var seg in SegmentsOf(m).OrderBy(sg => DistanceToSegment(local, sg.Node, sg.Node + D.SideDir[sg.Dir] * D.Half)))
@@ -664,8 +727,25 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             var nodeWorld = m.transform.TransformPoint(sg0.Node);
             var dirWorld = m.transform.TransformDirection(D.SideDir[sg0.Dir]);
+
+            // room for the wall: nothing built in the modules (furniture, lockers, items standing there) and not the
+            // player in its slice, InnerStart .. InnerEnd, 0.16 thick, floor to ceiling (fix pass, minor 3)
+            {
+                var turn = Quaternion.LookRotation(dirWorld, m.transform.up);
+                var centre = nodeWorld + dirWorld * ((D.InnerStart + D.InnerEnd) / 2f) + m.transform.up * ((D.FloorTop + D.Ceiling) / 2f);
+                var half = new Vector3(D.InnerHalfThick, (D.Ceiling - D.FloorTop) / 2f - 0.02f, (D.InnerEnd - D.InnerStart) / 2f);
+                string inTheWay = InTheWay(Physics.OverlapBox(centre, half, turn, ~0, QueryTriggerInteraction.Ignore), false);
+                if (inTheWay == null && PlayerInBox(centre, half, turn))
+                    inTheWay = "you";
+                if (inTheWay != null)
+                {
+                    LastResult += $", blocked by {inTheWay}";
+                    return Refuse(inTheWay == "you" ? $"Step out of the way: the {what} would go where you stand"
+                        : $"{inTheWay} stands where the {what} goes: move it first", out reason);
+                }
+            }
             var dirOwner = owner.transform.InverseTransformDirection(dirWorld);
-            float yaw = Vector3.SignedAngle(ModuleParts.SegmentAxis, new Vector3(dirOwner.x, 0f, dirOwner.z), Vector3.up);
+            float yaw = Vector3.SignedAngle(D.SegmentDir, new Vector3(dirOwner.x, 0f, dirOwner.z), Vector3.up);
             PlacePosition = nodeWorld;
             PlaceRotation = owner.transform.rotation * Quaternion.Euler(0f, Mathf.Round(yaw / 90f) * 90f, 0f);
             PlacementTarget = owner.gameObject;

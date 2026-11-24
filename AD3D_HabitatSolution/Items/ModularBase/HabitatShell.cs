@@ -106,6 +106,7 @@ namespace AD3D_HabitatSolution.ModularBase
                         ArchSeam(holder, s, y0, y1);
                         break;
                     case SideState.Open:
+                        OpenSeam(holder, s, y0, y1);
                         break;
                 }
             }
@@ -150,6 +151,21 @@ namespace AD3D_HabitatSolution.ModularBase
             Piece(holder, "SeamLintel", side, ShellKind.Side, null, new Vector3(0f, (D.ConnectionTop + y1) / 2f, zc), new Vector3(2f * x0, y1 - D.ConnectionTop, zs));
         }
 
+        // An Open side: at each end where the corner keeps its post, the two modules' posts stop at ShellOuter, which
+        // leaves an 8 cm slit to the sea across the cell face (x Post .. ShellOuter). Each module closes its own 4 cm,
+        // as on an Arch side. The +x end is corner s, the -x end corner s-1. Colliders only.
+        private void OpenSeam(Transform holder, int side, float y0, float y1)
+        {
+            var m = Module;
+            float z0 = D.ShellOuter, z1 = D.Half, zc = (z0 + z1) / 2f, zs = z1 - z0;
+            float h = y1 - y0, yc = (y0 + y1) / 2f;
+            float x0 = D.Post, x1 = D.ShellOuter;
+            if (m.CornerPost[side])
+                Piece(holder, "SeamEndRight", side, ShellKind.Side, null, new Vector3((x0 + x1) / 2f, yc, zc), new Vector3(x1 - x0, h, zs));
+            if (m.CornerPost[(side + 3) % 4])
+                Piece(holder, "SeamEndLeft", side, ShellKind.Side, null, new Vector3(-(x0 + x1) / 2f, yc, zc), new Vector3(x1 - x0, h, zs));
+        }
+
         private void Around(Transform holder, int side, float hw, float o0, float o1, float y0, float y1)
         {
             Wall(holder, side, -D.Post, -hw, y0, y1);
@@ -174,7 +190,7 @@ namespace AD3D_HabitatSolution.ModularBase
             var holder = new GameObject($"Divider {f.Id}").transform;
             holder.SetParent(_content, false);
             holder.position = f.transform.position;
-            holder.rotation = f.transform.rotation * Quaternion.LookRotation(ModuleParts.SegmentAxis);
+            holder.rotation = f.transform.rotation * Quaternion.LookRotation(D.SegmentDir);
             float h = 2f * D.InnerHalfThick, y0 = D.FloorTop, y1 = D.Ceiling, yc = (y0 + y1) / 2f;
             void Along(string name, float a, float b, float lo, float hi) =>
                 Piece(holder, name, -1, ShellKind.Divider, f, new Vector3(0f, (lo + hi) / 2f, (a + b) / 2f), new Vector3(h, hi - lo, b - a));

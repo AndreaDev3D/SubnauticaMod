@@ -57,6 +57,7 @@ namespace AD3D_HabitatSolution.ModularBase
         private static readonly Dictionary<ModuleController, string> _lastSides = new Dictionary<ModuleController, string>();
         private static readonly Dictionary<int, string> _lastMembers = new Dictionary<int, string>();
         private static readonly Dictionary<FittingController, string> _lastFittings = new Dictionary<FittingController, string>();
+        private static readonly Dictionary<ModuleController, ModuleController> _lastBelow = new Dictionary<ModuleController, ModuleController>();
         private static Habitat _lastSkyHabitat;
         private static bool _skyForce = true;
 
@@ -378,15 +379,17 @@ namespace AD3D_HabitatSolution.ModularBase
                     m.CornerPost[k] = !m.IsFinished || KeepsPost(m, k);
                 m.FloorState = SlabState.Solid;
                 m.FloorQuadrant = -1;
+                // a floor fitting opens the slab only while a module stands below: an upper module left floating (the
+                // module under it taken down) keeps its fitting, drawn and collided as a closed floor (fix pass, minor 4)
                 var f = m.FloorFitting;
-                if (m.IsFinished && f != null && f.IsFinished)
+                if (m.IsFinished && f != null && f.IsFinished && m.Below != null)
                 {
                     if (f.Kind == FittingKind.Ladder)
                     {
                         m.FloorState = SlabState.Hatch;
                         m.FloorQuadrant = f.Side;
                     }
-                    else if (m.Below != null)
+                    else
                         m.FloorState = SlabState.Open;
                 }
             }
@@ -435,6 +438,25 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             foreach (var gone in _lastSides.Keys.Where(k => k == null).ToList())
                 _lastSides.Remove(gone);
+
+            // a module that stood on another and no longer does floats (the valve lets the lower one go while the
+            // player is sealed in it): said once, with what its floor fitting does meanwhile
+            foreach (var m in modules)
+            {
+                bool had = _lastBelow.TryGetValue(m, out var before) && before != null;
+                if (had && m.Below == null && m.IsFinished)
+                {
+                    string fitting = m.FloorFitting != null
+                        ? $"; its {m.FloorFitting.Name} {m.FloorFitting.Id} is kept and drawn and collided as a closed floor until a module stands below again"
+                        : "";
+                    ModularBaseSystem.Warn($"module {m.Id}: the module under it is gone, the stack is floating{fitting}");
+                }
+                else if (!had && m.Below != null && _lastBelow.ContainsKey(m) && m.FloorFitting != null && !Loading)
+                    ModularBaseSystem.Log($"module {m.Id}: module {m.Below.Id} stands below again; its {m.FloorFitting.Name} opens the floor again");
+                _lastBelow[m] = m.Below;
+            }
+            foreach (var gone in _lastBelow.Keys.Where(k => k == null).ToList())
+                _lastBelow.Remove(gone);
             foreach (var f in FittingController.All)
             {
                 string line = $"{f.Slot}, {(f.IsFinished ? "finished" : "unfinished")}" +

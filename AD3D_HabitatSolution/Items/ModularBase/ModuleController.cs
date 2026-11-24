@@ -37,6 +37,7 @@ namespace AD3D_HabitatSolution.ModularBase
         public GameObject Lights;
         public GameObject BuildTarget;
         public HabitatPowerPool Pool;
+        public Transform Spawn;                                  // the RespawnPoint (placed by PlaceSpawn)
 
         // set by HabitatSystem.Recompute (finished neighbours only)
         [NonSerialized] public Habitat Habitat;
@@ -416,8 +417,9 @@ namespace AD3D_HabitatSolution.ModularBase
                 if (split)
                     Show(StubHigh[k], !post && !roofOpen);
             }
-            // the floor and the roof: drawn by the Ladder Hatch (with its opening) while one exists, gone with an Open Floor
-            bool floorFitting = finished && FloorFitting != null && (FloorFitting.Kind == FittingKind.Ladder || (FloorFitting.IsFinished && Below != null));
+            // the floor and the roof: drawn by the Ladder Hatch (with its opening) while one exists, gone with an Open
+            // Floor; with no module below (left floating) the module draws its own closed floor and the fitting hides its art
+            bool floorFitting = finished && FloorFitting != null && Below != null && (FloorFitting.Kind == FittingKind.Ladder || FloorFitting.IsFinished);
             bool roofFitting = finished && RoofFitting != null && (RoofFitting.Kind == FittingKind.Ladder || RoofFitting.IsFinished);
             Show(FloorArt, !floorFitting);
             Show(RoofArt, !roofFitting);
@@ -427,6 +429,30 @@ namespace AD3D_HabitatSolution.ModularBase
             if (Shell != null)
                 Shell.Rebuild();
             FitClip();
+            PlaceSpawn();
+        }
+
+        // Player.MovePlayerToRespawnPoint puts the player at the sub's RespawnPoint. Stand him on a floor: where this
+        // module's floor is open, on the storey below (down through every open floor), and clear of a ladder opening
+        // (in the quadrant opposite it) and of the centre node post and the half-line dividers (0.42 m off both axes).
+        private void PlaceSpawn()
+        {
+            if (Spawn == null)
+                return;
+            var m = this;
+            for (int i = 0; i < 8 && m.IsFinished && m.FloorState == SlabState.Open && m.Below != null; i++)
+                m = m.Below;
+            const float off = 0.42f;
+            var spot = new Vector3(off, 0f, off);
+            if (m.FloorState == SlabState.Hatch && m.FloorQuadrant >= 0)
+                spot = -D.HatchCentre(m.FloorQuadrant) * (off / D.HatchOffset);
+            var world = m.transform.TransformPoint(new Vector3(spot.x, D.FloorTop + 1.7f, spot.z));
+            if ((Spawn.position - world).sqrMagnitude > 0.0001f)
+            {
+                Spawn.position = world;
+                if (m != this)
+                    ModularBaseSystem.Log($"module {Id}: its floor is open, so its respawn point stands on module {m.Id}'s floor below");
+            }
         }
 
         private void EnsureShell()

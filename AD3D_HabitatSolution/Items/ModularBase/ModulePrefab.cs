@@ -110,7 +110,7 @@ namespace AD3D_HabitatSolution.ModularBase
             lights.gameObject.SetActive(false);
 
             var spawn = Child(root.transform, "InsideSpawn");
-            spawn.localPosition = new Vector3(0f, D.FloorTop + 1.7f, 0f);
+            spawn.localPosition = new Vector3(0.42f, D.FloorTop + 1.7f, 0.42f);   // moved by ModuleController.PlaceSpawn
             spawn.gameObject.AddComponent<RespawnPoint>();
 
             var constructable = PrefabUtils.AddConstructable(root, techType, ConstructableFlags.Ground | ConstructableFlags.Outside, model.gameObject);
@@ -177,6 +177,7 @@ namespace AD3D_HabitatSolution.ModularBase
             controller.Lights = lights.gameObject;
             controller.BuildTarget = buildTarget.gameObject;
             controller.Pool = pool;
+            controller.Spawn = spawn;
             pool.Owner = controller;
             guard.Module = controller;
             foreach (var plate in plates)

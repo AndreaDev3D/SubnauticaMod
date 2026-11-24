@@ -13,11 +13,12 @@ namespace AD3D_HabitatSolution.ModularBase
     //   Ladder      origin at the UPPER module's origin, turned to the quadrant of the opening
     //   Open Floor  origin at the UPPER module's origin
     //   dividers    origin at the segment's NODE (the line's midpoint: the module's centre or a side's middle), at
-    //               floor level, turned so the kit's segment axis (ModuleParts.SegmentAxis) runs along the segment.
+    //               floor level, turned so the fixed piece axis Dims.SegmentDir (Unity -X) runs along the segment
+    //               (the art under it is turned from the kit's own measured axis onto that one).
     //               A segment on a module line (a shared side) belongs to one of its two modules: a finished one, and
     //               of two the one with the smaller identifier (HabitatSystem.Owner); both count it.
     // The static colliders of a divider are in its owner's HabitatShell (so wall furniture hangs on it); the door's
-    // two leaves carry their own colliders and slide open when the player comes within 1.5 m.
+    // two leaves carry their own colliders and kinematic rigidbodies and slide open when the player comes within 2 m.
     public class FittingController : MonoBehaviour, IConstructable
     {
         public static readonly List<FittingController> All = new List<FittingController>();
@@ -28,9 +29,11 @@ namespace AD3D_HabitatSolution.ModularBase
         public SkyApplier Sky;
         public Transform Model;
         public GameObject Tail, NearPost, FarPost;   // dividers
-        public Transform[] Leaves;                    // inner door
-        public Vector3[] LeafOpen;                    // each leaf's open offset, piece space
+        public Transform[] Leaves;                    // inner door: the movers, each with a kinematic Rigidbody
+        public Vector3[] LeafOpen;                    // each leaf's open offset, in its parent's (the art holder's) space
         public GameObject[] Edges;                    // open floor: the slab-edge trim per side
+        public GameObject Art;                        // ladder hatch: its art (hatch frame, ladder, the roof hatch below)
+        public GameObject ClosedAim;                  // ladder hatch: the aim target over the closed hatch while floating
 
         // read back from where it stands
         [NonSerialized] public ModuleController Module;
@@ -88,7 +91,7 @@ namespace AD3D_HabitatSolution.ModularBase
 
         // world ends of a divider's segment
         public Vector3 NodeWorld => transform.position;
-        public Vector3 FarWorld => transform.position + transform.rotation * ModuleParts.SegmentAxis * D.Half;
+        public Vector3 FarWorld => transform.position + transform.rotation * D.SegmentDir * D.Half;
 
         public string Slot
         {
@@ -218,7 +221,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 return false;
             if (gx != 0f && gz != 0f)
                 return false;   // a corner is never a segment's node (the node is a line's midpoint)
-            var axis = m.transform.InverseTransformDirection(transform.rotation * ModuleParts.SegmentAxis);
+            var axis = m.transform.InverseTransformDirection(transform.rotation * D.SegmentDir);
             for (int s = 0; s < 4; s++)
                 if (Vector3.Dot(axis, D.SideDir[s]) > 0.99f)
                     dir = s;
@@ -283,7 +286,7 @@ namespace AD3D_HabitatSolution.ModularBase
             if (player == null)
                 return false;
             var p = transform.InverseTransformPoint(player.transform.position);
-            var axis = ModuleParts.SegmentAxis;
+            var axis = D.SegmentDir;
             var across = Vector3.Cross(Vector3.up, axis);
             float along = Vector3.Dot(p, axis) - D.InnerDoorMiddle, side = Vector3.Dot(p, across);
             bool level = p.y > -0.5f && p.y < D.Storey + 0.5f;
@@ -380,8 +383,6 @@ namespace AD3D_HabitatSolution.ModularBase
             {
                 if (!IsFinished)
                     return;
-                if (Kind == FittingKind.InnerDoor)
-                    MoveLeaves();
                 if (Time.time >= _nextSecond)
                 {
                     _nextSecond = Time.time + 1f;
@@ -398,18 +399,52 @@ namespace AD3D_HabitatSolution.ModularBase
             }
         }
 
-        // The leaves open while the player is within 1.5 m of the doorway, and never close while he is in it.
-        private void MoveLeaves()
+        // The leaves open while the player is within 2 m of the doorway (a running player does not bump them), and never
+        // close while he, or anything with a rigidbody (a dropped item, a small creature), is in the doorway. Each leaf
+        // has a kinematic Rigidbody moved with MovePosition, so what it meets is pushed, not jumped into.
+        private void FixedUpdate()
         {
-            if (Leaves == null || LeafOpen == null)
-                return;
-            float target = PlayerAtDoor(1.5f) ? 1f : 0f;
-            if (Mathf.Approximately(_open, target))
-                return;
-            _open = Mathf.MoveTowards(_open, target, Time.deltaTime / 0.4f);
-            for (int i = 0; i < Leaves.Length; i++)
-                if (Leaves[i] != null)
-                    Leaves[i].localPosition = LeafOpen[i] * _open;
+            try
+            {
+                if (!IsFinished || Kind != FittingKind.InnerDoor || Leaves == null || LeafOpen == null)
+                    return;
+                float target = PlayerAtDoor(2.0f) || SomethingInDoorway() ? 1f : 0f;
+                if (Mathf.Approximately(_open, target))
+                    return;
+                _open = Mathf.MoveTowards(_open, target, Time.fixedDeltaTime / 0.4f);
+                for (int i = 0; i < Leaves.Length; i++)
+                {
+                    var leaf = Leaves[i];
+                    if (leaf == null)
+                        continue;
+                    var local = LeafOpen[i] * _open;
+                    var body = leaf.GetComponent<Rigidbody>();
+                    if (body != null && leaf.parent != null)
+                        body.MovePosition(leaf.parent.TransformPoint(local));
+                    else
+                        leaf.localPosition = local;
+                }
+            }
+            catch (Exception ex)
+            {
+                ModularBaseSystem.WarnLimited("fitting.FixedUpdate", $"{Name} {Id} FixedUpdate failed: {ex}");
+            }
+        }
+
+        // a non-kinematic rigidbody (not ours, not the player's) in the doorway, from wall face to wall face plus 0.3 m
+        private bool SomethingInDoorway()
+        {
+            var turn = transform.rotation * Quaternion.LookRotation(D.SegmentDir);
+            var centre = transform.position + transform.rotation * (D.SegmentDir * D.InnerDoorMiddle) + transform.up * ((D.FloorTop + D.InnerDoorTop) / 2f);
+            var half = new Vector3(D.InnerHalfThick + 0.3f, (D.InnerDoorTop - D.FloorTop) / 2f, (D.InnerDoorTo - D.InnerDoorFrom) / 2f);
+            foreach (var c in Physics.OverlapBox(centre, half, turn, ~0, QueryTriggerInteraction.Ignore))
+            {
+                var body = c.attachedRigidbody;
+                if (body == null || body.isKinematic || c.GetComponentInParent<Player>() != null || c.transform.IsChildOf(transform))
+                    continue;
+                return true;
+            }
+            return false;
         }
 
         private void SetLeafColliders(bool on)
@@ -443,10 +478,17 @@ namespace AD3D_HabitatSolution.ModularBase
                 NearPost.SetActive(finished && ShowNearPost);
             if (FarPost != null)
                 FarPost.SetActive(finished && ShowFarPost);
+            // a Ladder Hatch or Open Floor whose upper module is left floating (no module below): kept, but drawn as
+            // the closed floor the module now draws itself (no art; the ladder's aim target moves onto the floor)
+            bool floating = Module != null && Module.Below == null;
+            if (Art != null && Art.activeSelf == floating)
+                Art.SetActive(!floating);
+            if (ClosedAim != null && ClosedAim.activeSelf != (floating && finished))
+                ClosedAim.SetActive(floating && finished);
             if (Edges != null && Module != null)
                 for (int s = 0; s < 4 && s < Edges.Length; s++)
                     if (Edges[s] != null)
-                        Edges[s].SetActive(Module.Sides[s] != SideState.Open);
+                        Edges[s].SetActive(!floating && Module.Sides[s] != SideState.Open);
         }
 
         public void SetSky(mset.Sky sky)
@@ -462,21 +504,41 @@ namespace AD3D_HabitatSolution.ModularBase
     {
         public FittingController Fitting;
 
+        private float _nextMessage;
+
+        // where a climb lets the player off, in piece space (quadrant 0): beside the opening, on its edge towards the
+        // module's middle, 1.65 m over the floor of the storey he climbs to
+        public static Vector3 ExitLocal(bool up)
+        {
+            var c = D.HatchCentre0 + new Vector3(D.HatchHalf + 0.35f, 0f, 0f);
+            return new Vector3(c.x, (up ? D.FloorTop : D.FloorTop - D.Storey) + 1.65f, c.z);
+        }
+
+        // what stands within 0.4 m of that spot (from 0.05 m over the floor to the player's origin), or null
+        public static string ExitBlocked(Vector3 origin, Quaternion rotation, bool up, bool ignorePlayer)
+        {
+            var e = ExitLocal(up);
+            float floor = up ? D.FloorTop : D.FloorTop - D.Storey;
+            var a = origin + rotation * new Vector3(e.x, floor + 0.45f, e.z);
+            var b = origin + rotation * e;
+            return BuilderSnap.InTheWay(Physics.OverlapCapsule(a, b, 0.4f, ~0, QueryTriggerInteraction.Ignore), ignorePlayer);
+        }
+
         private bool Below(out Vector3 exit)
         {
             var player = Player.main;
             var t = Fitting.transform;
             bool below = player != null && t.InverseTransformPoint(player.transform.position).y < 0f;
-            // beside the opening, on its edge towards the module's middle (piece space: quadrant 0)
-            var c = D.HatchCentre0 + new Vector3(D.HatchHalf + 0.35f, 0f, 0f);
-            float y = below ? D.FloorTop + 1.65f : D.FloorTop - D.Storey + 1.65f;
-            exit = t.TransformPoint(new Vector3(c.x, y, c.z));
+            exit = t.TransformPoint(ExitLocal(below));
             return below;
         }
 
+        // left floating (the module below taken down), the hatch is drawn closed and the ladder does nothing
+        private bool Floating => Fitting.Module != null && Fitting.Module.Below == null;
+
         public void OnHandHover(GUIHand hand)
         {
-            if (Fitting == null || !Fitting.IsFinished || HandReticle.main == null)
+            if (Fitting == null || !Fitting.IsFinished || HandReticle.main == null || Floating)
                 return;
             bool below = Below(out _);
             HandReticle.main.SetText(HandReticle.TextType.Hand, below ? "ClimbUp" : "ClimbDown", true, GameInput.Button.LeftHand);
@@ -486,9 +548,21 @@ namespace AD3D_HabitatSolution.ModularBase
 
         public void OnHandClick(GUIHand hand)
         {
-            if (Fitting == null || !Fitting.IsFinished || hand == null || hand.player == null)
+            if (Fitting == null || !Fitting.IsFinished || hand == null || hand.player == null || Floating)
                 return;
             bool below = Below(out var exit);
+            // something built on the spot since (furniture is not refused there): say so rather than put him into it
+            string blocked = ExitBlocked(Fitting.transform.position, Fitting.transform.rotation, below, true);
+            if (blocked != null)
+            {
+                if (Time.time >= _nextMessage)
+                {
+                    _nextMessage = Time.time + 2f;
+                    ErrorMessage.AddMessage($"{blocked} stands where the ladder lets you off {(below ? "upstairs" : "downstairs")}: move it first");
+                    ModularBaseSystem.Log($"{Fitting.Name} {Fitting.Id}: climb {(below ? "up" : "down")} refused, {blocked} at the exit");
+                }
+                return;
+            }
             hand.player.SetPosition(exit);
             ModularBaseSystem.Log($"{Fitting.Name} {Fitting.Id}: climbed {(below ? "up" : "down")} to {exit}");
             HabitatSystem.TrackNow();

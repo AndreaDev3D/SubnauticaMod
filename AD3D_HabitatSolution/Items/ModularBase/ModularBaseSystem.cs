@@ -256,6 +256,10 @@ namespace AD3D_HabitatSolution.ModularBase
         public const float InnerHalfThick = 0.08f, InnerStart = 0.08f, InnerEnd = 2.20f, TailEnd = 2.42f, InnerPostRadius = 0.11f;
         public const float InnerDoorFrom = 0.70f, InnerDoorTo = 1.60f, InnerDoorTop = FloorTop + 2.05f, LeafSlide = 0.45f;
         public const float InnerDoorMiddle = (InnerDoorFrom + InnerDoorTo) / 2f;
+        // The direction a saved divider runs in from its node, in the piece's own space: fixed by the contract (Blender
+        // +X = Unity -X), never measured, so a kit exported along another axis cannot re-read saved dividers turned.
+        // The art under the piece is turned onto it (ModuleParts.SegmentAxis is only the art's own axis).
+        public static readonly Vector3 SegmentDir = Vector3.left;
         // stacking and the slab
         public const float HatchHalf = 0.5f, HatchOffset = 1.25f, ShaftBottom = -0.30f;
         public static readonly Vector3 HatchCentre0 = new Vector3(-HatchOffset, 0f, -HatchOffset);   // quadrant 0, module space
