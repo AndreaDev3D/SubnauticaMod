@@ -29,6 +29,14 @@ namespace AD3D_HabitatSolution.ModularBase
         private static bool _probed;
         private static int _probes;
 
+        // Without power (stage 4 fix pass A2): the game's bases dim their interior sky through LightingController; the
+        // modules' shared sky copy (shown only for the habitat the player is in) fades to this share of the room light
+        // setting while that habitat's relays are offline: a dim emergency level, not black. The ceiling lights go out
+        // (ModuleController.EverySecond).
+        public const float EmergencyShare = 0.2f, PowerFadeSeconds = 2f;
+        private static float _power = 1f;
+        private static int _powerFrame = -1;
+
         public static float RoomFactor => (Plugin.ModConfig != null ? Plugin.ModConfig.HabitatRoomLight : 50) / 100f;
         public static float GlowFactor => (Plugin.ModConfig != null ? Plugin.ModConfig.HabitatStripGlow : 40) / 100f;
 
@@ -83,6 +91,20 @@ namespace AD3D_HabitatSolution.ModularBase
                 ModularBaseSystem.Log($"light: room light {room} % (lights {StageThreeLight * RoomFactor:0.##}, sky master {_skyMaster * RoomFactor:0.###}), " +
                     $"strip glow {glow} %{(first ? "" : " (changed in the options)")}");
             }
+            // once a frame (Tick runs from every finished module): fade the sky towards the player's habitat's power
+            if (_powerFrame != Time.frameCount)
+            {
+                _powerFrame = Time.frameCount;
+                float target = PlayerHabitatPowered() ? 1f : EmergencyShare;
+                if (!Mathf.Approximately(_power, target))
+                {
+                    bool was = _power > EmergencyShare + 0.001f && _power < 0.999f;
+                    _power = Mathf.MoveTowards(_power, target, (1f - EmergencyShare) * Time.deltaTime / PowerFadeSeconds);
+                    ApplySky();
+                    if (!was)
+                        ModularBaseSystem.Log($"light: the player's habitat is {(target < 1f ? $"without power: its interior sky fades to {EmergencyShare:P0} of the room light" : "powered again: its interior sky comes back")}");
+                }
+            }
             if (!_probed && _probes < 30 && Time.time >= _nextProbe)
             {
                 // every 10 s for the first 5 minutes with a module loaded, until a vanilla base is found
@@ -110,10 +132,29 @@ namespace AD3D_HabitatSolution.ModularBase
         {
             if (_sky == null)
                 return;
-            float f = RoomFactor;
+            float f = RoomFactor * _power;
             _sky.MasterIntensity = _skyMaster * f;
             _sky.DiffIntensity = _skyDiff;
             _sky.SpecIntensity = _skySpec;
+        }
+
+        // the habitat the player is in has power (any of its finished modules' relays not offline; the habitat's power is
+        // pooled, so they agree); outside a habitat the shared sky is not shown inside: counted as powered
+        private static bool PlayerHabitatPowered()
+        {
+            var habitat = HabitatSystem.PlayerHabitat;
+            if (habitat == null)
+                return true;
+            bool any = false;
+            foreach (var m in habitat.Modules)
+            {
+                if (m == null || !m.IsFinished || m.Relay == null)
+                    continue;
+                any = true;
+                if (m.Relay.GetPowerStatus() != PowerSystem.Status.Offline)
+                    return true;
+            }
+            return !any;
         }
 
         // the kit materials' glow (MarmosetUBER _GlowStrength / _GlowStrengthNight), from the values they were loaded with

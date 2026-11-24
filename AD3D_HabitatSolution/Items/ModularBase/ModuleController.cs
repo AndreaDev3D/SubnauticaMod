@@ -536,7 +536,7 @@ namespace AD3D_HabitatSolution.ModularBase
             Show(FloorArt, !floorLadder && !floorOpen && !floorPartial);
             Show(RoofArt, !roofLadder && !roofOpen && !roofPartial);
             ApplyQuarters(floorPartial, roofPartial, floorOpen);
-            Show(PlateCorner, !finished || CornerPost[2]);
+            PlaceInsidePlate(finished);
             Show(PlateCeiling, !roofOpen);
             PlaceCeilingPlate(roofPartial);
             Show(Feet, _onGround && Below == null);
@@ -569,6 +569,40 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             for (int s = 0; s < 4; s++)
                 Show(OpenTrims?[s], floorOpen && Sides[s] != SideState.Open);
+        }
+
+        // The inside plate on a corner column's room face: corner 2 (-X/-Z) unless Stairs stand there (stage 4 fix pass
+        // B3: in either storey they close the corner in, under a landing or over the well), else the next post corner
+        // that is free of Stairs (3, 1, 0); hidden when none is (the ceiling plate remains).
+        private void PlaceInsidePlate(bool finished)
+        {
+            if (PlateCorner == null)
+                return;
+            var covered = new bool[4];
+            foreach (var f in FittingController.All)
+            {
+                if (f == null || f.Kind != FittingKind.Stairs || f.Module == null || f.Side < 0)
+                    continue;
+                if (f.Module != this && f.Module.Below != this)
+                    continue;
+                int s = SideToward(f.Module.transform.TransformPoint(D.SideDir[f.Side] * D.Half));
+                covered[s] = true;              // corner s, between sides s and s + 1
+                covered[(s + 3) % 4] = true;    // corner s - 1, between sides s - 1 and s
+            }
+            int pick = -1;
+            foreach (int k in new[] { 2, 3, 1, 0 })
+                if (pick < 0 && (!finished ? k == 2 : CornerPost[k] && !covered[k]))
+                    pick = k;
+            Show(PlateCorner, pick >= 0);
+            if (pick < 0)
+                return;
+            var turn = D.SideRotation((pick + 2) % 4);
+            var position = turn * ModulePrefab.InsidePlatePosition;
+            if ((PlateCorner.transform.localPosition - position).sqrMagnitude > 0.0001f)
+            {
+                PlateCorner.transform.localPosition = position;
+                PlateCorner.transform.localRotation = turn * ModulePrefab.InsidePlateRotation;
+            }
         }
 
         // the ceiling's control plate stays on a closed ceiling quarter (quadrant 2 unless that one is open)
@@ -626,19 +660,46 @@ namespace AD3D_HabitatSolution.ModularBase
                 m = m.Below;
             const float off = 0.42f;
             var spot = new Vector3(off, 0f, off);
-            if (m.FloorState == SlabState.Hatch && m.FloorQuadrant >= 0)
-                spot = -D.HatchCentre(m.FloorQuadrant) * (off / D.HatchOffset);
-            else if (m.FloorState == SlabState.Partial || m.RoofState == SlabState.Partial)
+            // Stage 4 (fix pass B1): the quarter from the fittings themselves, whatever the slab states say (Stairs plus
+            // two Open Floor quarters make a floor "Open"): never a quarter the floor is opened over (Open Floor, Stairs'
+            // well, the Ladder Hatch's opening), never one where Stairs from this floor up stand (their flights and the
+            // closed space under them), best one with a closed ceiling too. PDA Unstuck uses the same point.
+            var blocked = new bool[4];
+            var roofOpen = new bool[4];
+            foreach (var f in FittingController.All)
             {
-                // stage 4: on a closed quarter, best one with a closed ceiling too (not under Stairs or a gallery's edge)
-                int pick = -1;
-                foreach (bool roofToo in new[] { true, false })
-                    foreach (int q in new[] { 2, 3, 1, 0 })
-                        if (pick < 0 && !(m.FloorState == SlabState.Partial && m.FloorOpenQ[q]) && (!roofToo || !(m.RoofState == SlabState.Partial && m.RoofOpenQ[q])))
-                            pick = q;
-                if (pick >= 0)
-                    spot = D.HatchCentre(pick) * (off / D.HatchOffset);
+                if (f == null || f.Module == null || !f.IsFloorPiece)
+                    continue;
+                if (f.Module == m && m.Below != null)
+                {
+                    foreach (int q in f.OpenQuarters)
+                        blocked[q] = true;
+                    if (f.Kind == FittingKind.Ladder && f.Side >= 0)
+                        blocked[f.Side] = true;
+                }
+                if (f.Module.Below == m)
+                {
+                    var quarters = new List<int>(f.OpenQuarters);
+                    if (f.Kind == FittingKind.Ladder && f.Side >= 0)
+                        quarters.Add(f.Side);
+                    foreach (int q in quarters)
+                    {
+                        int lq = D.QuadrantOf(m.LocalOf(f.Module.transform.TransformPoint(D.HatchCentre(q))));
+                        roofOpen[lq] = true;
+                        if (f.Kind != FittingKind.OpenFloor)
+                            blocked[lq] = true;   // the stairs stand there, or the ladder
+                    }
+                }
             }
+            int pick = -1;
+            foreach (bool roofToo in new[] { true, false })
+                foreach (int q in new[] { 2, 3, 1, 0 })
+                    if (pick < 0 && !blocked[q] && (!roofToo || !roofOpen[q]))
+                        pick = q;
+            if (pick >= 0)
+                spot = D.HatchCentre(pick) * (off / D.HatchOffset);
+            else
+                ModularBaseSystem.WarnLimited("spawn.blocked", $"module {m.Id}: every quarter of its floor is opened or taken by Stairs: the respawn point stays in the middle");
             var world = m.transform.TransformPoint(new Vector3(spot.x, D.FloorTop + 1.7f, spot.z));
             if ((Spawn.position - world).sqrMagnitude > 0.0001f)
             {
@@ -989,7 +1050,9 @@ namespace AD3D_HabitatSolution.ModularBase
                 _holding = false;
                 return;
             }
-            bool hold = Module.PlayerInCell(0.3f) && !Module.WouldHaveAWayOut();
+            // stage 4 fix pass B5: a module finished beside a wall that Stairs stand against would open that wall
+            bool stairs = BuilderSnap.StairsBehindWalls(Module);
+            bool hold = stairs || (Module.PlayerInCell(0.3f) && !Module.WouldHaveAWayOut());
             if (!hold)
             {
                 if (_holding)
@@ -1000,12 +1063,14 @@ namespace AD3D_HabitatSolution.ModularBase
             c.constructedAmount = hold0;
             _lastAmount = c.constructedAmount;
             if (!_holding)
-                ModularBaseSystem.Log($"module {Module.Id}: held at {hold0:0.00} of the build: the player stands in its cell and it would give him no way out");
+                ModularBaseSystem.Log($"module {Module.Id}: held at {hold0:0.00} of the build: " +
+                    (stairs ? "Stairs stand against the wall it would open" : "the player stands in its cell and it would give him no way out"));
             _holding = true;
             if (Time.time >= _nextMessage)
             {
                 _nextMessage = Time.time + 4f;
-                ErrorMessage.AddMessage("Step out of the module's space to finish it: it would close you in with no way out");
+                ErrorMessage.AddMessage(stairs ? "Stairs stand against the wall this module would open: remove them to finish it"
+                    : "Step out of the module's space to finish it: it would close you in with no way out");
             }
         }
     }

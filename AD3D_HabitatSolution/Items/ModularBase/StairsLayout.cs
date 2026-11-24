@@ -13,13 +13,15 @@ namespace AD3D_HabitatSolution.ModularBase
     //
     // Interior (the Stairs piece): a U-shaped stair in half a module's field (2.2 x 4.4 m), origin at the half's
     // middle at the upper module's slab bottom (upper module y = 0), +X towards the module's middle:
-    //   flight A on the inner lane (x 0.04 .. 1.02) from the lower floor (y -3.20) at z -2.2, climbing +Z to the half
-    //   landing (z 1.2 .. 2.2, y -1.18); flight B on the outer lane (x -1.10 .. -0.04) climbing -Z back to the top landing
-    //   (z -2.2 .. -1.3, level with the upper floor, y 0.30), which the player leaves sideways (+X) onto the upper floor.
-    //   Both flights 30.7 degrees (3.5 m over 5.9 m of run); under the top landing 2.37 m of headroom over flight A's
-    //   foot, where the player steps on from the side (the first metre is open on the +X side).
-    //   A wall between the lanes, a closed side on flight A's inner edge (it also closes the space under the flight),
-    //   and the upstairs guard: along the half line on the upper floor and across lane A at the top landing's edge.
+    //   a level approach on the lower floor (y -3.20) on the inner lane (x 0.04 .. 1.02), z -2.2 .. -1.3, under the top
+    //   landing (2.9 m of headroom), open on the +X side and at the -Z end; flight A from its end (z -1.3) climbing +Z
+    //   to the half landing (z 1.3 .. 2.2, y -1.45); flight B on the outer lane (x -1.10 .. -0.04) climbing -Z back to
+    //   the top landing (z -2.2 .. -1.3, level with the upper floor, y 0.30), which the player leaves sideways (+X) onto
+    //   the upper floor. Both flights 33.9 degrees (3.5 m over 5.2 m of run; fix pass B8, was 30.7 over 5.9 with the
+    //   ramp's foot at the wall).
+    //   A wall between the lanes, a closed side on flight A's inner edge and an end panel under the top landing in
+    //   lane B (they close the spaces under the flights), and the upstairs guard: along the half line on the upper floor
+    //   and across lane A at the top landing's edge.
     // Exterior (later, not built yet): Straight(rise, width) is one flight from y 0 to "rise", for steps from the sea
     // floor up to a Bubble Door; the same box list, so the same collider and plain-model code serves it.
     public class StairsLayout
@@ -37,6 +39,9 @@ namespace AD3D_HabitatSolution.ModularBase
         public const string PartStairs = "Stairs", PartGuard = "Guard";
 
         public readonly List<Box> Boxes = new List<Box>();
+        // the closed spaces under the flights and landings (x0, z0, x1, z1 in the stairs frame), where nobody can get in
+        // on foot: a player found there anyway (a glitch, a teleport) may take the stairs down (fix pass B1)
+        public readonly List<Rect> Pockets = new List<Rect>();
         public float SlopeDegrees { get; private set; }
         public float Rise { get; private set; }
         public float Run { get; private set; }
@@ -45,43 +50,57 @@ namespace AD3D_HabitatSolution.ModularBase
         // the inner layout's numbers (stairs frame)
         public const float LaneWidth = D.HalfCentre;   // half the half's width: x -1.10 .. 1.10
         public const float HalfLength = D.WallInner;   // z -2.20 .. 2.20
-        public const float TopLanding = 0.9f, HalfLanding = 1.0f, Divider = 0.04f, Side = 0.08f;
+        public const float TopLanding = 0.9f, HalfLanding = 0.9f, Divider = 0.04f, Side = 0.08f;
         public const float GuardHeight = D.RailingHeight;
-        public const float EntryOpen = 1.0f;           // flight A's first metre: open on the +X side, the way on
+        // Fix pass B8: flight A starts after a level approach on the lower floor under the top landing (as long as the
+        // top landing, 2.9 m of headroom), open on the +X side and at the -Z end: the player steps in from the side or
+        // the end and walks onto the foot of the ramp from the front (a ramp's side passes the 0.3 m step offset after
+        // about half a metre, so a side entry onto the ramp itself hardly works)
+        public const float Approach = TopLanding;
+        public const float EntryOpen = Approach;       // the +X side open over the approach: the way on
 
         private static Color Walkway => D.Walkway;
         private static Color White => D.OffWhite;
         private static Color Navy => D.Navy;
+
+        private static StairsLayout _shared;
+        // one interior layout for everyone who only reads it
+        public static StairsLayout Shared => _shared ?? (_shared = Interior());
 
         public static StairsLayout Interior()
         {
             var l = new StairsLayout();
             float w = LaneWidth, len = HalfLength;
             float low = D.FloorTop - D.Storey, top = D.FloorTop;
-            float runA = 2f * len - HalfLanding, runB = 2f * len - HalfLanding - TopLanding;
+            float zMid = len - HalfLanding, zTop = -len + TopLanding, zStart = -len + Approach;
+            float runA = zMid - zStart, runB = zMid - zTop;
             float t = (top - low) / (runA + runB);
             float mid = low + runA * t;
             l.Rise = top - low;
             l.Run = runA + runB;
             l.SlopeDegrees = Mathf.Atan(t) * Mathf.Rad2Deg;
             l.Risers = Mathf.CeilToInt(l.Rise / 0.25f);
-            float zMid = len - HalfLanding, zTop = -len + TopLanding;
             float aIn = Divider, aOut = w - Side;      // lane A, x
             float bIn = -w, bOut = -Divider;           // lane B, x
+            float landingBottom = top - 2f * D.FloorTop;
 
-            l.Ramp("FlightA", aIn, aOut, -len, low, zMid, mid);
+            l.Ramp("FlightA", aIn, aOut, zStart, low, zMid, mid);
             l.Ramp("FlightB", bIn, bOut, zMid, mid, zTop, top);
             l.Slab("HalfLanding", PartStairs, -w, aOut, zMid, len, mid - 0.25f, mid, Walkway, true);
-            l.Slab("TopLanding", PartStairs, -w, w, -len, zTop, top - 2f * D.FloorTop, top, Walkway, true);
+            l.Slab("TopLanding", PartStairs, -w, w, -len, zTop, landingBottom, top, Walkway, true);
 
-            // the wall between the lanes: under the top landing, then in three steps about 1 m over flight B
-            l.Slab("Middle", PartStairs, -Divider, Divider, -len, zTop, low, top - 2f * D.FloorTop, White, false);
+            // the wall between the lanes: under the top landing (beside the approach), then in three steps about 1 m
+            // over flight B; lane B closed at the -Z end under the top landing (the space under flight B is shut even
+            // where that end of the module is open to the next one)
+            l.Slab("Middle", PartStairs, -Divider, Divider, -len, zTop, low, landingBottom, White, false);
             l.Stepped("Middle", -Divider, Divider, zTop, zMid, low, z => top - (z - zTop) * t, 1.0f);
-            // flight A's inner side, from the end of the way on to the wall at the far end, about 1 m over the flight
+            l.Slab("EndB", PartStairs, bIn, bOut, -len, -len + Side, low, landingBottom, White, false);
+            // flight A's inner side, from the end of the approach to the wall at the far end, about 1 m over the flight
             // and the half landing
-            float zEntry = -len + EntryOpen;
-            l.Stepped("InnerSide", aOut, w, zEntry, zMid, low, z => low + (z + len) * t, 1.0f);
+            l.Stepped("InnerSide", aOut, w, zStart, zMid, low, z => low + (z - zStart) * t, 1.0f);
             l.Slab("InnerSide", PartStairs, aOut, w, zMid, len, low, mid + 1.0f, White, false);
+            l.Pockets.Add(Rect.MinMaxRect(aIn, zStart, aOut, len));
+            l.Pockets.Add(Rect.MinMaxRect(bIn, -len, bOut, len));
 
             // upstairs: along the half line (on the upper floor, just outside the opening) from the top landing's
             // edge to the far wall, and across lane A at the top landing's edge
@@ -104,6 +123,54 @@ namespace AD3D_HabitatSolution.ModularBase
             l.Ramp("Flight", -width / 2f, width / 2f, 0f, 0f, run, rise);
             l.Slab("Landing", PartStairs, -width / 2f, width / 2f, run, run + landing, rise - 0.25f, rise, Walkway, true);
             return l;
+        }
+
+        // The collider of a box: the box itself, but the upstairs guard reaches RailingColliderHeight (fix pass B9)
+        public static void ColliderOf(Box box, out Vector3 centre, out Vector3 size)
+        {
+            centre = box.Centre;
+            size = box.Size;
+            if (box.Part != PartGuard)
+                return;
+            float bottom = box.Centre.y - box.Size.y / 2f;
+            size.y = Mathf.Max(size.y, D.RailingColliderHeight);
+            centre.y = bottom + size.y / 2f;
+        }
+
+        // the height of the walk surface (a ramp's or a landing's top) over this stairs-frame point, or NaN
+        public float SurfaceAt(float x, float z)
+        {
+            float best = float.NaN;
+            foreach (var b in Boxes)
+            {
+                if (!b.Walk)
+                    continue;
+                var n = b.Rotation * Vector3.up;
+                if (n.y < 0.1f)
+                    continue;
+                var s0 = b.Centre + n * (b.Size.y / 2f);
+                float y = s0.y - (n.x * (x - s0.x) + n.z * (z - s0.z)) / n.y;
+                var q = Quaternion.Inverse(b.Rotation) * (new Vector3(x, y, z) - b.Centre);
+                if (Mathf.Abs(q.x) > b.Size.x / 2f + 0.001f || Mathf.Abs(q.z) > b.Size.z / 2f + 0.001f)
+                    continue;
+                if (float.IsNaN(best) || y > best)
+                    best = y;
+            }
+            return best;
+        }
+
+        // the player (his transform's height y) is in one of the closed spaces under the flights and landings
+        public bool InPocket(Vector3 p)
+        {
+            foreach (var r in Pockets)
+            {
+                if (p.x < r.xMin || p.x > r.xMax || p.z < r.yMin || p.z > r.yMax)
+                    continue;
+                float surface = SurfaceAt(p.x, p.z);
+                if (!float.IsNaN(surface) && p.y < surface - 1.0f)
+                    return true;
+            }
+            return false;
         }
 
         // a ramp whose top surface runs from (z0, y0) to (z1, y1), 0.2 m thick, x0 .. x1

@@ -308,6 +308,9 @@ namespace AD3D_HabitatSolution.ModularBase
         // the Stairs' origin: the middle of the half's field (from the half line to the wall's inner face), upper module
         public const float HalfCentre = WallInner / 2f;
         public const float RailingHeight = 1.10f, RailingHalfThick = 0.04f;
+        // the railings' and the stairs' guard's colliders reach higher than their art: the player's jump (base height
+        // 1.0) clears 1.1 m (stage 4 fix pass B9)
+        public const float RailingColliderHeight = 1.50f;
         public const float FeetBottom = -0.15f;
         public const float GroundLift = 0.15f;       // a module on the ground stands with its origin this far up
 

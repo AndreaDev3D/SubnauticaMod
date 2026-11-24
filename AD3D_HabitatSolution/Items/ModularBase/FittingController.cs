@@ -108,6 +108,9 @@ namespace AD3D_HabitatSolution.ModularBase
             }
         }
 
+        // the Constructable's copy of the model ("Model(Clone)" under the root), drawn while unfinished; null otherwise
+        public Transform BuildCopy => Model != null ? transform.Find(Model.name + "(Clone)") : null;
+
         // world ends of a divider's segment
         public Vector3 NodeWorld => transform.position;
         public Vector3 FarWorld => transform.position + transform.rotation * D.SegmentDir * D.Half;
@@ -182,6 +185,12 @@ namespace AD3D_HabitatSolution.ModularBase
             var art = model.Find(FittingPrefab.StairsArt);
             if (art != null)
                 art.localScale = new Vector3(mirror ? -1f : 1f, 1f, 1f);
+            var aim = model.Find(FittingPrefab.StairsAim);
+            var aimMirror = model.Find(FittingPrefab.StairsAimMirror);
+            if (aim != null && aim.gameObject.activeSelf == mirror)
+                aim.gameObject.SetActive(!mirror);
+            if (aimMirror != null && aimMirror.gameObject.activeSelf != mirror)
+                aimMirror.gameObject.SetActive(mirror);
         }
 
         // the Stairs' hand: is the side the player gets on (the module's middle, away from side h) the frame's -X?
@@ -295,10 +304,19 @@ namespace AD3D_HabitatSolution.ModularBase
                 Side = LineSide = FarSide = Dir = StairsDir = -1;
                 return false;
             }
-            if (Kind == FittingKind.Ladder && (edge != Edge || when == "start"))
+            // the model and the build copy of it (Constructable.InitializeModelCopy copies the model in SetState(false),
+            // before this piece's Start and before this call: the copy is drawn while it is being built or taken down,
+            // and after loading a half-built piece; fix pass A1, B10). Cheap, so always.
+            if (Kind == FittingKind.Ladder)
+            {
                 ShowEdge(Model, edge);
-            if (Kind == FittingKind.Stairs && (mirror != Mirror || when == "start"))
+                ShowEdge(BuildCopy, edge);
+            }
+            if (Kind == FittingKind.Stairs)
+            {
                 ShowStairs(Model, mirror);
+                ShowStairs(BuildCopy, mirror);
+            }
             if (Kind == FittingKind.OpenFloor)
             {
                 if (AimWhole != null && AimWhole.activeSelf != (side < 0))
@@ -472,16 +490,40 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             else if (Kind == FittingKind.Stairs)
             {
-                // anywhere on the flights or the landings, or beside them in the half, either storey
-                var p = Quaternion.Inverse(transform.rotation) * (player.transform.position - transform.position);
-                if (Mathf.Abs(p.x) < D.HalfCentre + 0.4f && Mathf.Abs(p.z) < D.WallInner + 0.3f && p.y > D.FloorTop - D.Storey - 0.5f && p.y < 2.2f)
+                // anywhere on the flights or the landings, or beside them in the half, either storey; but not when he
+                // is shut in the closed space under them (fix pass B1: then taking them away is his way out)
+                if (PlayerInStairsSpace(0.4f) && !PlayerInStairsPocket())
                     return "Step off the stairs first";
+                // fix pass B6: nothing built (furniture, items) may stand on a flight or a landing: it would float
+                string on = SomethingOnTheStairs();
+                if (on != null)
+                    return on;
                 string inside = SomethingInTheSlab();
                 if (inside != null)
                     return inside;
                 if (!HabitatSystem.PlayerKeepsAWayOut(this))
                     return "Removing the stairs would leave you with no way out: build a Bubble Door on this storey first";
             }
+            return null;
+        }
+
+        // a piece of either module (not a fitting or a panel) standing in the Stairs' box: the half, from the lower floor
+        // to just over the upper one
+        private string SomethingOnTheStairs()
+        {
+            var modules = new List<ModuleController> { Module };
+            if (Module.Below != null)
+                modules.Add(Module.Below);
+            foreach (var m in modules)
+                foreach (var piece in m.Pieces())
+                {
+                    if (piece.GetComponent<FittingController>() != null || piece.GetComponent<PanelController>() != null)
+                        continue;
+                    var p = Quaternion.Inverse(transform.rotation) * (piece.position - transform.position);
+                    if (Mathf.Abs(p.x) < StairsLayout.LaneWidth + 0.05f && Mathf.Abs(p.z) < StairsLayout.HalfLength + 0.05f
+                        && p.y > D.FloorTop - D.Storey - 0.05f && p.y < D.FloorTop + 0.5f)
+                        return $"'{piece.name.Replace("(Clone)", "")}' stands on the stairs: move it first";
+                }
             return null;
         }
 
@@ -655,6 +697,95 @@ namespace AD3D_HabitatSolution.ModularBase
         {
             if (Sky != null && sky != null)
                 Sky.SetCustomSky(sky);
+        }
+
+        // the player stands in the Stairs' space: the half's box, either storey (the stairs frame, with a margin)
+        public bool PlayerInStairsSpace(float margin)
+        {
+            var player = Player.main;
+            if (player == null)
+                return false;
+            var p = Quaternion.Inverse(transform.rotation) * (player.transform.position - transform.position);
+            return Mathf.Abs(p.x) < StairsLayout.LaneWidth + margin && Mathf.Abs(p.z) < StairsLayout.HalfLength + margin
+                && p.y > D.FloorTop - D.Storey - 0.5f && p.y < D.FloorTop + 2.0f;
+        }
+
+        // the player is in one of the closed spaces under the Stairs' flights and landings (stairs frame, this hand)
+        public bool PlayerInStairsPocket()
+        {
+            var player = Player.main;
+            if (player == null)
+                return false;
+            var p = Quaternion.Inverse(transform.rotation) * (player.transform.position - transform.position);
+            if (Mirror)
+                p.x = -p.x;
+            return StairsLayout.Shared.InPocket(p);
+        }
+    }
+
+    // On a Stairs piece's child (live while it is unfinished: Constructable.SetState(false) disables only the root's
+    // behaviours). Stage 4 fix pass B11: the Stairs' colliders must not appear round the player, so, like the module's
+    // BuildGuard, the build is held just past the last resource boundary while he stands in the stairs' space.
+    public class StairsBuildGuard : MonoBehaviour
+    {
+        public FittingController Fitting;
+        private static readonly HarmonyLib.AccessTools.FieldRef<Constructable, List<TechType>> ResourceMap =
+            HarmonyLib.AccessTools.FieldRefAccess<Constructable, List<TechType>>("resourceMap");
+        private float _nextMessage;
+        private bool _holding;
+        private float _lastAmount;
+
+        private float Hold(Constructable c)
+        {
+            int count = 2;
+            try
+            {
+                var map = ResourceMap(c);
+                if (map != null && map.Count > 0)
+                    count = map.Count;
+            }
+            catch (Exception)
+            {
+            }
+            return (count - 1) / (float)count + 0.02f;
+        }
+
+        private void LateUpdate()
+        {
+            try
+            {
+                var c = Fitting != null ? Fitting.Constructable : null;
+                float last = _lastAmount;
+                _lastAmount = c != null ? c.constructedAmount : 0f;
+                float hold0 = c != null ? Hold(c) : 1f;
+                // only while it is being built up (never while it is taken down)
+                if (c == null || c.constructed || c.constructedAmount <= hold0 || (c.constructedAmount <= last && !_holding))
+                {
+                    _holding = false;
+                    return;
+                }
+                if (!Fitting.PlayerInStairsSpace(0.3f))
+                {
+                    if (_holding)
+                        ModularBaseSystem.Log($"Stairs {Fitting.Id}: no longer held unfinished");
+                    _holding = false;
+                    return;
+                }
+                c.constructedAmount = hold0;
+                _lastAmount = c.constructedAmount;
+                if (!_holding)
+                    ModularBaseSystem.Log($"Stairs {Fitting.Id}: held at {hold0:0.00} of the build: the player stands in their space");
+                _holding = true;
+                if (Time.time >= _nextMessage)
+                {
+                    _nextMessage = Time.time + 4f;
+                    ErrorMessage.AddMessage("Step out of the stairs' space to finish them");
+                }
+            }
+            catch (Exception ex)
+            {
+                ModularBaseSystem.WarnLimited("stairs.guard", $"Stairs build guard failed: {ex}");
+            }
         }
     }
 

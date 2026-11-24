@@ -244,9 +244,10 @@ namespace AD3D_HabitatSolution.ModularBase
                 Piece(holder, name, -1, ShellKind.Divider, f, new Vector3(0f, (lo + hi) / 2f, (a + b) / 2f), new Vector3(h, hi - lo, b - a));
             if (f.Kind == FittingKind.Railing)
             {
-                // stage 4: one rail from end to end (its posts inside it), 1.1 m high
-                Piece(holder, "Railing", -1, ShellKind.Divider, f, new Vector3(0f, y0 + D.RailingHeight / 2f, D.Half / 2f),
-                    new Vector3(2f * D.RailingHalfThick, D.RailingHeight, D.Half));
+                // stage 4: one rail from end to end (its posts inside it); the art is 1.1 m high, the collider 1.5 m
+                // (fix pass B9: a jump clears 1.1 m)
+                Piece(holder, "Railing", -1, ShellKind.Divider, f, new Vector3(0f, y0 + D.RailingColliderHeight / 2f, D.Half / 2f),
+                    new Vector3(2f * D.RailingHalfThick, D.RailingColliderHeight, D.Half));
                 return;
             }
             if (f.Kind == FittingKind.InnerDoor)
@@ -280,9 +281,10 @@ namespace AD3D_HabitatSolution.ModularBase
             float sx = f.Mirror ? -1f : 1f;
             foreach (var box in _stairs.Boxes)
             {
-                // a mirror in X keeps a turn about X (the ramps) as it is
-                var centre = new Vector3(sx * box.Centre.x, box.Centre.y, box.Centre.z);
-                Piece(holder, box.Name, -1, ShellKind.Stairs, f, centre, box.Size, box.Rotation);
+                // a mirror in X keeps a turn about X (the ramps) as it is; the guard's collider is higher than its art
+                StairsLayout.ColliderOf(box, out var c, out var size);
+                var centre = new Vector3(sx * c.x, c.y, c.z);
+                Piece(holder, box.Name, -1, ShellKind.Stairs, f, centre, size, box.Rotation);
             }
         }
 

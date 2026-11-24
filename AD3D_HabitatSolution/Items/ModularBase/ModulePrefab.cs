@@ -27,6 +27,10 @@ namespace AD3D_HabitatSolution.ModularBase
         // the ceiling plate in quadrant 2 (ModuleController.PlaceCeilingPlate turns it onto a closed ceiling quarter)
         public static readonly Vector3 CeilingPlatePosition = new Vector3(0.40f, D.Ceiling - 0.015f, 0.40f);
         public static readonly Quaternion CeilingPlateRotation = Quaternion.LookRotation(Vector3.down, Vector3.forward);
+        // the inside plate on corner 2's column (-X/-Z), its room face towards +X, 3 cm proud (2 cm thick); stage 4 fix
+        // pass B3: ModuleController.PlaceInsidePlate turns it onto another post corner when Stairs stand at corner 2
+        public static readonly Vector3 InsidePlatePosition = new Vector3(-D.Post + 0.03f - 0.01f, 1.40f, -(D.Post + D.WallInner) / 2f);
+        public static readonly Quaternion InsidePlateRotation = Quaternion.LookRotation(Vector3.right);
 
         private static GameObject _subDamageSoundsTemplate;
         private static GameObject _powerPreviewTemplate;
@@ -99,9 +103,8 @@ namespace AD3D_HabitatSolution.ModularBase
             // on the room face of the corner column at -X/-Z, shown only while that corner keeps its post.
             // Outside: one per walled side, on the top beam's outer face (2.48) above the band, in the middle of the
             // side, inside the cell (front at 2.495); hidden on an Open or Arch side.
-            const float thick = 0.02f, proud = 0.03f;
-            var plateCorner = Plate(model, "PlateInside", new Vector3(-D.Post + proud - thick / 2f, 1.40f, -(D.Post + D.WallInner) / 2f),
-                Quaternion.LookRotation(Vector3.right), new Vector3(0.26f, 0.45f, thick));
+            const float thick = 0.02f;
+            var plateCorner = Plate(model, "PlateInside", InsidePlatePosition, InsidePlateRotation, new Vector3(0.26f, 0.45f, thick));
             var plateCeiling = Plate(model, "PlateCeiling", CeilingPlatePosition, CeilingPlateRotation, new Vector3(0.40f, 0.25f, thick));
             var plates = new List<ControlPlate> { plateCorner, plateCeiling };
             var outside = new GameObject[4];

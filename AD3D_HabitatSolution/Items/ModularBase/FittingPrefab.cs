@@ -19,6 +19,7 @@ namespace AD3D_HabitatSolution.ModularBase
         // the Ladder Hatch's square frame and its edge pivots (FittingController.ShowEdge finds them by these names)
         public const string LadderSquare = "LadderSquare", LadderTurn = "LadderTurn";
         public const string StairsArt = "StairsArt";   // the Stairs' art, mirrored in X for one hand (FittingController.ShowStairs)
+        public const string StairsAim = "StairsAim", StairsAimMirror = "StairsAimMirror";   // the aim targets of each hand
 
         private static Transform Pivot(Transform parent, Vector3 at)
         {
@@ -229,10 +230,26 @@ namespace AD3D_HabitatSolution.ModularBase
                         else
                             ModuleParts.PlainStairs(layout, plainPart, art);
                     }
-                    // the builder's aim: the whole flight's box (the same either hand), the lower floor to the upper one
-                    float low = D.FloorTop - D.Storey + 0.05f, high = D.FloorTop + 0.05f;
-                    Aim(model, Quaternion.identity, new Vector3(0f, (low + high) / 2f, 0f),
-                        new Vector3(2f * StairsLayout.LaneWidth, high - low, 2f * StairsLayout.HalfLength));
+                    // the builder's aim (fix pass B2): the walk surfaces only (ramps and landings, as thick as their
+                    // colliders), one set per hand (ShowStairs switches them; triggers are never mirrored by scale), so
+                    // the hand and the builder reach through the well and past the flights
+                    foreach (bool mirrored in new[] { false, true })
+                    {
+                        var set = new GameObject(mirrored ? StairsAimMirror : StairsAim).transform;
+                        set.SetParent(model, false);
+                        foreach (var box in layout.Boxes)
+                            if (box.Walk)
+                            {
+                                var c = new Vector3(mirrored ? -box.Centre.x : box.Centre.x, box.Centre.y, box.Centre.z);
+                                Aim(set, box.Rotation, Quaternion.Inverse(box.Rotation) * c, box.Size);
+                            }
+                        set.gameObject.SetActive(!mirrored);
+                    }
+                    // fix pass B11: holds the build short of the end while the player is in the stairs' space (a child,
+                    // so Constructable.SetState(false) leaves it running)
+                    var guardHolder = new GameObject("StairsBuildGuard");
+                    guardHolder.transform.SetParent(root.transform, false);
+                    guardHolder.AddComponent<StairsBuildGuard>().Fitting = controller;
                     break;
                 }
             }

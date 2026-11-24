@@ -774,6 +774,17 @@ namespace AD3D_HabitatSolution.ModularBase
             string stairs = StairsStandOn(upper, q);
             if (stairs != null)
                 return stairs;
+            // fix pass B4: Stairs in this floor: the other half's two quarters border their half line, where the top
+            // landing is left sideways and the upstairs guard stands: both stay closed
+            foreach (var f in FittingController.All)
+                if (f != null && f.Kind == FittingKind.Stairs && f.Module == upper && f.Side >= 0 && System.Array.IndexOf(D.HalfQuadrants((f.Side + 2) % 4), q) >= 0)
+                    return "The Stairs' top landing and upstairs guard stand on this quarter's edge: it stays closed";
+            // fix pass B12: the room below must not become a room the player can only drop into
+            var below = upper.Below;
+            var me = Player.main;
+            bool downstairs = me != null && HabitatSystem.PlayerModule != null && upper.LocalOf(me.transform.position).y < -1.0f;
+            if (below != null && below.IsFinished && !downstairs && !HabitatSystem.ReachesDoor(below))
+                return "The room below has no way out but this opening: build a Ladder Hatch or Stairs down to it first (or open it from below)";
             foreach (var f in upper.Dividers)
             {
                 if (f == null)
@@ -785,7 +796,7 @@ namespace AD3D_HabitatSolution.ModularBase
                     continue;
                 if (f.Kind != FittingKind.Railing)
                     return $"An {f.Name} stands on this quarter's edge: remove it first";
-                if (HabitatSystem.FloorOpenAt(onA ? b : a))
+                if (FloorOpenOrClaimed(onA ? b : a))
                     return "A railing stands on this quarter's edge with no floor on its other side: remove it first";
             }
             foreach (var p in upper.Pieces())
@@ -855,8 +866,29 @@ namespace AD3D_HabitatSolution.ModularBase
                 return Refuse(first + " (and no other half of this floor can take them)", out reason);
             if (!lower.IsFinished)
                 return Refuse("Finish the module below first", out reason);
+            if (!upper.IsFinished)
+                return Refuse("Finish the module above first", out reason);
             reason = null;
             return true;
+        }
+
+        // Stage 4 fix pass B5: a module (any state) at this cell would open a wall of a neighbour that Stairs stand
+        // against (the neighbour beside it on the same storey; Neighbour[] links finished modules only)
+        internal static bool StairsBehindWalls(ModuleController m)
+        {
+            foreach (var n in ModuleController.All)
+            {
+                if (n == null || n == m)
+                    continue;
+                var local = n.LocalOf(m.transform.position);
+                if (Mathf.Abs(local.y) > 0.5f || Mathf.Abs(new Vector2(local.x, local.z).magnitude - D.Cell) > 0.5f)
+                    continue;
+                if (Mathf.Abs(local.x) > 0.5f && Mathf.Abs(local.z) > 0.5f)
+                    continue;   // diagonal
+                if (StairsAgainst(n, n.SideToward(m.transform.position)))
+                    return true;
+            }
+            return false;
         }
 
         // why half h of upper cannot take Stairs climbing towards side "climb" (upper's frame), or null
@@ -865,6 +897,10 @@ namespace AD3D_HabitatSolution.ModularBase
             foreach (int q in D.HalfQuadrants(h))
                 if (upper.FloorFittings.Any(f => f != null && System.Array.IndexOf(f.OpenQuarters, q) >= 0))
                     return "Part of this half of the floor is open already: remove that Open Floor or Stairs first";
+            // fix pass B4: the other half's quarters border the half line (the top landing's way off, the guard)
+            foreach (int q in D.HalfQuadrants((h + 2) % 4))
+                if (upper.FloorFittings.Any(f => f != null && System.Array.IndexOf(f.OpenQuarters, q) >= 0))
+                    return "The floor beside this half is open: the stairs' top landing would lead into it. Close that Open Floor first";
             string hole = HoleUnder(upper, lower, h);
             if (hole != null)
                 return hole;
@@ -879,6 +915,11 @@ namespace AD3D_HabitatSolution.ModularBase
                         return "Stairs stand against walls: the wall behind them is open to the next module here";
                     if (x.Panels[side] != null && x.Panels[side].Kind == PanelKind.Door)
                         return "A Bubble Door is on the wall the stairs would stand against";
+                    // fix pass B5: Neighbour[] links finished modules only; a module being built there opens the wall
+                    // when it is finished
+                    var behind = x.CellOrigin(side);
+                    if (ModuleController.All.Any(o => o != null && o != x && (o.transform.position - behind).sqrMagnitude < 1f))
+                        return "A module stands (or is being built) behind the wall the stairs would stand against";
                 }
             // inner walls and railings in the half or on its inner edge, either storey
             foreach (var x in new[] { upper, lower })
@@ -952,6 +993,26 @@ namespace AD3D_HabitatSolution.ModularBase
                     return "The floor under this half has a Ladder Hatch opening: the stairs need a solid floor to stand on";
             }
             return null;
+        }
+
+        // Fix pass B7: the floor at this world point (just over a floor) is open, or will be: every quarter claimed by an
+        // Open Floor or Stairs in any state (a ghost being built, a finished one, one on a module left floating) counts,
+        // besides the finished slab state HabitatSystem keeps
+        private static bool FloorOpenOrClaimed(Vector3 world)
+        {
+            if (HabitatSystem.FloorOpenAt(world))
+                return true;
+            foreach (var f in FittingController.All)
+            {
+                if (f == null || f.Module == null || (f.Kind != FittingKind.OpenFloor && f.Kind != FittingKind.Stairs))
+                    continue;
+                var local = f.Module.LocalOf(world);
+                if (Mathf.Abs(local.x) >= D.Half || Mathf.Abs(local.z) >= D.Half || local.y < -0.5f || local.y > 1.5f)
+                    continue;
+                if (System.Array.IndexOf(f.OpenQuarters, D.QuadrantOf(local)) >= 0)
+                    return true;
+            }
+            return false;
         }
 
         // a segment whose middle is this world point lies in a Stairs' half or on its inner edge (either storey)
@@ -1154,7 +1215,7 @@ namespace AD3D_HabitatSolution.ModularBase
             if (StairsOnSegment((nodeWorld + farWorld) / 2f))
                 return kind == FittingKind.Railing ? "The Stairs have their own guard here" : $"Stairs stand here: no {what} on this line";
             SegmentSides(nodeWorld, farWorld, m.transform.up, out var sideA, out var sideB);
-            bool openA = HabitatSystem.FloorOpenAt(sideA), openB = HabitatSystem.FloorOpenAt(sideB);
+            bool openA = FloorOpenOrClaimed(sideA), openB = FloorOpenOrClaimed(sideB);
             if (kind == FittingKind.Railing)
             {
                 if (openA && openB)
@@ -1165,7 +1226,7 @@ namespace AD3D_HabitatSolution.ModularBase
             // room for the wall: nothing built in the modules (furniture, lockers, items standing there) and not the
             // player in its slice, InnerStart .. InnerEnd, 0.16 thick, floor to ceiling (fix pass, minor 3); a railing
             // only to its height
-            float top = kind == FittingKind.Railing ? D.FloorTop + D.RailingHeight : D.Ceiling;
+            float top = kind == FittingKind.Railing ? D.FloorTop + D.RailingColliderHeight : D.Ceiling;
             var turn = Quaternion.LookRotation(dirWorld, m.transform.up);
             var centre = nodeWorld + dirWorld * ((D.InnerStart + D.InnerEnd) / 2f) + m.transform.up * ((D.FloorTop + top) / 2f);
             var half = new Vector3(D.InnerHalfThick, (top - D.FloorTop) / 2f - 0.02f, (D.InnerEnd - D.InnerStart) / 2f);
