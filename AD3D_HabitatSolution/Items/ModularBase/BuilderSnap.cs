@@ -15,8 +15,9 @@ namespace AD3D_HabitatSolution.ModularBase
     // Why a patch: for a plain Constructable (not a ConstructableBase), Builder.Update takes the place from the private
     // static Builder.UpdateAllowed (SetDefaultPlaceTransform, CheckAsSubModule, CheckSpace) and never asks the piece;
     // there is no hook to snap a ghost to a grid. The postfix acts only while Builder.prefab is one of our TechTypes and
-    // then rewrites placePosition / placeRotation / placementTarget and the result; for anything else it returns at
-    // once. It is applied by hand (not by Plugin's CreateAndPatchAll) so the modular base switch removes it.
+    // then rewrites placePosition / placeRotation / placementTarget and the result. For anything else it reads
+    // Builder.placementTarget (the collider the game's own aim hit) and, only when that object carries a DoorLeaf (an
+    // inner door's sliding leaf), sets the result to false with a message; otherwise it returns with nothing changed. It is applied by hand (not by Plugin's CreateAndPatchAll) so the modular base switch removes it.
     public static class BuilderSnap
     {
         private static FieldInfo _prefab, _placePosition, _placeRotation, _placementTarget, _placeLayerMask, _bounds, _placeMaxDistance;
@@ -68,6 +69,21 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             if (prefab == null)
                 return;
+            // Any piece, vanilla ones included: never on an inner door's leaf (it slides away from under what hangs on
+            // it). One field read and one GetComponent on the object the game's own aim hit; nothing else for vanilla.
+            try
+            {
+                var target = _placementTarget.GetValue(null) as GameObject;
+                if (target != null && target.GetComponent<DoorLeaf>() != null)
+                {
+                    __result = false;
+                    Report("Not on a door leaf: it slides open");
+                    return;
+                }
+            }
+            catch
+            {
+            }
             var tag = prefab.GetComponent<TechTag>();
             if (tag == null || !ModularBaseSystem.IsOurs(tag.type))
                 return;

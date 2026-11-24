@@ -186,6 +186,7 @@ namespace AD3D_HabitatSolution.ModularBase
                     if (Mathf.Abs(c) > 0.05f)
                         sign = Mathf.Sign(c);
                 }
+                mover.gameObject.AddComponent<DoorLeaf>();   // BuilderSnap refuses any piece placed on it
                 var body = mover.gameObject.AddComponent<Rigidbody>();
                 body.isKinematic = true;
                 body.useGravity = false;

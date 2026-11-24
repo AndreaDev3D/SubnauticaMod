@@ -408,7 +408,8 @@ namespace AD3D_HabitatSolution.ModularBase
             {
                 if (!IsFinished || Kind != FittingKind.InnerDoor || Leaves == null || LeafOpen == null)
                     return;
-                float target = PlayerAtDoor(2.0f) || SomethingInDoorway() ? 1f : 0f;
+                // the doorway is only looked into while the door is not fully closed: it only holds an open door open
+                float target = PlayerAtDoor(2.0f) || (_open > 0f && SomethingInDoorway()) ? 1f : 0f;
                 if (Mathf.Approximately(_open, target))
                     return;
                 _open = Mathf.MoveTowards(_open, target, Time.fixedDeltaTime / 0.4f);
@@ -432,13 +433,19 @@ namespace AD3D_HabitatSolution.ModularBase
         }
 
         // a non-kinematic rigidbody (not ours, not the player's) in the doorway, from wall face to wall face plus 0.3 m
+        private static readonly Collider[] _doorwayHits = new Collider[32];
+
         private bool SomethingInDoorway()
         {
             var turn = transform.rotation * Quaternion.LookRotation(D.SegmentDir);
             var centre = transform.position + transform.rotation * (D.SegmentDir * D.InnerDoorMiddle) + transform.up * ((D.FloorTop + D.InnerDoorTop) / 2f);
             var half = new Vector3(D.InnerHalfThick + 0.3f, (D.InnerDoorTop - D.FloorTop) / 2f, (D.InnerDoorTo - D.InnerDoorFrom) / 2f);
-            foreach (var c in Physics.OverlapBox(centre, half, turn, ~0, QueryTriggerInteraction.Ignore))
+            int count = Physics.OverlapBoxNonAlloc(centre, half, _doorwayHits, turn, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < count; i++)
             {
+                var c = _doorwayHits[i];
+                if (c == null)
+                    continue;
                 var body = c.attachedRigidbody;
                 if (body == null || body.isKinematic || c.GetComponentInParent<Player>() != null || c.transform.IsChildOf(transform))
                     continue;
@@ -496,6 +503,12 @@ namespace AD3D_HabitatSolution.ModularBase
             if (Sky != null && sky != null)
                 Sky.SetCustomSky(sky);
         }
+    }
+
+    // Marks an inner door's leaf mover (the object that carries the leaf's collider): the Builder postfix refuses any
+    // placement whose target is one, vanilla pieces included, because the leaf slides away from under it.
+    public class DoorLeaf : MonoBehaviour
+    {
     }
 
     // The ladder of a Ladder Hatch: click to climb to the other storey (as the game's BaseLadder does: Player.SetPosition

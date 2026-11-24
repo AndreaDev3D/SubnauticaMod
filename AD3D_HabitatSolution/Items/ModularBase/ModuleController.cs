@@ -62,6 +62,7 @@ namespace AD3D_HabitatSolution.ModularBase
         public bool InteriorSkyShown { get; private set; }
         public string FeetState { get; private set; } = "not checked";
         private bool _onGround;
+        private bool _wasFinished;   // seen finished: a change to unfinished after that is a take-down
 
         private static Material _clipMaterial;
         private static bool _clipSearchStarted;
@@ -200,6 +201,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 BuildTarget.SetActive(!constructed);
             if (constructed)
             {
+                _wasFinished = true;
                 EnsureShell();
                 Pool?.Attach();
                 if (!WaitScreen.IsWaiting)
@@ -207,6 +209,18 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             else
             {
+                if (_wasFinished)
+                {
+                    _wasFinished = false;
+                    try
+                    {
+                        RemoveFloatingFloorFitting();
+                    }
+                    catch (Exception ex)
+                    {
+                        ModularBaseSystem.Warn($"module {Id}: removing its floating floor fitting failed: {ex}");
+                    }
+                }
                 if (Shell != null)
                 {
                     Destroy(Shell.gameObject);
@@ -265,11 +279,17 @@ namespace AD3D_HabitatSolution.ModularBase
         public int ThingsToRemove(out string what)
         {
             var pieces = Pieces();
-            int count = pieces.Count;
+            int count = 0;
             int fittings = 0;
             foreach (var p in pieces)
-                if (p.GetComponent<FittingController>() != null)
+            {
+                var f = p.GetComponent<FittingController>();
+                if (GoesWithModule(f))
+                    continue;
+                count++;
+                if (f != null)
                     fittings++;
+            }
             foreach (var f in SharedFittings)
                 if (f != null)
                 {
@@ -278,6 +298,63 @@ namespace AD3D_HabitatSolution.ModularBase
                 }
             what = fittings > 0 ? "furniture, windows, doors, inner walls, arches, ladders" : "furniture, windows, doors";
             return count;
+        }
+
+        // A floating module's own Ladder Hatch or Open Floor (no module below: drawn closed, its aim targets inside the
+        // closed shell, out of reach from outside) is not a thing to remove first: it goes with the module, refunded.
+        private bool GoesWithModule(FittingController f) =>
+            f != null && f.Module == this && Below == null && (f.Kind == FittingKind.Ladder || f.Kind == FittingKind.OpenFloor);
+
+        // Called when the module turns unfinished after it was finished (the builder starts taking it down): a floating
+        // floor fitting is taken away at once and its materials are given back (dropped at the module if they do not fit).
+        private void RemoveFloatingFloorFitting()
+        {
+            foreach (var p in Pieces())
+            {
+                var f = p.GetComponent<FittingController>();
+                if (!GoesWithModule(f))
+                    continue;
+                var ingredients = TechData.GetIngredients(CraftData.GetTechType(f.gameObject));
+                float share = f.IsFinished ? 1f : Mathf.Clamp01(f.Constructable != null ? f.Constructable.constructedAmount : 0f);
+                var refund = new List<TechType>();
+                if (ingredients != null && GameModeUtils.RequiresIngredients())
+                    foreach (var ingredient in ingredients)
+                        for (int i = 0; i < Mathf.FloorToInt(ingredient.amount * share); i++)
+                            refund.Add(ingredient.techType);
+                ModularBaseSystem.Log($"module {Id}: taken down while floating; its {f.Name} {f.Id} goes with it ({(f.IsFinished ? "finished" : $"{share:P0} built")}), " +
+                    $"giving back {(refund.Count > 0 ? string.Join(", ", refund.ConvertAll(t => t.ToString()).ToArray()) : "nothing")}");
+                Destroy(f.gameObject);
+                if (refund.Count > 0 && Player.main != null)
+                    Player.main.StartCoroutine(GiveBack(refund, transform.TransformPoint(new Vector3(0f, D.FloorTop + 1.0f, 0f)), Id));
+            }
+        }
+
+        private static IEnumerator GiveBack(List<TechType> items, Vector3 dropAt, string moduleId)
+        {
+            int dropped = 0;
+            foreach (var type in items)
+            {
+                var result = new TaskResult<GameObject>();
+                yield return CraftData.InstantiateFromPrefabAsync(type, result);
+                var go = result.Get();
+                var pickupable = go != null ? go.GetComponent<Pickupable>() : null;
+                if (pickupable == null)
+                {
+                    ModularBaseSystem.Warn($"module {moduleId}: could not give back a {type} (no pickupable prefab)");
+                    if (go != null)
+                        Destroy(go);
+                    continue;
+                }
+                if (Inventory.main != null && Inventory.main.HasRoomFor(type) && Inventory.main.Pickup(pickupable))
+                    continue;
+                pickupable.Drop(dropAt, Vector3.zero, false);
+                dropped++;
+            }
+            if (dropped > 0)
+            {
+                ErrorMessage.AddMessage(Language.main != null ? Language.main.Get("InventoryFull") : "Inventory full");
+                ModularBaseSystem.Log($"module {moduleId}: inventory full, {dropped} item(s) dropped at the module");
+            }
         }
 
         private string WhyNotRemovable()
