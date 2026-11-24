@@ -68,6 +68,9 @@ namespace AD3D_HabitatSolution.ModularBase
         public bool IsSegment => IsDivider || Kind == FittingKind.Railing;
         // a piece in the slab between a module and the one under it
         public bool IsFloorPiece => Kind == FittingKind.Ladder || Kind == FittingKind.OpenFloor || Kind == FittingKind.Stairs;
+        // L1: an Open Floor or Stairs in a floor whose finished Ladder Hatch HabitatSystem keeps (FloorState Hatch): it
+        // opens nothing; it is drawn, aimed at and removed (refunded) as usual
+        public bool IdleUnderHatch => (Kind == FittingKind.OpenFloor || Kind == FittingKind.Stairs) && Module != null && Module.FloorState == SlabState.Hatch;
         // the upper module's quarters this piece opens (module space)
         public int[] OpenQuarters => Kind == FittingKind.OpenFloor ? (Side >= 0 ? new[] { Side } : new[] { 0, 1, 2, 3 })
             : Kind == FittingKind.Stairs && Side >= 0 ? D.HalfQuadrants(Side) : new int[0];
@@ -414,7 +417,7 @@ namespace AD3D_HabitatSolution.ModularBase
             {
                 // finished round the player: the leaves start open, never shut on him
                 _open = 1f;
-                for (int i = 0; Leaves != null && LeafOpen != null && i < Leaves.Length; i++)
+                for (int i = 0; Leaves != null && LeafOpen != null && i < Mathf.Min(Leaves.Length, LeafOpen.Length); i++)
                     if (Leaves[i] != null)
                         Leaves[i].localPosition = LeafOpen[i];
             }
@@ -482,6 +485,10 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             else if (Kind == FittingKind.OpenFloor)
             {
+                // L1: kept idle by a finished Ladder Hatch in the same floor (a save from before that was refused): the
+                // floor is closed already, so taking it away changes nothing
+                if (IdleUnderHatch)
+                    return null;
                 string inside = SomethingInTheSlab();
                 if (inside != null)
                     return inside;
@@ -498,6 +505,9 @@ namespace AD3D_HabitatSolution.ModularBase
                 string on = SomethingOnTheStairs();
                 if (on != null)
                     return on;
+                // L1: idle under a finished Ladder Hatch (the floor is closed already): nothing else to check
+                if (IdleUnderHatch)
+                    return null;
                 string inside = SomethingInTheSlab();
                 if (inside != null)
                     return inside;
@@ -519,10 +529,23 @@ namespace AD3D_HabitatSolution.ModularBase
                 {
                     if (piece.GetComponent<FittingController>() != null || piece.GetComponent<PanelController>() != null)
                         continue;
-                    var p = Quaternion.Inverse(transform.rotation) * (piece.position - transform.position);
-                    if (Mathf.Abs(p.x) < StairsLayout.LaneWidth + 0.05f && Mathf.Abs(p.z) < StairsLayout.HalfLength + 0.05f
-                        && p.y > D.FloorTop - D.Storey - 0.05f && p.y < D.FloorTop + 0.5f)
-                        return $"'{piece.name.Replace("(Clone)", "")}' stands on the stairs: move it first";
+                    // by its renderers' bounds (fix pass 2: a large piece standing over the box's edge counts), else
+                    // its origin
+                    var renderers = piece.GetComponentsInChildren<Renderer>();
+                    var boxes = new List<Bounds>();
+                    foreach (var r in renderers)
+                        if (r != null && r.enabled)
+                            boxes.Add(r.bounds);
+                    if (boxes.Count == 0)
+                        boxes.Add(new Bounds(piece.position, Vector3.zero));
+                    foreach (var b in boxes)
+                    {
+                        var p = Quaternion.Inverse(transform.rotation) * (b.center - transform.position);
+                        float reach = Mathf.Max(b.extents.x, b.extents.z);
+                        if (Mathf.Abs(p.x) < StairsLayout.LaneWidth + reach && Mathf.Abs(p.z) < StairsLayout.HalfLength + reach
+                            && p.y + b.extents.y > D.FloorTop - D.Storey + 0.05f && p.y - b.extents.y < D.FloorTop + 0.5f)
+                            return $"'{piece.name.Replace("(Clone)", "")}' stands on the stairs: move it first";
+                    }
                 }
             return null;
         }
@@ -611,7 +634,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 if (Mathf.Approximately(_open, target))
                     return;
                 _open = Mathf.MoveTowards(_open, target, Time.fixedDeltaTime / 0.4f);
-                for (int i = 0; i < Leaves.Length; i++)
+                for (int i = 0; i < Mathf.Min(Leaves.Length, LeafOpen.Length); i++)
                 {
                     var leaf = Leaves[i];
                     if (leaf == null)

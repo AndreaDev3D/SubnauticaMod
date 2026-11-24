@@ -397,8 +397,13 @@ namespace AD3D_HabitatSolution.ModularBase
                 {
                     m.FloorState = SlabState.Hatch;
                     m.FloorQuadrant = ladder.Side;
-                    if (m.FloorFittings.Any(o => o != ladder && o.IsFinished))
-                        ModularBaseSystem.WarnLimited("slab.mixed." + m.Id, $"module {m.Id}: a Ladder Hatch and an Open Floor or Stairs in one floor: the hatch is kept, the others do nothing");
+                    // L1: only a save from before the builder refused this in every path (Stairs were not checked)
+                    var idle = m.FloorFittings.Where(o => o != null && o != ladder && o.Kind != FittingKind.Ladder).ToList();
+                    if (idle.Count > 0)
+                        ModularBaseSystem.WarnLimited("slab.mixed." + m.Id, $"module {m.Id}: Ladder Hatch {ladder.Id} and " +
+                            string.Join(", ", idle.Select(o => $"{o.Name} {o.Id} ({(o.IsFinished ? "finished" : "unfinished")})").ToArray()) +
+                            " in one floor: the hatch is kept and they open nothing (they are still drawn). To fix it: deconstruct " +
+                            (idle.Count == 1 ? "that piece" : "those pieces") + " (refunded as usual) to keep the hatch, or deconstruct the hatch to use them");
                     continue;
                 }
                 int open = 0;

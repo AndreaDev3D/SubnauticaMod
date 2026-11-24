@@ -665,15 +665,17 @@ namespace AD3D_HabitatSolution.ModularBase
             PlacementTarget = upper.gameObject;
             PlaceRotation = upper.transform.rotation;
             // stage 4: a Ladder Hatch has the floor to itself; Open Floors and Stairs share it quarter by quarter
-            if (upper.FloorFitting != null)
+            var hatch = LadderIn(upper);
+            if (hatch != null)
             {
-                LastResult = $"{what}: upper module {upper.Id} already has a Ladder Hatch";
-                return Refuse(kind == FittingKind.Ladder ? "This floor already has a Ladder Hatch" : $"This floor has a Ladder Hatch: an {what} cannot share it", out reason);
+                LastResult = $"{what}: upper module {upper.Id} already has a Ladder Hatch ({hatch.Id}, {(hatch.IsFinished ? "finished" : "unfinished")})";
+                return Refuse(kind == FittingKind.Ladder ? "This floor already has a Ladder Hatch" : $"This floor has a Ladder Hatch: an {what} cannot share it (remove the hatch first)", out reason);
             }
-            if (kind == FittingKind.Ladder && upper.FloorFittings.Count > 0)
+            var opening = kind == FittingKind.Ladder ? OpeningIn(upper) : null;
+            if (opening != null)
             {
-                LastResult = $"{what}: upper module {upper.Id} has {upper.FloorFittings.Count} Open Floor or Stairs piece(s)";
-                return Refuse($"This floor has a {upper.FloorFittings[0].Name}: a Ladder Hatch cannot share it", out reason);
+                LastResult = $"{what}: upper module {upper.Id} has {opening.Name} {opening.Id} ({(opening.IsFinished ? "finished" : "unfinished")})";
+                return Refuse($"This floor has {(opening.Kind == FittingKind.Stairs ? "Stairs" : "an Open Floor")}: a Ladder Hatch cannot share it (remove {(opening.Kind == FittingKind.Stairs ? "them" : "it")} first)", out reason);
             }
             if (kind == FittingKind.Ladder)
             {
@@ -741,6 +743,30 @@ namespace AD3D_HabitatSolution.ModularBase
             return true;
         }
 
+        // L1: the Ladder Hatch of upper's floor, any state. HabitatSystem fills FloorFitting and FloorFittings on its
+        // next Recompute only, so the fittings themselves are asked too (Resolve sets Module when a piece is placed).
+        private static FittingController LadderIn(ModuleController upper)
+        {
+            if (upper.FloorFitting != null)
+                return upper.FloorFitting;
+            foreach (var f in FittingController.All)
+                if (f != null && f.Kind == FittingKind.Ladder && f.Module == upper)
+                    return f;
+            return null;
+        }
+
+        // L1: an Open Floor or Stairs in upper's floor, any state
+        private static FittingController OpeningIn(ModuleController upper)
+        {
+            foreach (var f in upper.FloorFittings)
+                if (f != null && f.Kind != FittingKind.Ladder)
+                    return f;
+            foreach (var f in FittingController.All)
+                if (f != null && (f.Kind == FittingKind.OpenFloor || f.Kind == FittingKind.Stairs) && f.Module == upper)
+                    return f;
+            return null;
+        }
+
         private static float QuadrantDistance(Vector3 local, int q)
         {
             var c = D.HatchCentre(q);
@@ -781,8 +807,7 @@ namespace AD3D_HabitatSolution.ModularBase
                     return "The Stairs' top landing and upstairs guard stand on this quarter's edge: it stays closed";
             // fix pass B12: the room below must not become a room the player can only drop into
             var below = upper.Below;
-            var me = Player.main;
-            bool downstairs = me != null && HabitatSystem.PlayerModule != null && upper.LocalOf(me.transform.position).y < -1.0f;
+            bool downstairs = below != null && HabitatSystem.PlayerModule == below;   // fix pass 2: the module directly below
             if (below != null && below.IsFinished && !downstairs && !HabitatSystem.ReachesDoor(below))
                 return "The room below has no way out but this opening: build a Ladder Hatch or Stairs down to it first (or open it from below)";
             foreach (var f in upper.Dividers)
@@ -862,6 +887,14 @@ namespace AD3D_HabitatSolution.ModularBase
             if (ghost != null)
                 FittingController.ShowStairs(ghost.transform, FittingController.StairsMirror(relative, half));
             LastResult = $"stairs: upper module {upper.Id} half {half} climbing towards side {climb}" + (pick >= 0 && pick != halves[0] ? $" (aimed at {halves[0]}: {first})" : "");
+            // L1 (stage 4c log): a Ladder Hatch has the floor to itself, in any state; this check was missing here, so
+            // Stairs could be built into a floor with a finished hatch
+            var hatch = LadderIn(upper);
+            if (hatch != null)
+            {
+                LastResult += $"; the floor has Ladder Hatch {hatch.Id} ({(hatch.IsFinished ? "finished" : "unfinished")})";
+                return Refuse("This floor has a Ladder Hatch: Stairs cannot share it (remove the hatch first)", out reason);
+            }
             if (pick < 0)
                 return Refuse(first + " (and no other half of this floor can take them)", out reason);
             if (!lower.IsFinished)

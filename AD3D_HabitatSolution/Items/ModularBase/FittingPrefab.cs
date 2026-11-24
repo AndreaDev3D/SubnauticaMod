@@ -20,6 +20,7 @@ namespace AD3D_HabitatSolution.ModularBase
         public const string LadderSquare = "LadderSquare", LadderTurn = "LadderTurn";
         public const string StairsArt = "StairsArt";   // the Stairs' art, mirrored in X for one hand (FittingController.ShowStairs)
         public const string StairsAim = "StairsAim", StairsAimMirror = "StairsAimMirror";   // the aim targets of each hand
+        private const float AimProud = 0.05f;
 
         private static Transform Pivot(Transform parent, Vector3 at)
         {
@@ -240,8 +241,11 @@ namespace AD3D_HabitatSolution.ModularBase
                         foreach (var box in layout.Boxes)
                             if (box.Walk)
                             {
+                                // fix pass 2 N2: 5 cm proud of the walk surface and of the underside, so the trigger
+                                // wins Targeting's equal-distance tie with the still solid upper floor (an unfinished
+                                // piece seen from upstairs) and with the lower ceiling (from below)
                                 var c = new Vector3(mirrored ? -box.Centre.x : box.Centre.x, box.Centre.y, box.Centre.z);
-                                Aim(set, box.Rotation, Quaternion.Inverse(box.Rotation) * c, box.Size);
+                                Aim(set, box.Rotation, Quaternion.Inverse(box.Rotation) * c, box.Size + new Vector3(0f, 2f * AimProud, 0f));
                             }
                         set.gameObject.SetActive(!mirrored);
                     }

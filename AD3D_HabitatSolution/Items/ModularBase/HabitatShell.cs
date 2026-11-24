@@ -1,5 +1,6 @@
 #if SN
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using UnityEngine;
 using D = AD3D_HabitatSolution.ModularBase.Dims;
@@ -244,10 +245,8 @@ namespace AD3D_HabitatSolution.ModularBase
                 Piece(holder, name, -1, ShellKind.Divider, f, new Vector3(0f, (lo + hi) / 2f, (a + b) / 2f), new Vector3(h, hi - lo, b - a));
             if (f.Kind == FittingKind.Railing)
             {
-                // stage 4: one rail from end to end (its posts inside it); the art is 1.1 m high, the collider 1.5 m
-                // (fix pass B9: a jump clears 1.1 m)
-                Piece(holder, "Railing", -1, ShellKind.Divider, f, new Vector3(0f, y0 + D.RailingColliderHeight / 2f, D.Half / 2f),
-                    new Vector3(2f * D.RailingHalfThick, D.RailingColliderHeight, D.Half));
+                // stage 4: one rail from end to end (its posts inside it); see Guard for its height
+                Guard(holder, "Railing", ShellKind.Divider, f, new Vector3(0f, 0f, D.Half / 2f), y0, 2f * D.RailingHalfThick, D.Half);
                 return;
             }
             if (f.Kind == FittingKind.InnerDoor)
@@ -282,9 +281,59 @@ namespace AD3D_HabitatSolution.ModularBase
             foreach (var box in _stairs.Boxes)
             {
                 // a mirror in X keeps a turn about X (the ramps) as it is; the guard's collider is higher than its art
-                StairsLayout.ColliderOf(box, out var c, out var size);
-                var centre = new Vector3(sx * c.x, c.y, c.z);
-                Piece(holder, box.Name, -1, ShellKind.Stairs, f, centre, size, box.Rotation);
+                var centre = new Vector3(sx * box.Centre.x, box.Centre.y, box.Centre.z);
+                if (box.Part == StairsLayout.PartGuard)
+                    Guard(holder, box.Name, ShellKind.Stairs, f, centre, centre.y - box.Size.y / 2f, box.Size.x, box.Size.z);
+                else
+                    Piece(holder, box.Name, -1, ShellKind.Stairs, f, centre, box.Size, box.Rotation);
+            }
+        }
+
+        // A railing's or the stairs guard's collider (fix pass B9, fix pass 2 N4). The art is 1.1 m high; a jump (1.0)
+        // plus the step offset (0.3) clears that, so the player must be stopped higher, but a collider above the art
+        // would be hit by every aim across the railing (Targeting takes non-trigger colliders on Default). So: the part
+        // up to the art's height on Default (aimed at, like the art), and the part above it, up to 1.5 m, on a layer the
+        // player's CharacterController collides with but that Targeting and the Builder's own raycasts skip
+        // (GuardTopLayer). With no such layer, one Default collider of 1.32 m.
+        private void Guard(Transform holder, string name, ShellKind kind, FittingController f, Vector3 centre, float bottom, float sizeX, float sizeZ)
+        {
+            int top = GuardTopLayer;
+            float low = top >= 0 ? D.RailingHeight : D.RailingFallbackHeight;
+            Piece(holder, name, -1, kind, f, new Vector3(centre.x, bottom + low / 2f, centre.z), new Vector3(sizeX, low, sizeZ));
+            if (top < 0)
+                return;
+            float high = D.RailingColliderHeight - D.RailingHeight;
+            Piece(holder, name + "Top", -1, kind, f, new Vector3(centre.x, bottom + D.RailingHeight + high / 2f, centre.z), new Vector3(sizeX, high, sizeZ));
+            holder.GetChild(holder.childCount - 1).gameObject.layer = top;
+        }
+
+        // The layer for the guards' upper part: Trigger (Targeting's mask and the Builder's placeLayerMask both leave it
+        // out), else NotUseable (Targeting.Filter drops non-trigger colliders on it; the Builder's raycasts do not), the
+        // first one the physics matrix lets collide with the player's controller; -1 for none. Read once the player exists.
+        private static int _guardTopLayer = int.MinValue;
+
+        private static int GuardTopLayer
+        {
+            get
+            {
+                if (_guardTopLayer != int.MinValue)
+                    return _guardTopLayer;
+                var player = Player.main;
+                var layers = new List<int> { LayerID.Player };
+                var controller = player != null ? player.GetComponentInChildren<CharacterController>(true) : null;
+                if (controller != null && !layers.Contains(controller.gameObject.layer))
+                    layers.Add(controller.gameObject.layer);
+                int found = -1;
+                foreach (int candidate in new[] { LayerID.Trigger, LayerID.NotUseable })
+                    if (found < 0 && candidate >= 0 && layers.All(l => l >= 0 && !Physics.GetIgnoreLayerCollision(l, candidate)))
+                        found = candidate;
+                if (player == null)
+                    return found;   // not cached: the controller's own layer is checked once the player exists
+                _guardTopLayer = found;
+                ModularBaseSystem.Log(found >= 0
+                    ? $"railings: the part above the art (1.1 .. 1.5 m) is on layer '{LayerMask.LayerToName(found)}' (stops the player, not aimed at)"
+                    : $"railings: no layer stops the player without being aimed at: one collider of {D.RailingFallbackHeight} m");
+                return found;
             }
         }
 

@@ -76,15 +76,15 @@ namespace AD3D_HabitatSolution.ModularBase
                 new List<Ingredient> { new Ingredient(TechType.Titanium, 1) }, TechType.BaseLadder,
                 (id, type) => FittingPrefab.Build(id, type, FittingKind.Ladder));
             OpenFloorType = RegisterPiece(OpenFloorClassId, "Open Floor",
-                "Takes out a quarter (2.5 x 2.5 m) of the floor between a module and the one stacked on it: a gallery over the room below. Aim at the quarter; build it in up to four quarters for one tall room. Remove it with the builder to put that quarter back.",
+                "Takes out a quarter (2.5 x 2.5 m) of the floor between a module and the one stacked on it: a gallery over the room below. Aim at the quarter; build it in up to four quarters for one tall room. Remove it with the builder to put that quarter back. For stacked Habitat Modules only (its icon is the game's foundation icon for now).",
                 new List<Ingredient> { new Ingredient(TechType.Titanium, 1) }, TechType.BaseFoundation,
                 (id, type) => FittingPrefab.Build(id, type, FittingKind.OpenFloor));
             RailingType = RegisterPiece(RailingClassId, "Railing",
-                "A 2.5 m railing, 1.1 m high, on the same lines as an inner wall: along the edge of an Open Floor, or anywhere on a floor. Aim at the floor where it goes.",
+                "A 2.5 m railing, 1.1 m high, on the same lines as an inner wall: along the edge of an Open Floor, or anywhere on a floor. Aim at the floor where it goes. For Habitat Modules only (its icon is the game's partition icon for now).",
                 new List<Ingredient> { new Ingredient(TechType.Titanium, 1) }, TechType.BasePartition,
                 (id, type) => FittingPrefab.Build(id, type, FittingKind.Railing));
             StairsType = RegisterPiece(StairsClassId, "Stairs",
-                "Stairs from a module up to the one stacked on it, in half of the room (2.5 x 5 m), with a guard upstairs. Aim at the half of the floor where they go; the rotate keys turn which end they start from.",
+                "Stairs from a module up to the one stacked on it, in half of the room (2.5 x 5 m), with a guard upstairs. Aim at the ceiling of the lower module (or the upper floor) over the half where they go; the rotate keys turn which end they start from. For stacked Habitat Modules only (its icon is the game's ladder icon for now).",
                 new List<Ingredient> { new Ingredient(TechType.Titanium, 2) }, TechType.BaseLadder,
                 (id, type) => FittingPrefab.Build(id, type, FittingKind.Stairs));
             TestBoxStub.Register();
@@ -311,6 +311,8 @@ namespace AD3D_HabitatSolution.ModularBase
         // the railings' and the stairs' guard's colliders reach higher than their art: the player's jump (base height
         // 1.0) clears 1.1 m (stage 4 fix pass B9)
         public const float RailingColliderHeight = 1.50f;
+        // fix pass 2 N4: the height of the one Default collider when no layer stops the player without being aimed at
+        public const float RailingFallbackHeight = 1.32f;
         public const float FeetBottom = -0.15f;
         public const float GroundLift = 0.15f;       // a module on the ground stands with its origin this far up
 

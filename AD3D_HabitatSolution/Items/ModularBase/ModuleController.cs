@@ -75,6 +75,7 @@ namespace AD3D_HabitatSolution.ModularBase
         public bool InteriorSkyShown { get; private set; }
         public string FeetState { get; private set; } = "not checked";
         private bool _onGround;
+        private Vector3 _feetCheckedAt = Vector3.positiveInfinity;
         private bool _wasFinished;   // seen finished: a change to unfinished after that is a take-down
 
         private static Material _clipMaterial;
@@ -445,6 +446,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 BuildTarget.SetActive(false);
             if (Shell == null)
                 EnsureShell();
+            KeepPose();
             Pool?.Attach();
             KeepLayers();
             ScanPieces();
@@ -473,6 +475,10 @@ namespace AD3D_HabitatSolution.ModularBase
 
         // ---------------------------------------------------------------- what the habitat decided
 
+        // An entry of a part array, or null. Unity hands a prefab's null array to the instance as an EMPTY one, so a
+        // null test is not enough: the length is tested too (fix pass 2 audit, after aa46e4f).
+        private static GameObject At(GameObject[] parts, int i) => parts != null && i >= 0 && i < parts.Length ? parts[i] : null;
+
         private static void Show(GameObject go, bool on)
         {
             if (go != null && go.activeSelf != on)
@@ -489,44 +495,44 @@ namespace AD3D_HabitatSolution.ModularBase
             {
                 var state = finished ? Sides[s] : SideState.Solid;
                 bool open = state == SideState.Open;
-                Show(Frames?[s], !open);
-                Show(Solid?[s], state == SideState.Solid);
-                bool split = JointHigh != null && JointHigh[s] != null;
-                Show(JointLow?[s], open && !floorOpen && (split || !roofOpen));
+                Show(At(Frames, s), !open);
+                Show(At(Solid, s), state == SideState.Solid);
+                bool split = At(JointHigh, s) != null;
+                Show(At(JointLow, s), open && !floorOpen && (split || !roofOpen));
                 if (split)
-                    Show(JointHigh[s], open && !roofOpen);
+                    Show(At(JointHigh, s), open && !roofOpen);
                 // the cap on the edge of a removed floor, where the neighbour keeps its own
                 var n = Neighbour[s];
                 bool edge = finished && open && floorOpen && n != null && n.FloorState != SlabState.Open;
-                Show(Edges?[s], edge);
+                Show(At(Edges, s), edge);
                 // kit 3.1: the edge's ends over a four-way stub corner (L at the side's +x end, corner s; R at corner s-1)
-                Show(EdgeEndL?[s], edge && !CornerPost[s]);
-                Show(EdgeEndR?[s], edge && !CornerPost[(s + 3) % 4]);
+                Show(At(EdgeEndL, s), edge && !CornerPost[s]);
+                Show(At(EdgeEndR, s), edge && !CornerPost[(s + 3) % 4]);
                 // kit 3.1: a walled side (it has a SideFrame) under a module on top closes the slot between the beams
-                Show(Seals?[s], finished && !open && Above != null);
-                Show(PlatesOutside?[s], state == SideState.Solid || state == SideState.Window || state == SideState.Door);
+                Show(At(Seals, s), finished && !open && Above != null);
+                Show(At(PlatesOutside, s), state == SideState.Solid || state == SideState.Window || state == SideState.Door);
             }
             for (int k = 0; k < 4; k++)
             {
                 bool post = !finished || CornerPost[k];
                 // stage 4: a post standing on the post of the module below is MB_PostUpper (no swelling foot) when the
                 // kit has it
-                var upper = PostsUpper != null && k < PostsUpper.Length ? PostsUpper[k] : null;   // an array may arrive empty
+                var upper = At(PostsUpper, k);   // an array may arrive empty
                 bool onPost = post && upper != null && Below != null && CornerIsPost(Below, k);
-                Show(Posts?[k], post && !onPost);
+                Show(At(Posts, k), post && !onPost);
                 Show(upper, onPost);
                 // the post of the module on top standing on this corner's cap (any corner: the two may be turned)
                 bool postOnTop = finished && Above != null && Above.IsFinished && UpperCornerIsPost(k);
                 // kit 3.1 edge case: a stub corner under an upper POST keeps its high half (a small ledge the post
                 // stands on) even where an Open Floor removed the slab, instead of leaving the post hanging
                 bool ledge = !post && roofOpen && postOnTop;
-                bool split = StubHigh != null && StubHigh[k] != null;
-                Show(StubLow?[k], !post && !floorOpen && (split || !roofOpen || ledge));
+                bool split = At(StubHigh, k) != null;
+                Show(At(StubLow, k), !post && !floorOpen && (split || !roofOpen || ledge));
                 bool high = split && !post && (!roofOpen || ledge);
                 if (split)
-                    Show(StubHigh[k], high);
+                    Show(At(StubHigh, k), high);
                 // kit 3.1: the collar round the cap where a stacked post stands on it (this corner's post, or its high stub)
-                Show(Collars?[k], postOnTop && (post || high || (!split && !post && !floorOpen)));
+                Show(At(Collars, k), postOnTop && (post || high || (!split && !post && !floorOpen)));
             }
             // the floor and the roof: drawn by the Ladder Hatch (with its opening) while one exists, gone where Open
             // Floors and Stairs open them (per quarter, stage 4); with no module below (left floating) the module draws
@@ -540,6 +546,7 @@ namespace AD3D_HabitatSolution.ModularBase
             PlaceInsidePlate(finished);
             Show(PlateCeiling, !roofOpen);
             PlaceCeilingPlate(roofPartial);
+            KeepPose();
             Show(Feet, _onGround && Below == null);
             if (Shell != null)
                 Shell.Rebuild();
@@ -555,21 +562,21 @@ namespace AD3D_HabitatSolution.ModularBase
         {
             for (int q = 0; q < 4; q++)
             {
-                Show(FloorQuarters?[q], floorPartial && !FloorOpenQ[q]);
-                Show(RoofQuarters?[q], roofPartial && !RoofOpenQ[q]);
+                Show(At(FloorQuarters, q), floorPartial && !FloorOpenQ[q]);
+                Show(At(RoofQuarters, q), roofPartial && !RoofOpenQ[q]);
                 bool open = floorPartial && FloorOpenQ[q];
                 int sideA = (q + 3) % 4, sideB = (q + 2) % 4;   // the quadrant's outer sides: its frame's -X and -Z
                 bool sharedA = Sides[sideA] == SideState.Open || Sides[sideA] == SideState.Arch;
                 bool sharedB = Sides[sideB] == SideState.Open || Sides[sideB] == SideState.Arch;
-                Show(FloorCuts?[4 * q], open && !FloorOpenQ[(q + 3) % 4]);
-                Show(FloorCuts?[4 * q + 1], open && !FloorOpenQ[(q + 1) % 4]);
-                Show(FloorCuts?[4 * q + 2], open && sharedA);
-                Show(FloorCuts?[4 * q + 3], open && sharedB);
-                Show(TrimHalves?[2 * q], open && !sharedA);
-                Show(TrimHalves?[2 * q + 1], open && !sharedB);
+                Show(At(FloorCuts, 4 * q), open && !FloorOpenQ[(q + 3) % 4]);
+                Show(At(FloorCuts, 4 * q + 1), open && !FloorOpenQ[(q + 1) % 4]);
+                Show(At(FloorCuts, 4 * q + 2), open && sharedA);
+                Show(At(FloorCuts, 4 * q + 3), open && sharedB);
+                Show(At(TrimHalves, 2 * q), open && !sharedA);
+                Show(At(TrimHalves, 2 * q + 1), open && !sharedB);
             }
             for (int s = 0; s < 4; s++)
-                Show(OpenTrims?[s], floorOpen && Sides[s] != SideState.Open);
+                Show(At(OpenTrims, s), floorOpen && Sides[s] != SideState.Open);
         }
 
         // The inside plate on a corner column's room face: corner 2 (-X/-Z) unless Stairs stand there (stage 4 fix pass
@@ -656,16 +663,44 @@ namespace AD3D_HabitatSolution.ModularBase
         {
             if (Spawn == null)
                 return;
-            var m = this;
-            for (int i = 0; i < 8 && m.IsFinished && m.FloorState == SlabState.Open && m.Below != null; i++)
-                m = m.Below;
+            // Stage 4 (fix pass B1, fix pass 2 N1): the quarter from the fittings themselves, whatever the slab states say;
+            // when no quarter of this floor is free, the storey below, and so on down to the ground; never a quarter
+            // that is opened or that Stairs stand on, except when nothing anywhere down the stack is free (then the
+            // lowest module's least bad quarter, with a log line)
             const float off = 0.42f;
-            var spot = new Vector3(off, 0f, off);
-            // Stage 4 (fix pass B1): the quarter from the fittings themselves, whatever the slab states say (Stairs plus
-            // two Open Floor quarters make a floor "Open"): never a quarter the floor is opened over (Open Floor, Stairs'
-            // well, the Ladder Hatch's opening), never one where Stairs from this floor up stand (their flights and the
-            // closed space under them), best one with a closed ceiling too. PDA Unstuck uses the same point.
+            var m = this;
+            int pick = -1;
+            for (int i = 0; i < 8; i++)
+            {
+                pick = SpawnQuarter(m, false);
+                if (pick >= 0 || m.Below == null || !m.Below.IsFinished)
+                    break;
+                m = m.Below;
+            }
+            if (pick < 0)
+            {
+                pick = SpawnQuarter(m, true);
+                ModularBaseSystem.WarnLimited("spawn.blocked", $"module {Id}: no free quarter on its floor or on any floor below it (down to module {m.Id}): " +
+                    $"the respawn point stands on module {m.Id}'s quarter {pick}");
+            }
+            var spot = D.HatchCentre(pick) * (off / D.HatchOffset);
+            var world = m.transform.TransformPoint(new Vector3(spot.x, D.FloorTop + 1.7f, spot.z));
+            if ((Spawn.position - world).sqrMagnitude > 0.0001f)
+            {
+                Spawn.position = world;
+                if (m != this)
+                    ModularBaseSystem.Log($"module {Id}: no free quarter on its floor, so its respawn point stands on module {m.Id}'s floor below (quarter {pick})");
+            }
+        }
+
+        // The quarter of module m's floor to stand on: never one the floor is opened over (Open Floor, Stairs' well, the
+        // Ladder Hatch's opening), never one where Stairs or a ladder from this floor up stand (their flights and the
+        // closed space under them), best one with a closed ceiling too; -1 when none (anyway: the least bad one, a
+        // quarter only opened before one with Stairs on it). PDA Unstuck uses the same point.
+        private static int SpawnQuarter(ModuleController m, bool anyway)
+        {
             var blocked = new bool[4];
+            var stairsOn = new bool[4];
             var roofOpen = new bool[4];
             foreach (var f in FittingController.All)
             {
@@ -688,26 +723,47 @@ namespace AD3D_HabitatSolution.ModularBase
                         int lq = D.QuadrantOf(m.LocalOf(f.Module.transform.TransformPoint(D.HatchCentre(q))));
                         roofOpen[lq] = true;
                         if (f.Kind != FittingKind.OpenFloor)
+                        {
                             blocked[lq] = true;   // the stairs stand there, or the ladder
+                            if (f.Kind == FittingKind.Stairs)
+                                stairsOn[lq] = true;
+                        }
                     }
                 }
             }
-            int pick = -1;
             foreach (bool roofToo in new[] { true, false })
                 foreach (int q in new[] { 2, 3, 1, 0 })
-                    if (pick < 0 && !blocked[q] && (!roofToo || !roofOpen[q]))
-                        pick = q;
-            if (pick >= 0)
-                spot = D.HatchCentre(pick) * (off / D.HatchOffset);
-            else
-                ModularBaseSystem.WarnLimited("spawn.blocked", $"module {m.Id}: every quarter of its floor is opened or taken by Stairs: the respawn point stays in the middle");
-            var world = m.transform.TransformPoint(new Vector3(spot.x, D.FloorTop + 1.7f, spot.z));
-            if ((Spawn.position - world).sqrMagnitude > 0.0001f)
+                    if (!blocked[q] && (!roofToo || !roofOpen[q]))
+                        return q;
+            if (!anyway)
+                return -1;
+            foreach (int q in new[] { 2, 3, 1, 0 })
+                if (!stairsOn[q])
+                    return q;
+            return 2;
+        }
+
+        // L2 (stage 4c log): Nautilus instantiates a mod prefab ACTIVE, at the origin and with no parent
+        // (PrefabDatabasePatcher.InstantiatePrefabAsync_Postfix: Object.Instantiate(prefab)). When the load coroutine
+        // gives up the frame before ProtobufSerializer.DeserializeIntoGameObject sets the saved parent, pose and id,
+        // Start runs out there: LargeWorldEntity.Start logs "Registering stray entity" and throws in
+        // RegisterGlobalEntity (the streamer's globalRoot is null while LoadGlobalRootAsync runs), and this Start made
+        // the shell and checked the feet at (0, 0, 0). The shell is not a child of the module (it is set only when made),
+        // so it is brought to the module's real pose here, and the feet are checked again where the module now stands.
+        private void KeepPose()
+        {
+            if (Shell != null)
             {
-                Spawn.position = world;
-                if (m != this)
-                    ModularBaseSystem.Log($"module {Id}: its floor is open, so its respawn point stands on module {m.Id}'s floor below");
+                var st = Shell.transform;
+                if ((st.position - transform.position).sqrMagnitude > 1e-6f || Quaternion.Angle(st.rotation, transform.rotation) > 0.01f)
+                {
+                    ModularBaseSystem.Log($"module {Id}: its shell was made at {st.position} (the module started before the save put it in place, at the origin): moved to {transform.position}");
+                    st.SetPositionAndRotation(transform.position, transform.rotation);
+                    Shell.gameObject.name = $"HabitatShell {Id}";
+                }
             }
+            if (!(_feetCheckedAt.x < float.PositiveInfinity) || (_feetCheckedAt - transform.position).sqrMagnitude > 1e-4f)
+                CheckFeet();
         }
 
         private void EnsureShell()
@@ -820,6 +876,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 break;
             }
             _onGround = ground;
+            _feetCheckedAt = transform.position;
             Feet.SetActive(ground && Below == null);
             FeetState = (ground ? "ground: " : "no ground: ") + what;
         }

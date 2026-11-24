@@ -125,18 +125,6 @@ namespace AD3D_HabitatSolution.ModularBase
             return l;
         }
 
-        // The collider of a box: the box itself, but the upstairs guard reaches RailingColliderHeight (fix pass B9)
-        public static void ColliderOf(Box box, out Vector3 centre, out Vector3 size)
-        {
-            centre = box.Centre;
-            size = box.Size;
-            if (box.Part != PartGuard)
-                return;
-            float bottom = box.Centre.y - box.Size.y / 2f;
-            size.y = Mathf.Max(size.y, D.RailingColliderHeight);
-            centre.y = bottom + size.y / 2f;
-        }
-
         // the height of the walk surface (a ramp's or a landing's top) over this stairs-frame point, or NaN
         public float SurfaceAt(float x, float z)
         {
@@ -159,7 +147,9 @@ namespace AD3D_HabitatSolution.ModularBase
             return best;
         }
 
-        // the player (his transform's height y) is in one of the closed spaces under the flights and landings
+        // the player is in one of the closed spaces under the flights and landings: p is his transform, which is at EYE
+        // level (the capsule hangs below it); he is shut in when his eye is below the walk surface over him (fix pass 2
+        // N3: this took the transform for the feet)
         public bool InPocket(Vector3 p)
         {
             foreach (var r in Pockets)
@@ -167,7 +157,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 if (p.x < r.xMin || p.x > r.xMax || p.z < r.yMin || p.z > r.yMax)
                     continue;
                 float surface = SurfaceAt(p.x, p.z);
-                if (!float.IsNaN(surface) && p.y < surface - 1.0f)
+                if (!float.IsNaN(surface) && p.y < surface)
                     return true;
             }
             return false;
