@@ -152,7 +152,7 @@ namespace AD3D_HabitatSolution.ModularBase
             catch (Exception ex)
             {
                 reason = $"{Name}: the removal check failed (see the log)";
-                ModularBaseSystem.Warn($"{Name} {Id} CanDeconstruct: {ex}");
+                ModularBaseSystem.WarnLimited("panel.CanDeconstruct", $"{Name} {Id} CanDeconstruct: {ex}");
             }
             if (reason != _lastRefusal || (reason != null && Time.time >= _nextRefusalLog))
             {
@@ -197,41 +197,55 @@ namespace AD3D_HabitatSolution.ModularBase
         {
             if (Kind != PanelKind.Door || Blocker != null)
                 return;
-            // NOT under the panel: Constructable.SetupRenderers puts everything under a SubRoot on the Viewmodel layer
-            // (every second), and the blocker must stay on Default, the layer creatures, items and vehicles collide with
+            // NOT under the panel, so nothing of the panel's (its layer fixes, the builder's aim at the panel's
+            // Constructable) touches it; it stays on Default, as the HabitatShell, and the blocker must stay on Default, the layer creatures, items and vehicles collide with
             // (as the HabitatShell); never saved, made and destroyed here
             var go = new GameObject($"MembraneBlocker {Id}");
             go.layer = LayerID.Default;
             go.transform.SetPositionAndRotation(transform.TransformPoint(new Vector3(0f, (D.DoorBottom + D.DoorTop) / 2f, D.Membrane + 0.05f)), transform.rotation);
             var box = go.AddComponent<BoxCollider>();
             box.size = new Vector3(2f * D.DoorHalfWidth, D.DoorTop - D.DoorBottom, 0.10f);
+            go.AddComponent<MembraneBlockerTag>().Panel = this;
             Blocker = box;
             IgnoredPlayerColliders = 0;
+            _groundIgnored = _swimIgnored = false;
             IgnorePlayer();
-            ModularBaseSystem.Log($"{Name} {Id}: membrane blocker made (ignores {IgnoredPlayerColliders} player collider(s))");
+            ModularBaseSystem.Log($"{Name} {Id}: membrane blocker made (player motor colliders ignored: {IgnoredPlayerColliders})");
         }
 
-        // the player's colliders change with the motor (the CharacterController of walking, the capsule of swimming),
-        // so this runs again every second; IgnoreCollision is cheap to repeat
-        private void IgnorePlayer()
+        // The player collides through his two motor colliders only, the walk motor's CharacterController and the swim
+        // motor's capsule (PlayerController.IgnoreCollisions, as the game's DiveReelNode uses, covers exactly these two).
+        // The motors switch them with collider.enabled, and IgnoreCollision fails (with an error) on a disabled
+        // collider, so each one is ignored when it is enabled, and again each time it comes back on. Checked every frame
+        // (two flags) and right after every crossing, when the motor has just switched.
+        private bool _groundIgnored, _swimIgnored;
+
+        public void IgnorePlayer()
         {
-            var player = Player.main;
-            if (Blocker == null || player == null)
+            var controller = Player.main != null ? Player.main.playerController : null;
+            if (Blocker == null || controller == null)
                 return;
-            int count = 0;
-            foreach (var collider in player.GetComponentsInChildren<Collider>(true))
+            Ignore(controller.groundController, ref _groundIgnored);
+            Ignore(controller.underWaterController, ref _swimIgnored);
+        }
+
+        private void Ignore(PlayerMotor motor, ref bool ignored)
+        {
+            var collider = motor != null ? motor.GetCollider() : null;
+            bool on = collider != null && collider.enabled && collider.gameObject.activeInHierarchy;
+            if (on && !ignored)
             {
-                if (collider == null)
-                    continue;
                 Physics.IgnoreCollision(Blocker, collider, true);
-                count++;
+                IgnoredPlayerColliders++;
             }
-            if (count != IgnoredPlayerColliders)
-            {
-                if (IgnoredPlayerColliders != 0)
-                    ModularBaseSystem.Log($"{Name} {Id}: the player now has {count} collider(s) (was {IgnoredPlayerColliders}): all ignored by the membrane");
-                IgnoredPlayerColliders = count;
-            }
+            ignored = on;
+        }
+
+        public static void RefreshPlayerIgnores()
+        {
+            foreach (var panel in All)
+                if (panel != null && panel.Blocker != null)
+                    panel.IgnorePlayer();
         }
 
         private void Update()
@@ -241,21 +255,36 @@ namespace AD3D_HabitatSolution.ModularBase
                 if (!IsFinished)
                     return;
                 if (Kind == PanelKind.Door)
+                {
                     Pulse();
+                    IgnorePlayer();
+                }
                 if (Time.time >= _nextSecond)
                 {
                     _nextSecond = Time.time + 1f;
                     if (Module == null || transform.parent != Module.transform)
                         Resolve("check");
                     EnsureBlocker();
-                    IgnorePlayer();
+                    KeepLayers();
                 }
             }
             catch (Exception ex)
             {
-                ModularBaseSystem.Warn($"{Name} {Id} Update failed: {ex}");
+                ModularBaseSystem.WarnLimited("panel.Update", $"{Name} {Id} Update failed: {ex}");
                 _nextSecond = Time.time + 1f;
             }
+        }
+
+        // Constructable.SetupRenderers (at SetState) puts renderers under a SubRoot on the Viewmodel layer; the wall
+        // art belongs on Default, as the module's own (ModuleController.KeepLayers)
+        private void KeepLayers()
+        {
+            var model = Constructable != null && Constructable.model != null ? Constructable.model.transform : null;
+            if (model == null)
+                return;
+            foreach (var renderer in model.GetComponentsInChildren<Renderer>(true))
+                if (renderer.gameObject.layer != LayerID.Default)
+                    renderer.gameObject.layer = LayerID.Default;
         }
 
         // a slow breath: the dome bulges a little more and less, and its colour comes and goes a little
@@ -292,6 +321,12 @@ namespace AD3D_HabitatSolution.ModularBase
             if (Sky != null && sky != null)
                 Sky.SetCustomSky(sky);
         }
+    }
+
+    // On a door's membrane blocker (which is not under the panel): which door it belongs to.
+    public class MembraneBlockerTag : MonoBehaviour
+    {
+        public PanelController Panel;
     }
 }
 #endif

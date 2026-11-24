@@ -45,13 +45,24 @@ namespace AD3D_HabitatSolution.ModularBase
                 connection[s].SetActive(false);
             }
 
-            // control plates: inside on the corner post, outside on two posts
+            // Control plates, each 0.03 m proud of what it sits on (no ray tie with the shell, no z-fighting).
+            // Inside: on the room face of the corner column at -X/-Z (the column's +X face, x = -1.8, z -2.2 .. -1.8).
+            // Outside: one per face, on the top beam's outer face (2.46) above the band, in the middle of the side, so a
+            // module joined on three sides still has one; between two joined modules it is hidden in the beams' gap,
+            // and it stays inside the cell (front at 2.49).
+            const float thick = 0.02f, proud = 0.03f;
             var plates = new List<ControlPlate>
             {
-                Plate(model, "PlateInside", new Vector3(-D.Post + 0.02f, 1.40f, -D.Post + 0.02f), Quaternion.LookRotation(new Vector3(1f, 0f, 1f)), new Vector3(0.45f, 0.55f, 0.04f)),
-                Plate(model, "PlateOutsideA", new Vector3(-D.Half + 0.02f, 1.40f, -2.25f), Quaternion.LookRotation(Vector3.left), new Vector3(0.35f, 0.50f, 0.04f)),
-                Plate(model, "PlateOutsideB", new Vector3(D.Half - 0.02f, 1.40f, 2.25f), Quaternion.LookRotation(Vector3.right), new Vector3(0.35f, 0.50f, 0.04f)),
+                Plate(model, "PlateInside", new Vector3(-D.Post + proud - thick / 2f, 1.40f, -(D.Post + D.WallInner) / 2f),
+                    Quaternion.LookRotation(Vector3.right), new Vector3(0.26f, 0.45f, thick)),
             };
+            float beamMiddle = (D.BeamBottom + 3.38f) / 2f;
+            for (int s = 0; s < 4; s++)
+            {
+                var r = D.SideRotation(s);
+                plates.Add(Plate(model, $"PlateOutside{s}", r * new Vector3(0f, beamMiddle, D.BeamOuter + proud - thick / 2f), r,
+                    new Vector3(0.60f, 0.22f, thick)));
+            }
 
             var buildTarget = Child(root.transform, "BuildTarget");
             buildTarget.gameObject.layer = LayerID.Useable;   // Targeting takes triggers on this layer only
@@ -59,6 +70,7 @@ namespace AD3D_HabitatSolution.ModularBase
             trigger.isTrigger = true;
             trigger.center = new Vector3(0f, D.Storey / 2f, 0f);
             trigger.size = new Vector3(D.Cell + 0.7f, D.Storey, D.Cell + 0.7f);
+            var guard = buildTarget.gameObject.AddComponent<BuildGuard>();   // a child: SetState(false) leaves it running
 
             var lights = Child(root.transform, "Lights");
             foreach (var x in new[] { -1.2f, 1.2f })
@@ -96,6 +108,7 @@ namespace AD3D_HabitatSolution.ModularBase
             var live = root.AddComponent<LiveMixin>();
             live.data = LiveData();
             live.health = live.data.maxHealth;
+            live.invincible = true;   // SubRoot.OnPlayerEntered clears it; ModuleController sets it again every frame
             var lod = root.AddComponent<BehaviourLOD>();
 
             var relay = root.AddComponent<PowerRelay>();
@@ -130,6 +143,7 @@ namespace AD3D_HabitatSolution.ModularBase
             controller.BuildTarget = buildTarget.gameObject;
             controller.Pool = pool;
             pool.Owner = controller;
+            guard.Module = controller;
             foreach (var plate in plates)
                 plate.Module = controller;
 
@@ -157,7 +171,7 @@ namespace AD3D_HabitatSolution.ModularBase
             return go.transform;
         }
 
-        private static LiveMixinData LiveData()
+        internal static LiveMixinData LiveData()
         {
             if (_liveData == null)
             {
@@ -173,7 +187,7 @@ namespace AD3D_HabitatSolution.ModularBase
         }
 
         // SubRoot.Awake instantiates subDamageSoundsPrefab and takes its SubDamageSounds
-        private static GameObject SubDamageSoundsTemplate()
+        internal static GameObject SubDamageSoundsTemplate()
         {
             if (_subDamageSoundsTemplate == null)
             {
@@ -186,7 +200,7 @@ namespace AD3D_HabitatSolution.ModularBase
         }
 
         // PowerRelay.Start instantiates powerSystemPreviewPrefab
-        private static GameObject PowerPreviewTemplate()
+        internal static GameObject PowerPreviewTemplate()
         {
             if (_powerPreviewTemplate == null)
             {

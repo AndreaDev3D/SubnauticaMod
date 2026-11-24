@@ -70,9 +70,23 @@ namespace AD3D_HabitatSolution.ModularBase
 
         // ---------------------------------------------------------------- life cycle
 
+        private static readonly HarmonyLib.AccessTools.FieldRef<SubRoot, LiveMixin> SubLive = HarmonyLib.AccessTools.FieldRefAccess<SubRoot, LiveMixin>("live");
+
         private void Awake()
         {
             All.Add(this);
+            // SubRoot.Start sets its private "live"; a module that loads unfinished has its SubRoot disabled
+            // (Constructable.SetState(false)), so Start never runs and SubRoot.OnPlayerExited would throw inside the
+            // Player.currentSub setter before the value changes, leaving the player "inside" for ever
+            try
+            {
+                if (Sub != null && Live != null && SubLive(Sub) == null)
+                    SubLive(Sub) = Live;
+            }
+            catch (Exception ex)
+            {
+                ModularBaseSystem.Warn($"module: setting SubRoot.live failed: {ex.Message}");
+            }
             HabitatSystem.MarkDirty();
         }
 
@@ -116,16 +130,38 @@ namespace AD3D_HabitatSolution.ModularBase
         {
         }
 
-        // A module built from inside another one is parented to it by Builder.TryPlace (to the current sub's modulesRoot).
-        // Modules must not nest: removing the outer one would take the inner one with it, and the save would nest them.
+        // A module built from inside another one is parented to it by Builder.TryPlace (to the current sub's modulesRoot),
+        // and one placed against a vanilla Base or Cyclops could be parented to that. A module must stand on its own:
+        // removing the parent would take it along, and the save would nest it. Any SubRoot above it: out it goes.
         private void FixParent(string when)
         {
             var parent = transform.parent;
-            if (parent == null || parent.GetComponentInParent<ModuleController>() == null)
+            if (parent == null || parent.GetComponentInParent<SubRoot>() == null)
                 return;
             transform.SetParent(null, true);
             LargeWorldEntity.Register(gameObject);   // a Global entity: back under the streamer's global root
-            ModularBaseSystem.Log($"module {Id} ({when}) was placed under module '{parent.name}' (built from inside it): moved to the global root, now under '{(transform.parent != null ? transform.parent.name : "nothing")}'");
+            ModularBaseSystem.Log($"module {Id} ({when}) was placed under '{parent.name}' (a sub): moved to the global root, now under '{(transform.parent != null ? transform.parent.name : "nothing")}'");
+        }
+
+        // the player stands in this module's cell (the whole 5 x 5 x 3.5, with a margin)
+        public bool PlayerInCell(float margin)
+        {
+            var player = Player.main;
+            if (player == null)
+                return false;
+            var local = transform.InverseTransformPoint(player.transform.position);
+            return Mathf.Abs(local.x) < D.Half + margin && Mathf.Abs(local.z) < D.Half + margin && local.y > -margin && local.y < D.Storey + margin;
+        }
+
+        // would this module, once finished, be part of a habitat with a finished Bubble Door (through a finished neighbour)?
+        public bool WouldHaveADoor()
+        {
+            if (Habitat != null && Habitat.FinishedDoors() > 0)
+                return true;
+            foreach (var n in All)
+                if (n != null && n != this && n.IsFinished && n.Habitat != null && n.Habitat.FinishedDoors() > 0 && HabitatSystem.NeighbourSide(this, n) >= 0)
+                    return true;
+            return false;
         }
 
         // ---------------------------------------------------------------- IConstructable
@@ -175,7 +211,7 @@ namespace AD3D_HabitatSolution.ModularBase
             catch (Exception ex)
             {
                 reason = "Habitat Module: the removal check failed (see the log)";
-                ModularBaseSystem.Warn($"module {Id} CanDeconstruct: {ex}");
+                ModularBaseSystem.WarnLimited("module.CanDeconstruct", $"module {Id} CanDeconstruct: {ex}");
             }
             // BuilderTool asks every frame while the builder points at the module: log changes only
             if (reason != _lastRefusal || (reason != null && Time.time >= _nextRefusalLog))
@@ -191,10 +227,12 @@ namespace AD3D_HabitatSolution.ModularBase
         private string WhyNotRemovable()
         {
             var player = Player.main;
+            // the way out of a habitat with no door: the player may take down the module he is in (it opens to the sea)
+            bool noDoor = IsFinished && Habitat != null && Habitat.FinishedDoors() == 0;
             if (player != null)
             {
                 var pos = player.transform.position;
-                if (player.currentSub == Sub || Contains(pos, 0.3f))
+                if (!noDoor && (player.currentSub == Sub || Contains(pos, 0.3f)))
                     return "Leave this module before removing it";
                 for (int s = 0; s < 4; s++)
                 {
@@ -239,7 +277,7 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             catch (Exception ex)
             {
-                ModularBaseSystem.Warn($"module {Id} Update failed: {ex}");
+                ModularBaseSystem.WarnLimited("module.Update", $"module {Id} Update failed: {ex}");
                 _nextSecond = Time.time + 1f;
             }
         }
@@ -519,7 +557,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 {
                     if (proxy != null && proxy.clipMaterial != null && proxy.GetComponentInParent<ModuleController>() == null)
                     {
-                        _clipMaterial = new Material(proxy.clipMaterial) { name = "HabitatWaterClip" };
+                        _clipMaterial = new Material(proxy.clipMaterial) { name = "HabitatWaterClip", hideFlags = HideFlags.DontUnloadUnusedAsset };
                         ClipMaterialSource = $"copied from '{proxy.gameObject.name}', shader '{proxy.clipMaterial.shader.name}'";
                         break;
                     }
@@ -530,7 +568,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 yield return op;
                 if (op.Status == AsyncOperationStatus.Succeeded && op.Result != null)
                 {
-                    _clipMaterial = new Material(op.Result) { name = "HabitatWaterClip" };
+                    _clipMaterial = new Material(op.Result) { name = "HabitatWaterClip", hideFlags = HideFlags.DontUnloadUnusedAsset };
                     ClipMaterialSource = $"new material on '{op.Result.name}' (Addressables)";
                     break;
                 }
@@ -539,11 +577,12 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             if (_clipMaterial == null)
             {
-                ClipMaterialSource = "FAILED: no clip material: near the surface the sea surface shows inside";
-                ModularBaseSystem.Warn(ClipMaterialSource);
+                ClipMaterialSource = "FAILED: no clip material: near the surface the sea surface shows inside (trying again)";
+                ModularBaseSystem.WarnLimited("clip.material", ClipMaterialSource);
             }
             else
                 ModularBaseSystem.Log("water clip material: " + ClipMaterialSource);
+            _clipSearchStarted = false;   // a later EnsureClip searches again if it is (still, or again) missing
         }
 
         // ---------------------------------------------------------------- status
@@ -556,6 +595,50 @@ namespace AD3D_HabitatSolution.ModularBase
             var status = Relay.GetPowerStatus();
             return $"Power {Relay.GetPower():0}/{max:0} ({status})" + (max <= 0f ? ", no generator linked" : "") +
                 (status == PowerSystem.Status.Offline ? ", air OFF" : ", air on");
+        }
+    }
+
+    // On the module's BuildTarget (a child, live only while the module is unfinished). A module must not be finished
+    // around the player when its habitat would have no Bubble Door: he would be walled in. Constructable.Construct
+    // calls SetState(true) as soon as constructedAmount reaches 1 and there is no hook to refuse that, so this holds
+    // the amount just under the end, after the builder's step each frame, and says why.
+    public class BuildGuard : MonoBehaviour
+    {
+        public ModuleController Module;
+        private const float Hold = 0.95f;
+        private float _nextMessage;
+        private bool _holding;
+        private float _lastAmount;
+
+        private void LateUpdate()
+        {
+            var c = Module != null ? Module.Constructable : null;
+            float last = _lastAmount;
+            _lastAmount = c != null ? c.constructedAmount : 0f;
+            // only while it is being built up (never while it is taken down: no resource is handed back twice)
+            if (c == null || c.constructed || c.constructedAmount < Hold || (c.constructedAmount <= last && !_holding))
+            {
+                _holding = false;
+                return;
+            }
+            bool hold = Module.PlayerInCell(0.3f) && !Module.WouldHaveADoor();
+            if (!hold)
+            {
+                if (_holding)
+                    ModularBaseSystem.Log($"module {Module.Id}: no longer held unfinished");
+                _holding = false;
+                return;
+            }
+            c.constructedAmount = Hold - 0.001f;
+            _lastAmount = c.constructedAmount;
+            if (!_holding)
+                ModularBaseSystem.Log($"module {Module.Id}: held just short of finished: the player stands in its cell and the habitat it would join has no Bubble Door");
+            _holding = true;
+            if (Time.time >= _nextMessage)
+            {
+                _nextMessage = Time.time + 4f;
+                ErrorMessage.AddMessage("Step out of the module's space to finish it: it has no Bubble Door yet, so it would close you in");
+            }
         }
     }
 }

@@ -24,11 +24,13 @@ namespace AD3D_HabitatSolution.ModularBase
             shell.Module = module;
             var fixedPart = new GameObject("Fixed").transform;
             fixedPart.SetParent(go.transform, false);
-            shell.Piece(fixedPart, "Floor", -1, new Vector3(0f, D.FloorTop / 2f, 0f), new Vector3(D.Cell, D.FloorTop, D.Cell));
-            shell.Piece(fixedPart, "Roof", -1, new Vector3(0f, (D.Ceiling + D.RoofTop) / 2f, 0f), new Vector3(D.Cell, D.RoofTop - D.Ceiling, D.Cell));
+            shell.Piece(fixedPart, "Floor", -1, new Vector3(0f, D.FloorTop / 2f, 0f), new Vector3(2f * D.ShellOuter, D.FloorTop, 2f * D.ShellOuter));
+            shell.Piece(fixedPart, "Roof", -1, new Vector3(0f, (D.Ceiling + D.RoofTop) / 2f, 0f), new Vector3(2f * D.ShellOuter, D.RoofTop - D.Ceiling, 2f * D.ShellOuter));
             for (int sx = -1; sx <= 1; sx += 2)
                 for (int sz = -1; sz <= 1; sz += 2)
-                    shell.Piece(fixedPart, "Post", -1, new Vector3(sx * 2.25f, (D.FloorTop + D.Ceiling) / 2f, sz * 2.25f), new Vector3(0.5f, D.Ceiling - D.FloorTop, 0.5f));
+                    // the corner column: the post (1.8 .. 2.5) and, inside, the room's 0.4 x 0.4 corner column, solid
+                    shell.Piece(fixedPart, "Post", -1, new Vector3(sx * (D.Post + D.ShellOuter) / 2f, (D.FloorTop + D.Ceiling) / 2f, sz * (D.Post + D.ShellOuter) / 2f),
+                        new Vector3(D.ShellOuter - D.Post, D.Ceiling - D.FloorTop, D.ShellOuter - D.Post));
             return shell;
         }
 
@@ -70,13 +72,14 @@ namespace AD3D_HabitatSolution.ModularBase
             Wall(holder, side, -hw, hw, y1, D.Ceiling);
         }
 
-        // the whole slot thickness, from the inner face to the cell face
+        // the whole slot thickness, from the inner face to the shell's outer limit (4 cm inside the cell face, where
+        // the outside control plates stand proud of it)
         private void Wall(Transform holder, int side, float x0, float x1, float y0, float y1)
         {
             if (x1 - x0 < 0.001f || y1 - y0 < 0.001f)
                 return;
-            Piece(holder, "Wall", side, new Vector3((x0 + x1) / 2f, (y0 + y1) / 2f, (D.WallInner + D.Half) / 2f),
-                new Vector3(x1 - x0, y1 - y0, D.Half - D.WallInner));
+            Piece(holder, "Wall", side, new Vector3((x0 + x1) / 2f, (y0 + y1) / 2f, (D.WallInner + D.ShellOuter) / 2f),
+                new Vector3(x1 - x0, y1 - y0, D.ShellOuter - D.WallInner));
         }
 
         private void Piece(Transform parent, string name, int side, Vector3 center, Vector3 size)
@@ -92,11 +95,21 @@ namespace AD3D_HabitatSolution.ModularBase
         }
     }
 
-    // On every shell collider: which module and which side (-1: floor, roof or post).
-    public class ShellPiece : MonoBehaviour
+    // On every shell collider: which module and which side (-1: floor, roof or post). It is an IObstacle so that the
+    // game's base pieces cannot be built through module walls: Builder.FindObstacle (used by the base ghosts'
+    // GetObstacles) counts terrain, IObstacle, the Cyclops and other Bases only. It never blocks a deconstruction.
+    public class ShellPiece : MonoBehaviour, IObstacle
     {
         public ModuleController Module;
         public int Side;
+
+        public bool IsDeconstructionObstacle() => false;
+
+        public bool CanDeconstruct(out string reason)
+        {
+            reason = null;
+            return true;
+        }
     }
 }
 #endif

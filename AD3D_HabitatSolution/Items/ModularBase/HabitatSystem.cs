@@ -95,7 +95,7 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             catch (Exception ex)
             {
-                ModularBaseSystem.Warn($"HabitatSystem.Tick failed: {ex}");
+                ModularBaseSystem.WarnLimited("habitat.Tick", $"HabitatSystem.Tick failed: {ex}");
             }
         }
 
@@ -331,7 +331,11 @@ namespace AD3D_HabitatSolution.ModularBase
                 kind = "OUT";
             var door = NearestDoor(position, out float doorDistance);
             string at = door != null ? $"nearest door {door.Id} (module {door.Module?.Id}, side {door.Side}) {doorDistance:0.00} m away" : "no Bubble Door anywhere";
+            // Player.SetCurrentSub starts another repeating ValidateCurrentSub for every non-null sub it is given;
+            // one is enough (the game's own sub changes do the same, this only keeps them from piling up at seams)
+            player.CancelInvoke("ValidateCurrentSub");
             player.SetCurrentSub(target != null ? target.Sub : null, true);
+            PanelController.RefreshPlayerIgnores();   // the motor has just switched colliders
             PlayerModule = target;
             PlayerHabitat = target != null ? target.Habitat : null;
             string line = $"crossing {kind}: module {(currentModule != null ? currentModule.Id : "none")} -> {(target != null ? target.Id : "none (outside)")} " +
@@ -345,7 +349,7 @@ namespace AD3D_HabitatSolution.ModularBase
             {
                 HabitatDiagnostics.Schedule(kind == "IN" ? "the player entered" : "the player left", 1.5f);
                 if (kind == "IN" && target.Habitat != null && target.Habitat.FinishedDoors() == 0)
-                    Hint("This habitat has no Bubble Door: build one on a solid wall, or you have no walk-through way out", true);
+                    Hint(NoDoorInside, true);
             }
         }
 
@@ -459,6 +463,9 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             _justFinished.Clear();
         }
+
+        public const string NoDoorInside = "This habitat has no Bubble Door. Build one from inside: Habitat Builder, Exterior modules, Bubble Door, aimed at a solid wall. " +
+            "Or take down the module you are in with the builder at its control plate on the corner post.";
 
         public static void Hint(string message, bool always)
         {

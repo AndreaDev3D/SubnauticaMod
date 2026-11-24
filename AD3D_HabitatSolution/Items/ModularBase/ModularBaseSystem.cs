@@ -43,15 +43,40 @@ namespace AD3D_HabitatSolution.ModularBase
                 "A walk-through entrance for a solid wall of a Habitat Module: an open doorway closed by a membrane that keeps the sea out. Swim in, walk out.",
                 new List<Ingredient> { new Ingredient(TechType.Titanium, 1) }, TechType.BaseHatch,
                 (id, type) => PanelPrefab.Build(id, type, PanelKind.Door));
+            TestBoxStub.Register();
             BuilderSnap.Apply();
-            Log($"registered {ModuleClassId} ({ModuleType}), {WindowClassId} ({WindowType}), {DoorClassId} ({DoorType}) in the Habitat Builder > Exterior modules. " +
-                "The old test box (Habitat_TestBox) is gone: a saved one is dropped by the game when the save loads.");
+            Log($"registered {ModuleClassId} ({ModuleType}), {WindowClassId} ({WindowType}), {DoorClassId} ({DoorType}) in the Habitat Builder > Exterior modules; " +
+                $"the stage 1 test box ({TestBoxStub.ClassId}) is a stub that removes itself from old saves");
+        }
+
+        // The icon: "<classId>.png" from the bundle when it is there, else a borrowed game icon. SpriteManager.Get before
+        // the atlases have loaded returns the default sprite ("Race condition"), so the borrowed one is set later then.
+        private static PrefabInfo WithIconFor(PrefabInfo info, string classId, TechType borrowed)
+        {
+            Texture2D texture = null;
+            try
+            {
+                if (Plugin.AssetBundle != null)
+                    texture = Plugin.AssetBundle.LoadAsset<Texture2D>(classId + ".png") ?? Plugin.AssetBundle.LoadAsset<Texture2D>(classId);
+            }
+            catch (Exception)
+            {
+            }
+            if (texture != null)
+            {
+                Log($"{classId}: icon from the bundle");
+                return info.WithIcon(Nautilus.Utility.ImageUtils.LoadSpriteFromTexture(texture));
+            }
+            if (SpriteManager.hasInitialized)
+                return info.WithIcon(SpriteManager.Get(borrowed));
+            IconWaiter.Add(info.TechType, borrowed, classId);
+            return info;
         }
 
         private static TechType RegisterPiece(string classId, string name, string description, List<Ingredient> ingredients, TechType icon,
             Func<string, TechType, GameObject> build)
         {
-            var info = PrefabInfo.WithTechType(classId, name, description, unlockAtStart: true).WithIcon(SpriteManager.Get(icon));
+            var info = WithIconFor(PrefabInfo.WithTechType(classId, name, description, unlockAtStart: true), classId, icon);
             var techType = info.TechType;
             var prefab = new CustomPrefab(info);
             prefab.SetGameObject(result => GetGameObject(result, () => build(classId, techType), classId));
@@ -80,7 +105,67 @@ namespace AD3D_HabitatSolution.ModularBase
 
         public static void Warn(string message) => Plugin.Logger.LogWarning("[ModularBase] " + message);
 
+        // A fault that may repeat every frame: logged in full the first time, then at most every 10 s with the count.
+        private static readonly Dictionary<string, (float next, int count)> _limited = new Dictionary<string, (float, int)>();
+
+        public static void WarnLimited(string key, string message)
+        {
+            float now = Time.realtimeSinceStartup;
+            if (!_limited.TryGetValue(key, out var state))
+            {
+                _limited[key] = (now + 10f, 0);
+                Warn(message);
+                return;
+            }
+            state.count++;
+            if (now >= state.next)
+            {
+                Warn($"{message} (repeated {state.count} time(s) in the last 10 s or more)");
+                state = (now + 10f, 0);
+            }
+            _limited[key] = state;
+        }
+
         public static bool IsOurs(TechType type) => type != TechType.None && (type == ModuleType || type == WindowType || type == DoorType);
+    }
+
+    // Sets the borrowed builder icons once the game's sprite atlases have loaded (SpriteManager.hasInitialized).
+    public class IconWaiter : MonoBehaviour
+    {
+        private static readonly List<(TechType type, TechType borrowed, string classId)> _pending = new List<(TechType, TechType, string)>();
+        private static IconWaiter _instance;
+
+        public static void Add(TechType type, TechType borrowed, string classId)
+        {
+            _pending.Add((type, borrowed, classId));
+            if (_instance == null)
+            {
+                var go = new GameObject("HabitatModularBaseIconWaiter");
+                DontDestroyOnLoad(go);
+                _instance = go.AddComponent<IconWaiter>();
+            }
+        }
+
+        private void Update()
+        {
+            if (!SpriteManager.hasInitialized)
+                return;
+            foreach (var (type, borrowed, classId) in _pending)
+            {
+                try
+                {
+                    Nautilus.Handlers.SpriteHandler.RegisterSprite(type, SpriteManager.Get(borrowed));
+                    ModularBaseSystem.Log($"{classId}: borrowed icon ({borrowed}) set now that the sprite atlases have loaded");
+                }
+                catch (Exception ex)
+                {
+                    ModularBaseSystem.Warn($"{classId}: setting the icon failed: {ex.Message}");
+                }
+            }
+            _pending.Clear();
+            Destroy(gameObject);
+            _instance = null;
+        }
     }
 
     public enum PanelKind { Window, Door }
@@ -88,27 +173,34 @@ namespace AD3D_HabitatSolution.ModularBase
     // What a module's wall slot holds. Derived every time from the grid and the panels, never saved.
     public enum SideState { Solid, Connection, Window, Door }
 
-    // The kit's sizes (docs/modular-base.md, "The module kit: dimensions"), in Unity metres. Module space: origin at the
-    // centre of the cell's footprint at the cell's bottom, +Y up. A wall slot is described in its SIDE frame: the slot's
-    // outward normal is +Z; side s is the module turned by s quarter turns about +Y (0 = +Z, 1 = +X, 2 = -Z, 3 = -X).
+    // The kit's sizes (docs/modular-base.md, "The module kit: dimensions", REVISION 2), in Unity metres. Module space:
+    // origin at the centre of the cell's footprint at the cell's bottom, +Y up (the table's z). A wall slot is described
+    // in its SIDE frame: the slot's outward normal is +Z (the table's -y); side s is the module turned by s quarter turns
+    // about +Y (0 = +Z, 1 = +X, 2 = -Z, 3 = -X).
     public static class Dims
     {
         public const float Cell = 5.0f;              // grid pitch
         public const float Half = 2.5f;              // cell face
         public const float Storey = 3.5f;
-        public const float Post = 2.0f;              // corner posts from 2.0 to 2.5
+        public const float Post = 1.8f;              // corner posts 0.7 x 0.7, from 1.8 to 2.5; the wall slot is x -1.8 .. 1.8
         public const float FloorTop = 0.30f;
         public const float Ceiling = 3.20f;
-        public const float BeamBottom = 3.10f;
+        public const float BeamBottom = 3.05f;       // top beams 3.05 .. 3.50
         public const float RoofTop = 3.50f;
-        public const float BandBottom = 2.85f;
-        public const float WallInner = 2.20f;
-        public const float WallOuter = 2.40f;
+        public const float BandBottom = 2.73f;       // the orange band under the top beams, outside
+        public const float BandV = 2.55f;            // the band's V dip in the middle of each side
+        public const float BottomBeamTop = 0.35f;    // bottom beams 0 .. 0.35, outside
+        public const float WallInner = 2.20f;        // inner wall faces; the corner columns stand from 1.8 to 2.2 inside
+        public const float WallOuter = 2.40f;        // the wall's outer skin
+        public const float BeamOuter = 2.46f;        // beams' outer faces
+        public const float ShellOuter = 2.46f;       // the colliders stop here, 4 cm inside the cell face (room for the plates)
         public const float FeetBottom = -0.15f;
         public const float GroundLift = 0.15f;       // a module on the ground stands with its origin this far up
 
-        public const float WindowHalfWidth = 1.3f, WindowBottom = 1.15f, WindowTop = 2.50f;
+        public const float WindowHalfWidth = 1.3f, WindowBottom = 1.05f, WindowTop = 2.40f;
         public const float DoorHalfWidth = 0.7f, DoorBottom = 0.30f, DoorTop = 2.40f, Membrane = 2.40f;
+        public const float MembraneBulge = 0.12f;    // outward from the membrane plane
+        public const float DoorCollarOuter = 2.60f, DoorThresholdOuter = 2.95f;   // the most the door may reach outside
         public const float ConnectionHalfWidth = 1.5f, ConnectionTop = 2.70f;
 
         // the player counts as inside a module while his position is in this box (per side: up to the membrane plane,

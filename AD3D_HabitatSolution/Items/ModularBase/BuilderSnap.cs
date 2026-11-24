@@ -121,12 +121,23 @@ namespace AD3D_HabitatSolution.ModularBase
         private static bool SnapModule(bool vanilla, out string reason)
         {
             reason = null;
+            // never parent a module to what it is aimed at (Builder.TryPlace from outside: placementTarget's SubRoot,
+            // which could be a vanilla Base or the Cyclops, or the module it is built against)
+            PlacementTarget = null;
+            // in a vanilla Base or the Cyclops: the game's own answer (it refuses: CheckFlags, no allowedInBase/InSub)
+            var current = Player.main != null ? Player.main.currentSub : null;
+            if (current != null && current.GetComponent<ModuleController>() == null)
+            {
+                LastResult = $"in another sub ('{current.name}'): the game decides ({vanilla})";
+                return vanilla;
+            }
             ModuleController anchor = null;
             int side = -1;
             if (Aim(MaxDistance, out var hit))
             {
                 var piece = hit.collider.GetComponentInParent<ShellPiece>();
-                var panel = hit.collider.GetComponentInParent<PanelController>();
+                var blocker = hit.collider.GetComponent<MembraneBlockerTag>();
+                var panel = blocker != null ? blocker.Panel : hit.collider.GetComponentInParent<PanelController>();
                 var owner = hit.collider.GetComponentInParent<ModuleController>();
                 if (piece != null && piece.Module != null)
                 {
@@ -164,6 +175,8 @@ namespace AD3D_HabitatSolution.ModularBase
                 if (vanilla)
                     PlacePosition += Vector3.up * D.GroundLift;
                 LastResult = vanilla ? "free placement" : "free placement refused by the game";
+                if (vanilla && PlayerInCell(PlacePosition, PlaceRotation))
+                    return Refuse("Move out of the spot first: a module finished around you would have no way out", out reason);
                 return vanilla;
             }
 
@@ -171,12 +184,14 @@ namespace AD3D_HabitatSolution.ModularBase
             var rotation = anchor.transform.rotation;
             PlacePosition = position;
             PlaceRotation = rotation;
-            PlacementTarget = null;   // never parent the new module to the one it is built against (Builder.TryPlace)
             LastResult = $"snapped to module {anchor.Id} side {side}";
 
             var occupant = ModuleController.All.FirstOrDefault(m => m != null && Vector3.Distance(m.transform.position, position) < 1f);
             if (occupant != null)
                 return Refuse(occupant.IsFinished ? "There is already a module there" : "A module is already being built there", out reason);
+            // a module finished around the player must join a habitat that has a way out
+            if (PlayerInCell(position, rotation) && (anchor.Habitat == null || anchor.Habitat.FinishedDoors() == 0))
+                return Refuse("Move out of the spot first: this habitat has no Bubble Door, so the module would close you in", out reason);
             var facing = anchor.Panels[side];
             if (facing != null)
                 return Refuse($"This wall holds a {facing.Name}: remove it first to build a module behind it", out reason);
@@ -190,7 +205,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 if (p != null)
                     return Refuse($"The module beside that spot has a {p.Name} on the wall facing it", out reason);
             }
-            var obstacles = Obstacles(position, rotation);
+            var obstacles = Obstacles(position, rotation, anchor);
             if (obstacles.Count > 0)
                 return Refuse("Something is in the way: " + string.Join(", ", obstacles.Take(3).Select(o => o.name.Replace("(Clone)", ""))), out reason);
             return true;
@@ -200,6 +215,16 @@ namespace AD3D_HabitatSolution.ModularBase
         {
             reason = text;
             return false;
+        }
+
+        // the player stands in the 5 x 5 x 3.5 cell at (position, rotation), with a margin
+        private static bool PlayerInCell(Vector3 position, Quaternion rotation)
+        {
+            var player = Player.main;
+            if (player == null)
+                return false;
+            var local = Quaternion.Inverse(rotation) * (player.transform.position - position);
+            return Mathf.Abs(local.x) < D.Half + 0.3f && Mathf.Abs(local.z) < D.Half + 0.3f && local.y > -0.3f && local.y < D.Storey + 0.3f;
         }
 
         // the free neighbouring cell nearest the aim point, if it is close enough to mean it
@@ -247,17 +272,36 @@ namespace AD3D_HabitatSolution.ModularBase
             return -1;
         }
 
-        // what the game's own space check finds in the cell, without our shells, modules and panels and the player
-        private static List<GameObject> Obstacles(Vector3 position, Quaternion rotation)
+        // What the game's own space check finds in the cell, less the player and the parts of the modules the new one
+        // joins on the grid (the anchor and its other grid neighbours: their shells end 4 cm inside the shared faces, so
+        // this is only a margin). Any other module, e.g. one placed freely at another angle, is in the way.
+        private static List<GameObject> Obstacles(Vector3 position, Quaternion rotation, ModuleController anchor)
         {
             var found = new List<GameObject>();
             var bounds = _bounds.GetValue(null) as List<OrientedBounds>;
             if (bounds == null || bounds.Count == 0)
                 return found;
+            var joined = new HashSet<ModuleController> { anchor };
+            foreach (var n in ModuleController.All)
+                if (n != null && CellNeighbourSide(position, rotation, n) >= 0)
+                    joined.Add(n);
             Builder.CheckSpace(position, rotation, bounds, LayerMaskValue, null, found);
-            found.RemoveAll(go => go == null || go.GetComponentInParent<ShellPiece>() != null || go.GetComponentInParent<HabitatShell>() != null
-                || go.GetComponentInParent<ModuleController>() != null || go.GetComponentInParent<PanelController>() != null || go.GetComponentInParent<Player>() != null);
+            found.RemoveAll(go => go == null || go.GetComponentInParent<Player>() != null || joined.Contains(ModuleOf(go)));
             return found;
+        }
+
+        private static ModuleController ModuleOf(GameObject go)
+        {
+            var piece = go.GetComponentInParent<ShellPiece>();
+            if (piece != null)
+                return piece.Module;
+            var blocker = go.GetComponent<MembraneBlockerTag>();
+            if (blocker != null && blocker.Panel != null)
+                return blocker.Panel.Module;
+            var panel = go.GetComponentInParent<PanelController>();
+            if (panel != null)
+                return panel.Module;
+            return go.GetComponentInParent<ModuleController>();
         }
 
         // ---------------------------------------------------------------- window and door
@@ -265,13 +309,21 @@ namespace AD3D_HabitatSolution.ModularBase
         private static bool SnapPanel(PanelKind kind, out string reason)
         {
             reason = null;
+            PlacementTarget = null;
             string what = kind == PanelKind.Door ? "Bubble Door" : "Module Window";
+            var current = Player.main != null ? Player.main.currentSub : null;
+            if (current != null && current.GetComponent<ModuleController>() == null)
+            {
+                LastResult = $"panel: in another sub ('{current.name}')";
+                return Refuse($"The {what} goes on the wall of a Habitat Module", out reason);
+            }
             if (!Aim(MaxDistance, out var hit))
             {
                 LastResult = "panel: aiming at nothing";
                 return Refuse($"Aim at a solid wall of a Habitat Module to place the {what}", out reason);
             }
-            var panel = hit.collider.GetComponentInParent<PanelController>();
+            var blocker = hit.collider.GetComponent<MembraneBlockerTag>();
+            var panel = blocker != null ? blocker.Panel : hit.collider.GetComponentInParent<PanelController>();
             if (panel != null)
             {
                 LastResult = $"panel: aiming at {panel.Name} {panel.Id}";

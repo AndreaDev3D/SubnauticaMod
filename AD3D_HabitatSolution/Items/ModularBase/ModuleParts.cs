@@ -46,12 +46,13 @@ namespace AD3D_HabitatSolution.ModularBase
                 KitState = $"{KitName} is not in the bundle: every part is a plain box";
                 return;
             }
+            // The prefab (Unity project, 2026-11-24): root Habitat_ModuleKit at identity with one child, the FBX turned
+            // -90 deg about X (its axis conversion); the MB_ parts are under that child. Nothing is forced: every part's
+            // module-space transform is taken relative to the kit ROOT (KitLocal), whatever the children carry.
             _kit = Object.Instantiate(asset);
             _kit.name = KitName + "(template)";
             _kit.SetActive(false);
             Object.DontDestroyOnLoad(_kit);
-            _kit.transform.position = Vector3.zero;
-            _kit.transform.rotation = Quaternion.identity;
             MaterialUtils.ApplySNShaders(_kit, 4f, 1f, 1f, new Runtime.GlassModifier());
             foreach (var collider in _kit.GetComponentsInChildren<Collider>(true))
                 Object.DestroyImmediate(collider);
@@ -81,11 +82,23 @@ namespace AD3D_HabitatSolution.ModularBase
                     yaw = centre.x >= 0f ? -90f : 90f;
                 _wallFix = Quaternion.Euler(0f, yaw, 0f);
                 fix = $"MB_WallSolid's centre is at {centre} in the kit: walls turned by {yaw:0} degrees to sit on +Z";
+                // the contract: inner face 2.20 .. skin 2.46 deep, 0.30 .. 3.08 high: a centre near (0, 1.7, 2.33)
+                if (Mathf.Abs(Mathf.Max(Mathf.Abs(centre.x), Mathf.Abs(centre.z)) - 2.33f) > 0.15f || centre.y < 1.3f || centre.y > 2.1f)
+                    fix += " -- WARNING: not where the contract puts a wall (the kit's axes or scale are not what the code expects)";
+            }
+            if (_parts.TryGetValue(Frame, out var frame) && TryCentre(frame, out var frameCentre, out var frameSize))
+            {
+                fix += $"; MB_Frame size {frameSize}";
+                if (Mathf.Abs(frameSize.y - D.Storey) > 0.1f || Mathf.Abs(frameSize.x - D.Cell) > 0.1f || Mathf.Abs(frameSize.z - D.Cell) > 0.1f)
+                    fix += " -- WARNING: not 5.0 x 3.5 x 5.0 (x, y, z): the kit's axes or scale are not what the code expects";
             }
             KitState = $"{KitName} found: parts {string.Join(", ", found.ToArray())}" +
                 (missing.Count > 0 ? $"; MISSING (plain boxes instead): {string.Join(", ", missing.ToArray())}" : "") + $". {fix}";
             ModularBaseSystem.Log("kit: " + KitState);
         }
+
+        // a part's transform in kit-root (= module) space
+        private static Matrix4x4 KitLocal(Transform part) => _kit.transform.worldToLocalMatrix * part.localToWorldMatrix;
 
         private static Transform FindDeep(Transform root, string name)
         {
@@ -95,8 +108,10 @@ namespace AD3D_HabitatSolution.ModularBase
             return null;
         }
 
-        // the part's mesh bounds centre in kit (= module) space, from the meshes (renderer bounds are empty while inactive)
-        private static bool TryCentre(GameObject part, out Vector3 centre)
+        private static bool TryCentre(GameObject part, out Vector3 centre) => TryCentre(part, out centre, out _);
+
+        // the part's mesh bounds in kit (= module) space, from the meshes (renderer bounds are empty while inactive)
+        private static bool TryCentre(GameObject part, out Vector3 centre, out Vector3 size)
         {
             var bounds = new Bounds();
             bool any = false;
@@ -105,7 +120,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 if (filter.sharedMesh == null)
                     continue;
                 var b = filter.sharedMesh.bounds;
-                var m = filter.transform.localToWorldMatrix;
+                var m = KitLocal(filter.transform);
                 for (int i = 0; i < 8; i++)
                 {
                     var corner = b.center + Vector3.Scale(b.extents, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
@@ -120,6 +135,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 }
             }
             centre = bounds.center;
+            size = bounds.size;
             return any;
         }
 
@@ -155,12 +171,16 @@ namespace AD3D_HabitatSolution.ModularBase
                 copy.name = part;
                 var t = copy.transform;
                 t.SetParent(content, false);
-                // the kit template sits at the world origin, so its world transform is its module-space transform
-                var rotation = side >= 0 ? _wallFix * source.transform.rotation : source.transform.rotation;
-                var position = side >= 0 ? _wallFix * source.transform.position : source.transform.position;
+                // the part's own transform relative to the kit root is its module-space transform (the FBX child's
+                // axis turn included); the wall fix turns a wall part modelled on another side onto +Z
+                var m = KitLocal(source.transform);
+                var local = m.rotation;
+                var offset = (Vector3)m.GetColumn(3);
+                var rotation = side >= 0 ? _wallFix * local : local;
+                var position = side >= 0 ? _wallFix * offset : offset;
                 t.localPosition = position - (content != holder.transform ? MembranePivot : Vector3.zero);
                 t.localRotation = rotation;
-                t.localScale = source.transform.lossyScale;
+                t.localScale = m.lossyScale;
                 copy.SetActive(true);
             }
             else
@@ -176,21 +196,31 @@ namespace AD3D_HabitatSolution.ModularBase
             switch (part)
             {
                 case Frame:
+                {
+                    // revision 2: posts 0.7 x 0.7 (1.8 .. 2.495), each with the room's 0.4 x 0.4 corner column inside
+                    const float postOuter = 2.495f;
+                    float postSize = postOuter - D.Post, postMid = (D.Post + postOuter) / 2f;
                     for (int sx = -1; sx <= 1; sx += 2)
                         for (int sz = -1; sz <= 1; sz += 2)
-                            mesh.Box(Navy(), new Vector3(sx * 2.25f, D.Storey / 2f, sz * 2.25f), new Vector3(0.5f, D.Storey, 0.5f));
+                            mesh.Box(Navy(), new Vector3(sx * postMid, D.Storey / 2f, sz * postMid), new Vector3(postSize, D.Storey, postSize));
+                    float span = 2f * D.Post, beamDepth = D.BeamOuter - D.WallInner, beamMid = (D.BeamOuter + D.WallInner) / 2f;
                     for (int s = 0; s < 4; s++)
                     {
                         var r = D.SideRotation(s);
-                        mesh.Box(Navy(), new Vector3(0f, (D.BeamBottom + D.RoofTop) / 2f, 2.35f), new Vector3(4.0f, D.RoofTop - D.BeamBottom, 0.30f), r);
-                        mesh.Box(Navy(), new Vector3(0f, D.FloorTop / 2f, 2.35f), new Vector3(4.0f, D.FloorTop, 0.30f), r);
-                        mesh.Box(Orange(), new Vector3(0f, (D.BandBottom + D.BeamBottom) / 2f, 2.45f), new Vector3(4.0f, D.BeamBottom - D.BandBottom, 0.10f), r);
+                        // top beam 3.05 .. 3.50, bottom beam 0 .. 0.35 (outside of the floor), between the posts
+                        mesh.Box(Navy(), new Vector3(0f, (D.BeamBottom + D.RoofTop) / 2f, beamMid), new Vector3(span, D.RoofTop - D.BeamBottom, beamDepth), r);
+                        mesh.Box(Navy(), new Vector3(0f, D.BottomBeamTop / 2f, beamMid), new Vector3(span, D.BottomBeamTop, beamDepth), r);
+                        // the band 2.73 .. 3.05 with its V dip to 2.55 over the middle, 15 mm proud of the beam
+                        const float bandFront = 2.475f, bandDepth = 0.06f;
+                        mesh.Box(Orange(), new Vector3(0f, (D.BandBottom + D.BeamBottom) / 2f, bandFront - bandDepth / 2f), new Vector3(span, D.BeamBottom - D.BandBottom, bandDepth), r);
+                        mesh.Box(Orange(), new Vector3(0f, (D.BandV + D.BandBottom) / 2f, bandFront - bandDepth / 2f), new Vector3(0.80f, D.BandBottom - D.BandV, bandDepth), r);
                     }
                     break;
+                }
                 case Feet:
                     for (int sx = -1; sx <= 1; sx += 2)
                         for (int sz = -1; sz <= 1; sz += 2)
-                            mesh.Box(Navy(), new Vector3(sx * 2.25f, D.FeetBottom / 2f, sz * 2.25f), new Vector3(0.40f, -D.FeetBottom, 0.40f));
+                            mesh.Box(Navy(), new Vector3(sx * 2.15f, D.FeetBottom / 2f, sz * 2.15f), new Vector3(0.60f, -D.FeetBottom, 0.60f));
                     break;
                 case Floor:
                     mesh.Box(Navy(), new Vector3(0f, D.FloorTop / 2f, 0f), new Vector3(2f * D.WallInner, D.FloorTop, 2f * D.WallInner));
@@ -216,11 +246,13 @@ namespace AD3D_HabitatSolution.ModularBase
                 case WallDoor:
                     WallAround(mesh, D.DoorHalfWidth, D.DoorBottom, D.DoorTop);
                     // the collar round the doorway and the threshold step outside
-                    Rim(mesh, D.DoorHalfWidth, D.DoorBottom, D.DoorTop, D.WallOuter, D.WallOuter + 0.35f, 0.20f, false);
-                    mesh.Box(Navy(), new Vector3(0f, (0.15f + D.FloorTop) / 2f, D.WallOuter + 0.25f), new Vector3(2f * D.DoorHalfWidth + 0.4f, D.FloorTop - 0.15f, 0.50f));
+                    Rim(mesh, D.DoorHalfWidth, D.DoorBottom, D.DoorTop, D.WallOuter, D.DoorCollarOuter, 0.20f, false);
+                    mesh.Box(Navy(), new Vector3(0f, (PanelPrefab.ThresholdBottom + D.FloorTop) / 2f, (D.WallOuter + D.DoorThresholdOuter) / 2f),
+                        new Vector3(2f * D.DoorHalfWidth + 0.4f, D.FloorTop - PanelPrefab.ThresholdBottom, D.DoorThresholdOuter - D.WallOuter));
                     break;
                 case WallDoorMembrane:
-                    mesh.Dome(Teal(), 2f * D.DoorHalfWidth, D.DoorTop - D.DoorBottom, 0.06f, 10);
+                    // edge on the membrane plane, bulging 0.12 outward (as the art will)
+                    mesh.Dome(Teal(), 2f * D.DoorHalfWidth, D.DoorTop - D.DoorBottom, D.MembraneBulge, 10);
                     break;
                 case WallConnection:
                     WallAround(mesh, D.ConnectionHalfWidth, D.FloorTop, D.ConnectionTop);
