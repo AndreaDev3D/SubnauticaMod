@@ -49,8 +49,14 @@ namespace AD3D_HabitatSolution.Runtime
         public float ArmUpperAngle = -56.59f;
         public float ArmLowerAngle = 66.91f;
         public float LensAngle = -50.32f;
-        // The lens passes through where the open lid stands, so the arm waits this long after the lid starts to shut.
-        public float ArmWaitsForLid = 0.5f;
+        // The shoulder and the lens's wrist start first and the elbow follows this much later (as a share of the whole
+        // move): turned all together, the lens passes 16 mm from the centrifuge's lid; this way it keeps 78 mm
+        // (measured on the model, "arm_shoulder_lead").
+        public float ArmShoulderLead = 0.15f;
+        // Only the last tenth of the move is inside the space the open lid needs: the lid may be open below this.
+        public float LidFreeBelow = 0.85f;
+        // The arm waits this long after the lid starts to shut.
+        public float ArmWaitsForLid = 0.1f;
 
         // The gauge faces 40 degrees to the side, so its needle turns about the dial's own outward direction, given
         // here against the bench (x right, y up, z forward). From the model (Laboratory v1).
@@ -144,7 +150,7 @@ namespace AD3D_HabitatSolution.Runtime
             // the lens works right above the centrifuge: the lid stays shut until the arm is most of the way back
             if (_lid != null)
             {
-                _lid.Open = opened && !working && (_upper == null || _armNow < 0.25f);
+                _lid.Open = opened && !working && (_upper == null || _armNow < LidFreeBelow);
                 _lid.Update(DoorSpeed);
                 _lidShutFor = _lid.Open ? 0f : _lidShutFor + Time.deltaTime;
             }
@@ -175,10 +181,12 @@ namespace AD3D_HabitatSolution.Runtime
             if (_upper != null)
             {
                 _armNow = Mathf.MoveTowards(_armNow, working && _lidShutFor >= ArmWaitsForLid ? 1f : 0f, dt / Mathf.Max(ArmSeconds, 0.1f));
-                var s = Mathf.SmoothStep(0f, 1f, _armNow);
-                _upper.localRotation = _upperRest * Quaternion.AngleAxis(ArmUpperAngle * s, _upperAxis);
-                _lower.localRotation = _lowerRest * Quaternion.AngleAxis(ArmLowerAngle * s, _lowerAxis);
-                _lens.localRotation = _lensRest * Quaternion.AngleAxis(LensAngle * s, _lensAxis);
+                var lead = Mathf.Clamp(ArmShoulderLead, 0f, 0.9f);
+                var first = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(_armNow / (1f - lead)));            // shoulder, wrist
+                var second = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((_armNow - lead) / (1f - lead)));  // elbow
+                _upper.localRotation = _upperRest * Quaternion.AngleAxis(ArmUpperAngle * first, _upperAxis);
+                _lower.localRotation = _lowerRest * Quaternion.AngleAxis(ArmLowerAngle * second, _lowerAxis);
+                _lens.localRotation = _lensRest * Quaternion.AngleAxis(LensAngle * first, _lensAxis);
             }
 
             if (_needle != null)
