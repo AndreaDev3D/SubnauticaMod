@@ -472,27 +472,44 @@ namespace AD3D_HabitatSolution.ModularBase
                 LastResult = $"{what}: in another sub ('{current.name}')";
                 return Refuse($"The {what} goes inside a habitat of Habitat Modules", out reason);
             }
-            if (!Aim(MaxDistance, out var hit))
+            // Which module and where in it: what the aim hits (the shell, a fitting, or anything built in a module:
+            // furniture, a plate), else the module the player stands in, at the aim point 2.5 m ahead (kit 3.1 pass:
+            // the author's log had 16 "aim at the floor ..." refusals for aims at furniture, plates or open space).
+            bool aimed = Aim(MaxDistance, out var hit);
+            ShellPiece piece = null;
+            ModuleController m = null;
+            var point = Vector3.zero;
+            if (aimed)
             {
-                LastResult = $"{what}: aiming at nothing";
-                return Refuse(AimHint(kind), out reason);
+                piece = hit.collider.GetComponentInParent<ShellPiece>();
+                var fitting = hit.collider.GetComponentInParent<FittingController>();
+                m = piece != null ? piece.Module : fitting != null ? fitting.Module : hit.collider.GetComponentInParent<ModuleController>();
+                point = hit.point;
             }
-            var piece = hit.collider.GetComponentInParent<ShellPiece>();
-            var fitting = hit.collider.GetComponentInParent<FittingController>();
-            var m = piece != null ? piece.Module : fitting != null ? fitting.Module : null;
             if (m == null || !m.IsFinished)
             {
-                LastResult = $"{what}: aiming at '{hit.collider.name}'";
-                return Refuse(AimHint(kind), out reason);
+                var own = HabitatSystem.PlayerModule;
+                if (own == null || !own.IsFinished)
+                {
+                    LastResult = $"{what}: aiming at {(aimed ? $"'{hit.collider.name}'" : "nothing")}, not in a module";
+                    return Refuse(AimHint(kind), out reason);
+                }
+                m = own;
+                piece = null;
+                if (!aimed || !own.Contains(point, 0.5f))
+                {
+                    var aim = Builder.GetAimTransform();
+                    point = aim.position + aim.forward * 2.5f;
+                }
             }
-            var local = m.LocalOf(hit.point);
+            var local = m.LocalOf(point);
             switch (kind)
             {
                 case FittingKind.Arch:
                     return SnapArch(m, local, out reason);
                 case FittingKind.Ladder:
                 case FittingKind.OpenFloor:
-                    return SnapSlab(kind, m, piece, hit.point, out reason);
+                    return SnapSlab(kind, m, piece, point, out reason);
                 default:
                     return SnapDivider(kind, m, local, out reason);
             }
@@ -529,107 +546,143 @@ namespace AD3D_HabitatSolution.ModularBase
         private static bool DividerEndsAt(ModuleController m, int s) =>
             m.Dividers.Any(f => f != null && f.Module == m && !f.OnModuleLine && f.FarSide == s);
 
+        // Forgiving (kit 3.1 pass: 60 arch refusals in the author's log): wherever the player aims in a module, the arch
+        // goes on that module's NEAREST shared side that can take one (sides by distance from the aim point); the
+        // ghost always stands on the side it means, red when refused. It is refused only when no shared side can take
+        // one, with the reason of the nearest.
         private static bool SnapArch(ModuleController m, Vector3 local, out string reason)
         {
-            int s = D.SideOf(local);
-            LastResult = $"arch: module {m.Id} side {s}";
-            if (Mathf.Max(Mathf.Abs(local.x), Mathf.Abs(local.z)) < 1.2f)
-                return Refuse("Aim nearer the side where the two modules meet", out reason);
+            var sides = new List<int>();
+            for (int s = 0; s < 4; s++)
+                if (m.Neighbour[s] != null && HabitatSystem.NeighbourSide(m.Neighbour[s], m) >= 0)
+                    sides.Add(s);
+            if (sides.Count == 0)
+            {
+                LastResult = $"arch: module {m.Id} has no shared side";
+                return Refuse("An arch goes between two joined modules: this module is joined to none", out reason);
+            }
+            sides.Sort((a, b) => SideDistance(local, a).CompareTo(SideDistance(local, b)));
+            string first = null;
+            int firstSide = -1;
+            foreach (int s in sides)
+            {
+                string why = ArchProblem(m, s);
+                if (why == null)
+                {
+                    PlaceArch(m, s);
+                    reason = null;
+                    return true;
+                }
+                if (first == null)
+                {
+                    first = why;
+                    firstSide = s;
+                }
+            }
+            PlaceArch(m, firstSide);   // the red ghost on the side it would take
+            LastResult += $", refused: {first}";
+            return Refuse(sides.Count > 1 ? $"{first} (and no other shared side of this module can take an arch)" : first, out reason);
+        }
+
+        // distance (across the floor) from a module-space point to side s's line
+        private static float SideDistance(Vector3 local, int s) =>
+            DistanceToSegment(local, D.SideRotation(s) * new Vector3(-D.Half, 0f, D.Half), D.SideRotation(s) * new Vector3(D.Half, 0f, D.Half));
+
+        private static string ArchProblem(ModuleController m, int s)
+        {
             var n = m.Neighbour[s];
-            if (n == null)
-                return Refuse("An arch goes between two joined modules: this side is not shared", out reason);
-            int t = HabitatSystem.NeighbourSide(n, m);
+            int t = n != null ? HabitatSystem.NeighbourSide(n, m) : -1;
             if (t < 0)
-                return Refuse("An arch goes between two joined modules: this side is not shared", out reason);
+                return "An arch goes between two joined modules: this side is not shared";
             if (m.ArchOn[s] != null)
-                return Refuse("This side already holds a Module Arch", out reason);
+                return "This side already holds a Module Arch";
             if (DividerOnFace(m, s))
-                return Refuse("Inner walls stand on this side: remove them first", out reason);
+                return "Inner walls stand on this side: remove them first";
             if (DividerEndsAt(m, s) || DividerEndsAt(n, t))
-                return Refuse("An inner wall ends at the middle of this side: remove it first", out reason);
+                return "An inner wall ends at the middle of this side: remove it first";
             var player = Player.main;
             if (player != null)
             {
                 var p = Quaternion.Inverse(D.SideRotation(s)) * m.LocalOf(player.transform.position);
                 if (Mathf.Abs(p.x) < D.Half && p.z > D.WallInner - 0.4f && p.z < D.Cell - D.WallInner + 0.4f && p.y > -0.5f && p.y < D.Storey
                     && (Mathf.Abs(p.x) > D.ConnectionHalfWidth - 0.35f || p.y > D.ConnectionTop - 0.4f))
-                    return Refuse("Step into the middle of the side first: the arch's walls go where you stand", out reason);
+                    return "Step into the middle of the side first: the arch's walls go where you stand";
             }
-            var owner = HabitatSystem.Owner(m, n);
+            return null;
+        }
+
+        private static void PlaceArch(ModuleController m, int s)
+        {
+            var n = m.Neighbour[s];
+            int t = n != null ? HabitatSystem.NeighbourSide(n, m) : -1;
+            var owner = n != null && t >= 0 ? HabitatSystem.Owner(m, n) : m;
             int side = owner == m ? s : t;
             PlacePosition = owner.transform.position;
             PlaceRotation = owner.transform.rotation * D.SideRotation(side);
             PlacementTarget = owner.gameObject;
-            LastResult = $"arch: owner module {owner.Id} side {side} (joint {m.Id}:{s} / {n.Id}:{t})";
-            reason = null;
-            return true;
+            LastResult = $"arch: owner module {owner.Id} side {side} (joint {m.Id}:{s}" + (n != null ? $" / {n.Id}:{t})" : ")");
         }
 
         private static bool SnapSlab(FittingKind kind, ModuleController m, ShellPiece piece, Vector3 point, out string reason)
         {
             string what = FittingName(kind);
+            // the slab meant: the floor or ceiling aimed at; anything else (a wall, a post, furniture, open space) means
+            // the nearer of the two by the aim point's height, falling back to whichever slab the module has
             ModuleController upper = null;
             if (piece != null && piece.Kind == ShellKind.Floor)
                 upper = m.Below != null ? m : null;
             else if (piece != null && piece.Kind == ShellKind.Roof)
                 upper = m.Above;
+            else
+            {
+                bool low = m.LocalOf(point).y < D.Storey / 2f;
+                upper = low && m.Below != null ? m : m.Above != null ? m.Above : m.Below != null ? m : null;
+            }
             if (upper == null)
             {
                 LastResult = $"{what}: module {m.Id}, no stacked pair ({(piece != null ? piece.Kind.ToString() : "not the shell")})";
-                return Refuse(AimHint(kind), out reason);
+                return Refuse(m.Above == null && m.Below == null
+                    ? $"The {what} goes in the slab between two stacked modules: this module has none above or below"
+                    : AimHint(kind), out reason);
             }
             var lower = upper.Below;
             var local = upper.LocalOf(point);
-            int q = 0;
-            float best = float.MaxValue;
-            for (int i = 0; i < 4; i++)
-            {
-                var c = D.HatchCentre(i);
-                float d = new Vector2(local.x - c.x, local.z - c.z).sqrMagnitude;
-                if (d < best)
-                {
-                    best = d;
-                    q = i;
-                }
-            }
-            LastResult = kind == FittingKind.Ladder ? $"ladder: upper module {upper.Id} quadrant {q}" : $"open floor: upper module {upper.Id}";
+            // the ghost stands where it means from here on (red while refused)
+            PlacePosition = upper.transform.position;
+            PlacementTarget = upper.gameObject;
+            PlaceRotation = upper.transform.rotation;
             if (upper.FloorFitting != null)
+            {
+                LastResult = $"{what}: upper module {upper.Id} already has a {upper.FloorFitting.Name}";
                 return Refuse($"This floor already has a {upper.FloorFitting.Name}", out reason);
+            }
             if (kind == FittingKind.Ladder)
             {
-                var c = D.HatchCentre(q);
-                foreach (var p in upper.Pieces())
+                // the quadrant aimed at, or, when it cannot take the opening, the next nearest one that can
+                var quadrants = new List<int> { 0, 1, 2, 3 };
+                quadrants.Sort((a, b) => QuadrantDistance(local, a).CompareTo(QuadrantDistance(local, b)));
+                string first = null;
+                int pick = -1;
+                foreach (int qi in quadrants)
                 {
-                    if (p.GetComponent<FittingController>() != null || p.GetComponent<PanelController>() != null)
-                        continue;
-                    var pl = upper.LocalOf(p.position);
-                    if (Mathf.Abs(pl.x - c.x) < D.HatchHalf + 0.3f && Mathf.Abs(pl.z - c.z) < D.HatchHalf + 0.3f && pl.y < 1.0f)
-                        return Refuse($"'{p.name.Replace("(Clone)", "")}' stands where the opening goes: move it first", out reason);
+                    string why = LadderProblem(upper, lower, qi);
+                    if (why == null)
+                    {
+                        pick = qi;
+                        break;
+                    }
+                    if (first == null)
+                        first = why;
                 }
-                // the storey below: nothing (and not the player) under the opening, where the ladder stands down to its
-                // foot; on both storeys, room (0.4 m round) where a climb lets the player off (fix pass, minor 6)
-                var turn = upper.transform.rotation * D.SideRotation(q);
-                if (lower != null)
-                {
-                    var centre = upper.transform.TransformPoint(new Vector3(c.x, (D.FloorTop + D.Ceiling) / 2f - D.Storey, c.z));
-                    var half = new Vector3(D.HatchHalf + 0.1f, (D.Ceiling - D.FloorTop) / 2f - 0.02f, D.HatchHalf + 0.1f);
-                    string under = InTheWay(Physics.OverlapBox(centre, half, turn, ~0, QueryTriggerInteraction.Ignore), false);
-                    if (under == null && PlayerInBox(centre, half, turn))
-                        under = "you";
-                    if (under != null)
-                        return Refuse(under == "you" ? "Step out from under the opening first: the ladder comes down where you stand"
-                            : $"{under} stands under the opening, where the ladder comes down: move it first", out reason);
-                }
-                foreach (bool up in new[] { true, false })
-                {
-                    string blocked = LadderUse.ExitBlocked(upper.transform.position, turn, up, true);
-                    if (blocked != null)
-                        return Refuse($"{blocked} stands where the ladder lets you off {(up ? "upstairs" : "downstairs")}, beside the opening: move it first", out reason);
-                }
-                PlaceRotation = turn;
+                int q = pick >= 0 ? pick : quadrants[0];
+                PlaceRotation = upper.transform.rotation * D.SideRotation(q);
+                LastResult = $"ladder: upper module {upper.Id} quadrant {q}" + (pick >= 0 && pick != quadrants[0] ? $" (aimed at {quadrants[0]}: {first})" : "");
+                if (pick < 0)
+                    return Refuse(first + " (no other quarter of this floor can take the opening either)", out reason);
             }
             else
             {
+                LastResult = $"open floor: upper module {upper.Id}";
                 if (upper.Dividers.Count > 0)
                     return Refuse("Inner walls stand on this floor: remove them first", out reason);
                 foreach (var p in upper.Pieces())
@@ -641,14 +694,52 @@ namespace AD3D_HabitatSolution.ModularBase
                 }
                 if (upper.PlayerInCell(0.1f))
                     return Refuse("Step off this floor first (build it from the storey below)", out reason);
-                PlaceRotation = upper.transform.rotation;
             }
             if (lower == null || !lower.IsFinished)
                 return Refuse("Finish the module below first", out reason);
-            PlacePosition = upper.transform.position;
-            PlacementTarget = upper.gameObject;
             reason = null;
             return true;
+        }
+
+        private static float QuadrantDistance(Vector3 local, int q)
+        {
+            var c = D.HatchCentre(q);
+            return new Vector2(local.x - c.x, local.z - c.z).sqrMagnitude;
+        }
+
+        // why quadrant q of upper cannot take a Ladder Hatch's opening, or null
+        private static string LadderProblem(ModuleController upper, ModuleController lower, int q)
+        {
+            var c = D.HatchCentre(q);
+            foreach (var p in upper.Pieces())
+            {
+                if (p.GetComponent<FittingController>() != null || p.GetComponent<PanelController>() != null)
+                    continue;
+                var pl = upper.LocalOf(p.position);
+                if (Mathf.Abs(pl.x - c.x) < D.HatchHalf + 0.3f && Mathf.Abs(pl.z - c.z) < D.HatchHalf + 0.3f && pl.y < 1.0f)
+                    return $"'{p.name.Replace("(Clone)", "")}' stands where the opening goes: move it first";
+            }
+            // the storey below: nothing (and not the player) under the opening, where the ladder stands down to its
+            // foot; on both storeys, room (0.4 m round) where a climb lets the player off (fix pass, minor 6)
+            var turn = upper.transform.rotation * D.SideRotation(q);
+            if (lower != null)
+            {
+                var centre = upper.transform.TransformPoint(new Vector3(c.x, (D.FloorTop + D.Ceiling) / 2f - D.Storey, c.z));
+                var half = new Vector3(D.HatchHalf + 0.1f, (D.Ceiling - D.FloorTop) / 2f - 0.02f, D.HatchHalf + 0.1f);
+                string under = InTheWay(Physics.OverlapBox(centre, half, turn, ~0, QueryTriggerInteraction.Ignore), false);
+                if (under == null && PlayerInBox(centre, half, turn))
+                    under = "you";
+                if (under != null)
+                    return under == "you" ? "Step out from under the opening first: the ladder comes down where you stand"
+                        : $"{under} stands under the opening, where the ladder comes down: move it first";
+            }
+            foreach (bool up in new[] { true, false })
+            {
+                string blocked = LadderUse.ExitBlocked(upper.transform.position, turn, up, true);
+                if (blocked != null)
+                    return $"{blocked} stands where the ladder lets you off {(up ? "upstairs" : "downstairs")}, beside the opening: move it first";
+            }
+            return null;
         }
 
         // the 2.5 m segments of module m in its own space: from the centre to each side's middle (half lines), and along
@@ -703,71 +794,96 @@ namespace AD3D_HabitatSolution.ModularBase
             string what = FittingName(kind);
             if (m.FloorState == SlabState.Open || (m.FloorFitting != null && m.FloorFitting.Kind == FittingKind.OpenFloor))
                 return Refuse("This module's floor is open: there is nothing for an inner wall to stand on", out reason);
-            Segment? pick = null;
+            // the free segments within 3 m of the aim point, nearest first; the first one the rules allow is taken, so a
+            // segment blocked by an arch, a window, furniture or the player hands the ghost to the next one (kit 3.1
+            // pass). Refused only when none can, with the nearest one's reason and its red ghost.
+            var free = new List<Segment>();
+            bool anyFree = false;
             foreach (var seg in SegmentsOf(m).OrderBy(sg => DistanceToSegment(local, sg.Node, sg.Node + D.SideDir[sg.Dir] * D.Half)))
             {
                 var far = seg.Node + D.SideDir[seg.Dir] * D.Half;
-                if (DistanceToSegment(local, seg.Node, far) > 2.0f)
-                    break;
                 if (SegmentTaken(m.transform.TransformPoint(seg.Node), m.transform.TransformPoint(far)))
                     continue;
-                pick = seg;
-                break;
+                anyFree = true;
+                if (DistanceToSegment(local, seg.Node, far) <= 3.0f)
+                    free.Add(seg);
             }
-            if (pick == null)
+            if (free.Count == 0)
             {
-                LastResult = $"{what}: module {m.Id}, no free segment near ({local.x:0.0}, {local.z:0.0})";
-                return Refuse("No free place for an inner wall near where you aim", out reason);
+                LastResult = $"{what}: module {m.Id}, no free segment within 3 m of ({local.x:0.0}, {local.z:0.0})";
+                return Refuse(anyFree ? "No free place for an inner wall near where you aim: aim nearer the line where it goes"
+                    : "Every place for an inner wall in this module is taken", out reason);
             }
-            var sg0 = pick.Value;
-            LastResult = $"{what}: module {m.Id} " + (sg0.Line >= 0 ? $"module line on side {sg0.Line}" : $"half line to side {sg0.Far}") + $" dir {sg0.Dir}";
+            string first = null;
+            foreach (var seg in free)
+            {
+                string why = DividerProblem(kind, m, seg, out var owner);
+                if (why == null)
+                {
+                    PlaceDivider(kind, m, seg, owner);
+                    reason = null;
+                    return true;
+                }
+                if (first == null)
+                {
+                    first = why;
+                    PlaceDivider(kind, m, seg, owner);   // the red ghost where the nearest one would go
+                }
+            }
+            LastResult += $", refused: {first}";
+            return Refuse(free.Count > 1 ? $"{first} (and no other free place near where you aim can take it)" : first, out reason);
+        }
 
-            var owner = m;
+        private static string DividerProblem(FittingKind kind, ModuleController m, Segment sg0, out ModuleController owner)
+        {
+            string what = FittingName(kind);
+            owner = m;
             if (sg0.Line >= 0)
             {
                 int s = sg0.Line;
                 var n = m.Neighbour[s];
+                if (n != null)
+                    owner = HabitatSystem.Owner(m, n);
                 if (m.Sides[s] == SideState.Arch || m.ArchOn[s] != null)
-                    return Refuse("This side holds a Module Arch: no inner wall on it", out reason);
+                    return "This side holds a Module Arch: no inner wall on it";
                 if (n == null || n.FloorState == SlabState.Open)
-                    return Refuse("The module beside has an open floor: there is nothing for the wall to stand on", out reason);
-                owner = HabitatSystem.Owner(m, n);
+                    return "The module beside has an open floor: there is nothing for the wall to stand on";
             }
             else
             {
                 int s = sg0.Far;
                 if (m.Sides[s] == SideState.Window || m.Sides[s] == SideState.Door || m.Panels[s] != null)
-                    return Refuse($"An inner wall cannot end in the middle of a {(m.Panels[s] != null ? m.Panels[s].Name : "window or door")}", out reason);
+                    return $"An inner wall cannot end in the middle of a {(m.Panels[s] != null ? m.Panels[s].Name : "window or door")}";
                 if (m.Sides[s] == SideState.Arch || m.ArchOn[s] != null)
-                    return Refuse("An inner wall cannot end in the middle of a Module Arch", out reason);
+                    return "An inner wall cannot end in the middle of a Module Arch";
             }
-            var nodeWorld = m.transform.TransformPoint(sg0.Node);
-            var dirWorld = m.transform.TransformDirection(D.SideDir[sg0.Dir]);
-
             // room for the wall: nothing built in the modules (furniture, lockers, items standing there) and not the
             // player in its slice, InnerStart .. InnerEnd, 0.16 thick, floor to ceiling (fix pass, minor 3)
-            {
-                var turn = Quaternion.LookRotation(dirWorld, m.transform.up);
-                var centre = nodeWorld + dirWorld * ((D.InnerStart + D.InnerEnd) / 2f) + m.transform.up * ((D.FloorTop + D.Ceiling) / 2f);
-                var half = new Vector3(D.InnerHalfThick, (D.Ceiling - D.FloorTop) / 2f - 0.02f, (D.InnerEnd - D.InnerStart) / 2f);
-                string inTheWay = InTheWay(Physics.OverlapBox(centre, half, turn, ~0, QueryTriggerInteraction.Ignore), false);
-                if (inTheWay == null && PlayerInBox(centre, half, turn))
-                    inTheWay = "you";
-                if (inTheWay != null)
-                {
-                    LastResult += $", blocked by {inTheWay}";
-                    return Refuse(inTheWay == "you" ? $"Step out of the way: the {what} would go where you stand"
-                        : $"{inTheWay} stands where the {what} goes: move it first", out reason);
-                }
-            }
+            var nodeWorld = m.transform.TransformPoint(sg0.Node);
+            var dirWorld = m.transform.TransformDirection(D.SideDir[sg0.Dir]);
+            var turn = Quaternion.LookRotation(dirWorld, m.transform.up);
+            var centre = nodeWorld + dirWorld * ((D.InnerStart + D.InnerEnd) / 2f) + m.transform.up * ((D.FloorTop + D.Ceiling) / 2f);
+            var half = new Vector3(D.InnerHalfThick, (D.Ceiling - D.FloorTop) / 2f - 0.02f, (D.InnerEnd - D.InnerStart) / 2f);
+            string inTheWay = InTheWay(Physics.OverlapBox(centre, half, turn, ~0, QueryTriggerInteraction.Ignore), false);
+            if (inTheWay == null && PlayerInBox(centre, half, turn))
+                inTheWay = "you";
+            if (inTheWay != null)
+                return inTheWay == "you" ? $"Step out of the way: the {what} would go where you stand"
+                    : $"{inTheWay} stands where the {what} goes: move it first";
+            return null;
+        }
+
+        private static void PlaceDivider(FittingKind kind, ModuleController m, Segment sg0, ModuleController owner)
+        {
+            var nodeWorld = m.transform.TransformPoint(sg0.Node);
+            var dirWorld = m.transform.TransformDirection(D.SideDir[sg0.Dir]);
             var dirOwner = owner.transform.InverseTransformDirection(dirWorld);
             float yaw = Vector3.SignedAngle(D.SegmentDir, new Vector3(dirOwner.x, 0f, dirOwner.z), Vector3.up);
             PlacePosition = nodeWorld;
             PlaceRotation = owner.transform.rotation * Quaternion.Euler(0f, Mathf.Round(yaw / 90f) * 90f, 0f);
             PlacementTarget = owner.gameObject;
-            LastResult += $", owner {owner.Id}";
-            reason = null;
-            return true;
+            LastResult = $"{FittingName(kind)}: module {m.Id} " + (sg0.Line >= 0 ? $"module line on side {sg0.Line}" : $"half line to side {sg0.Far}") +
+                $" dir {sg0.Dir}, owner {owner.Id}";
         }
     }
 }

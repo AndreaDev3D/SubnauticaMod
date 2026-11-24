@@ -30,6 +30,9 @@ namespace AD3D_HabitatSolution.ModularBase
         public GameObject[] Posts, StubLow, StubHigh;           // per corner (StubHigh null when the kit's stub is one part)
         public GameObject[] Frames, JointLow, JointHigh, Solid;  // per side (JointHigh null when the joint is one part)
         public GameObject[] Edges;                               // per side, the slab-edge cap (kit only), may be null
+        public GameObject[] EdgeEndL, EdgeEndR;                  // per side, the cap's ends over a stub corner (kit 3.1 only; L at corner s, R at s-1)
+        public GameObject[] Seals;                               // per side, MB_StoreySeal: a walled side under a stacked module (kit 3.1 only)
+        public GameObject[] Collars;                             // per corner, MB_StoreyCollar: a cap under a stacked post (kit 3.1 only)
         public GameObject FloorArt, RoofArt;
         public GameObject PlateCorner, PlateCeiling;
         public GameObject[] PlatesOutside;
@@ -482,17 +485,31 @@ namespace AD3D_HabitatSolution.ModularBase
                     Show(JointHigh[s], open && !roofOpen);
                 // the cap on the edge of a removed floor, where the neighbour keeps its own
                 var n = Neighbour[s];
-                Show(Edges?[s], finished && open && floorOpen && n != null && n.FloorState != SlabState.Open);
+                bool edge = finished && open && floorOpen && n != null && n.FloorState != SlabState.Open;
+                Show(Edges?[s], edge);
+                // kit 3.1: the edge's ends over a four-way stub corner (L at the side's +x end, corner s; R at corner s-1)
+                Show(EdgeEndL?[s], edge && !CornerPost[s]);
+                Show(EdgeEndR?[s], edge && !CornerPost[(s + 3) % 4]);
+                // kit 3.1: a walled side (it has a SideFrame) under a module on top closes the slot between the beams
+                Show(Seals?[s], finished && !open && Above != null);
                 Show(PlatesOutside?[s], state == SideState.Solid || state == SideState.Window || state == SideState.Door);
             }
             for (int k = 0; k < 4; k++)
             {
                 bool post = !finished || CornerPost[k];
                 Show(Posts?[k], post);
+                // the post of the module on top standing on this corner's cap (any corner: the two may be turned)
+                bool postOnTop = finished && Above != null && Above.IsFinished && UpperCornerIsPost(k);
+                // kit 3.1 edge case: a stub corner under an upper POST keeps its high half (a small ledge the post
+                // stands on) even where an Open Floor removed the slab, instead of leaving the post hanging
+                bool ledge = !post && roofOpen && postOnTop;
                 bool split = StubHigh != null && StubHigh[k] != null;
-                Show(StubLow?[k], !post && !floorOpen && (split || !roofOpen));
+                Show(StubLow?[k], !post && !floorOpen && (split || !roofOpen || ledge));
+                bool high = split && !post && (!roofOpen || ledge);
                 if (split)
-                    Show(StubHigh[k], !post && !roofOpen);
+                    Show(StubHigh[k], high);
+                // kit 3.1: the collar round the cap where a stacked post stands on it (this corner's post, or its high stub)
+                Show(Collars?[k], postOnTop && (post || high || (!split && !post && !floorOpen)));
             }
             // the floor and the roof: drawn by the Ladder Hatch (with its opening) while one exists, gone with an Open
             // Floor; with no module below (left floating) the module draws its own closed floor and the fitting hides its art
@@ -507,6 +524,23 @@ namespace AD3D_HabitatSolution.ModularBase
                 Shell.Rebuild();
             FitClip();
             PlaceSpawn();
+        }
+
+        // Is the corner of the module on top that stands over this module's corner k a full post? Found by position,
+        // so the two modules may differ by quarter turns.
+        private bool UpperCornerIsPost(int k)
+        {
+            if (Above == null)
+                return false;
+            var world = transform.TransformPoint(D.SideRotation(k) * new Vector3(D.Half, 0f, D.Half));
+            var local = Above.LocalOf(world);
+            for (int j = 0; j < 4; j++)
+            {
+                var c = D.SideRotation(j) * new Vector3(D.Half, 0f, D.Half);
+                if (Mathf.Abs(c.x - local.x) < 0.5f && Mathf.Abs(c.z - local.z) < 0.5f)
+                    return Above.CornerPost[j];
+            }
+            return false;
         }
 
         // Player.MovePlayerToRespawnPoint puts the player at the sub's RespawnPoint. Stand him on a floor: where this

@@ -13,7 +13,8 @@ namespace AD3D_HabitatSolution.ModularBase
     //     Model           Constructable.model: the revision 3 kit parts, each shown or hidden by what the habitat
     //                     decides (ModuleController.ApplyLayout): per corner a post or a stub (low and high halves),
     //                     per side the side frame, the open joint (low and high halves), the solid wall, the slab-edge
-    //                     cap; feet, floor, roof; and the control plates (the module's only colliders)
+    //                     cap and its two ends, the storey seal; per corner the storey collar; feet, floor, roof; and
+    //                     the control plates (the module's only colliders)
     //     BuildTarget     a trigger on the Useable layer covering the cell, live only while the module is unfinished,
     //                     so the builder can aim at it (also from inside the neighbour it is built against)
     //     Lights          two point lights, on while the habitat has power
@@ -49,6 +50,21 @@ namespace AD3D_HabitatSolution.ModularBase
             var jointHigh = new GameObject[4];
             var solid = new GameObject[4];
             var edges = new GameObject[4];
+            // kit 3.1 parts "not in the table": drawn from the kit only (the plain boxes have no slot or opening there)
+            var edgeEndL = new GameObject[4];
+            var edgeEndR = new GameObject[4];
+            var seals = new GameObject[4];
+            var collars = new GameObject[4];
+            for (int i = 0; i < 4; i++)
+            {
+                edgeEndL[i] = ModuleParts.HasArt(ModuleParts.OpenFloorEdgeEndL) ? ModuleParts.Create(ModuleParts.OpenFloorEdgeEndL, model, i, out _) : null;
+                edgeEndR[i] = ModuleParts.HasArt(ModuleParts.OpenFloorEdgeEndR) ? ModuleParts.Create(ModuleParts.OpenFloorEdgeEndR, model, i, out _) : null;
+                seals[i] = ModuleParts.HasArt(ModuleParts.StoreySeal) ? ModuleParts.Create(ModuleParts.StoreySeal, model, i, out _) : null;
+                collars[i] = ModuleParts.HasArt(ModuleParts.StoreyCollar) ? ModuleParts.Create(ModuleParts.StoreyCollar, model, i, out _) : null;
+                foreach (var go in new[] { edgeEndL[i], edgeEndR[i], seals[i], collars[i] })
+                    if (go != null)
+                        go.SetActive(false);
+            }
             for (int i = 0; i < 4; i++)
             {
                 posts[i] = ModuleParts.Create(ModuleParts.Post, model, i, out _);
@@ -168,6 +184,10 @@ namespace AD3D_HabitatSolution.ModularBase
             controller.JointHigh = jointHigh;
             controller.Solid = solid;
             controller.Edges = edges;
+            controller.EdgeEndL = edgeEndL;
+            controller.EdgeEndR = edgeEndR;
+            controller.Seals = seals;
+            controller.Collars = collars;
             controller.FloorArt = floor;
             controller.RoofArt = roof;
             controller.PlateCorner = plateCorner.gameObject;

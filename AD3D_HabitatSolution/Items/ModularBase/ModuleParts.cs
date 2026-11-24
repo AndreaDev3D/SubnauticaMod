@@ -25,18 +25,25 @@ namespace AD3D_HabitatSolution.ModularBase
         public const string Floor = "MB_Floor", Roof = "MB_Roof", FloorHatch = "MB_FloorHatch", RoofHatch = "MB_RoofHatch", Ladder = "MB_Ladder";
         public const string InnerWall = "MB_InnerWall", InnerDoor = "MB_InnerDoor", InnerDoorLeafL = "MB_InnerDoorLeafL", InnerDoorLeafR = "MB_InnerDoorLeafR";
         public const string InnerTail = "MB_InnerTail", InnerPost = "MB_InnerPost";
-        // proposed in the stage 3 report (not in the table yet): the halves of the joint and the stub, so a removed slab
-        // (Open Floor) takes only its own half away, and the slab's edge cap beside a tall room
+        // the halves of the joint and the stub (a removed slab takes only its own half away), the slab's edge cap beside
+        // a tall room and the Open Floor's own edge on a walled side (in the revision 3.1 table)
         public const string SideJointLow = "MB_SideJointLow", SideJointHigh = "MB_SideJointHigh";
         public const string PostStubLow = "MB_PostStubLow", PostStubHigh = "MB_PostStubHigh", OpenFloorEdge = "MB_OpenFloorEdge";
-        public const string OpenFloorTrim = "MB_OpenFloorTrim";   // the Open Floor's own edge on a walled side
+        public const string OpenFloorTrim = "MB_OpenFloorTrim";
+        // added by the modeller with the 3.1 kit ("not in the table"): drawn from the kit only
+        public const string StoreySeal = "MB_StoreySeal", StoreyCollar = "MB_StoreyCollar";
+        public const string OpenFloorEdgeEndL = "MB_OpenFloorEdgeEndL", OpenFloorEdgeEndR = "MB_OpenFloorEdgeEndR";
 
+        // the revision 3.1 kit: 30 meshes (MB_Root's children in Habitat_ModuleKit.fbx, 2026-11-24)
         public static readonly string[] Table =
         {
-            Post, PostStub, Feet, SideFrame, SideJoint, WallSolid, WallWindow, WallWindowGlass, WallDoor, WallDoorMembrane, WallConnection,
+            Post, PostStubLow, PostStubHigh, Feet, SideFrame, SideJointLow, SideJointHigh,
+            WallSolid, WallWindow, WallWindowGlass, WallDoor, WallDoorMembrane, WallConnection,
             Floor, Roof, FloorHatch, RoofHatch, Ladder, InnerWall, InnerDoor, InnerDoorLeafL, InnerDoorLeafR, InnerTail, InnerPost,
+            OpenFloorTrim, OpenFloorEdge, OpenFloorEdgeEndL, OpenFloorEdgeEndR, StoreySeal, StoreyCollar,
         };
-        public static readonly string[] Proposed = { SideJointLow, SideJointHigh, PostStubLow, PostStubHigh, OpenFloorEdge, OpenFloorTrim };
+        // the revision 3 table's one-piece joint and stub: used only by a kit that has no halves
+        public static readonly string[] Legacy = { PostStub, SideJoint };
 
         public static readonly Vector3 MembranePivot = new Vector3(0f, (D.DoorBottom + D.DoorTop) / 2f, D.Membrane);
 
@@ -113,7 +120,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 else
                     missing.Add(name);
             }
-            foreach (var name in Proposed)
+            foreach (var name in Legacy)
             {
                 var part = FindDeep(_kit.transform, name);
                 if (part != null)
@@ -121,6 +128,17 @@ namespace AD3D_HabitatSolution.ModularBase
                     _parts[name] = part.gameObject;
                     proposed.Add(name);
                 }
+            }
+            // the one-piece parts stand in only for missing halves: not missing themselves when the halves are there
+            if (_parts.ContainsKey(PostStub))
+            {
+                missing.Remove(PostStubLow);
+                missing.Remove(PostStubHigh);
+            }
+            if (_parts.ContainsKey(SideJoint))
+            {
+                missing.Remove(SideJointLow);
+                missing.Remove(SideJointHigh);
             }
 
             // the walls are modelled on one side: find which, so that side 0 ends up on +Z in module space; the same
@@ -160,10 +178,36 @@ namespace AD3D_HabitatSolution.ModularBase
                 if (c.x > -0.3f || c.z > -0.3f)
                     fix += " -- WARNING: the hatch quadrant is expected round (-1.25, -1.25) (the table's +X +Y quadrant)";
             }
+            // the revision 3.1 bounds the modeller states (Blender x / y / z turned into module space: x = -Bx, y = Bz,
+            // z = -By); a part that is off is named, as the code places it by those numbers
+            ExpectBounds(SideJointLow, new Vector3(-2.20f, 0f, 2.20f), new Vector3(2.20f, 0.30f, 2.50f), ref fix);
+            ExpectBounds(SideJointHigh, new Vector3(-2.20f, 3.20f, 2.20f), new Vector3(2.20f, 3.30f, 2.50f), ref fix);
+            ExpectBounds(OpenFloorEdge, new Vector3(-2.20f, -0.30f, 2.47f), new Vector3(2.20f, 0.30f, 2.50f), ref fix);
+            ExpectBounds(OpenFloorEdgeEndL, new Vector3(2.20f, -0.30f, 2.47f), new Vector3(2.50f, 0.30f, 2.50f), ref fix);
+            ExpectBounds(OpenFloorEdgeEndR, new Vector3(-2.50f, -0.30f, 2.47f), new Vector3(-2.20f, 0.30f, 2.50f), ref fix);
+            ExpectBounds(OpenFloorTrim, new Vector3(-1.80f, -0.29f, 2.16f), new Vector3(1.80f, 0.30f, 2.20f), ref fix);
+            ExpectBounds(StoreySeal, new Vector3(-1.90f, 3.27f, 2.20f), new Vector3(1.90f, 3.50f, 2.26f), ref fix);
+            ExpectBounds(StoreyCollar, new Vector3(1.80f, 3.24f, 1.80f), new Vector3(2.50f, 3.50f, 2.50f), ref fix);
+            ExpectBounds(PostStubLow, new Vector3(1.80f, 0f, 1.80f), new Vector3(2.50f, 0.30f, 2.50f), ref fix);
+            ExpectBounds(PostStubHigh, new Vector3(1.80f, 3.20f, 1.80f), new Vector3(2.50f, 3.50f, 2.50f), ref fix);
             KitState = $"{KitName} (revision 3 cut) found: {Table.Length - missing.Count} of {Table.Length} table parts" +
-                (missing.Count > 0 ? $"; MISSING (plain boxes instead): {string.Join(", ", missing.ToArray())}" : "") +
-                (proposed.Count > 0 ? $"; proposed parts present: {string.Join(", ", proposed.ToArray())}" : "") + $". {fix}";
+                (missing.Count > 0 ? $"; MISSING (plain boxes, or nothing for the parts drawn from the kit only): {string.Join(", ", missing.ToArray())}" : "") +
+                (proposed.Count > 0 ? $"; one-piece parts present: {string.Join(", ", proposed.ToArray())}" : "") + $". {fix}";
             ModularBaseSystem.Log("kit: " + KitState);
+        }
+
+        // a WARNING appended to the kit line when a part's bounds (module space, after the kit turn) are off what the
+        // modeller stated by more than about 3 cm on each axis (5 cm as a distance per corner)
+        private static void ExpectBounds(string name, Vector3 min, Vector3 max, ref string fix)
+        {
+            if (!_parts.TryGetValue(name, out var part) || !TryBounds(part, out var b))
+                return;
+            var p0 = _fix * b.min;
+            var p1 = _fix * b.max;
+            var lo = Vector3.Min(p0, p1);
+            var hi = Vector3.Max(p0, p1);
+            if (Vector3.Distance(lo, min) > 0.03f * 1.75f || Vector3.Distance(hi, max) > 0.03f * 1.75f)
+                fix += $"; {name} spans {lo} .. {hi} -- WARNING: expected {min} .. {max}";
         }
 
         // a part's transform in kit-root (= module) space
@@ -395,8 +439,16 @@ namespace AD3D_HabitatSolution.ModularBase
                     // no plain model: the plain joint and stub boxes are closed at the cell face already
                     break;
                 case OpenFloorTrim:
-                    // the opened slab's edge on a walled side, 4 cm inside the inner wall face, -0.30 .. 0.30 (upper module)
-                    mesh.Box(Navy(), new Vector3(0f, (D.ShaftBottom + D.FloorTop) / 2f, D.WallInner - 0.02f), new Vector3(2f * D.Post, D.FloorTop - D.ShaftBottom, 0.04f));
+                    // the opened slab's edge on a walled side, 4 cm inside the inner wall face, -0.29 .. 0.30 (upper
+                    // module; kit 3.1: it stands on the lower wall's cove ledge at 3.21 instead of crossing it)
+                    mesh.Box(Navy(), new Vector3(0f, (D.ShaftBottom + 0.01f + D.FloorTop) / 2f, D.WallInner - 0.02f), new Vector3(2f * D.Post, D.FloorTop - D.ShaftBottom - 0.01f, 0.04f));
+                    break;
+                case StoreySeal:
+                case StoreyCollar:
+                case OpenFloorEdgeEndL:
+                case OpenFloorEdgeEndR:
+                    // never made as plain boxes (ModulePrefab draws them only from the kit): the plain beams and posts
+                    // reach 3.50 and close the slot, the plain joint and stub boxes close the cell face
                     break;
             }
             mesh.Build(into, part);
