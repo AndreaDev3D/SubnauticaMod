@@ -403,7 +403,7 @@ namespace AD3D_HabitatSolution.ModularBase
                         ModularBaseSystem.WarnLimited("slab.mixed." + m.Id, $"module {m.Id}: Ladder Hatch {ladder.Id} and " +
                             string.Join(", ", idle.Select(o => $"{o.Name} {o.Id} ({(o.IsFinished ? "finished" : "unfinished")})").ToArray()) +
                             " in one floor: the hatch is kept and they open nothing (they are still drawn). To fix it: deconstruct " +
-                            (idle.Count == 1 ? "that piece" : "those pieces") + " (refunded as usual) to keep the hatch, or deconstruct the hatch to use them");
+                            (idle.Count == 1 ? "that piece" : "those pieces") + " (refunded as usual); the hatch cannot be removed while they are there");
                     continue;
                 }
                 int open = 0;

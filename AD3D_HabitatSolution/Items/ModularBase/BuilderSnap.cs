@@ -483,7 +483,8 @@ namespace AD3D_HabitatSolution.ModularBase
         // What stands where the steps of a Bubble Door on side s of m would go (PanelPrefab.StepsVolume), or null: a
         // module in any state (one being built included), the steps of another door (of a module on the ground, any
         // state: an unfinished one gets its steps when finished), or anything else built there (a vanilla base piece,
-        // a piece built outside). Never the terrain (the steps end on it), the player, creatures or m's own parts.
+        // a piece built outside), or a vehicle. Never the terrain (the steps end on it), the player, creatures or m's own
+        // parts. Also run by PanelController.KeepSteps before it makes the steps (review fix F4).
         internal static string StepsBlocked(ModuleController m, int s)
         {
             PanelPrefab.StepsVolume(out var c, out var h);
@@ -491,11 +492,16 @@ namespace AD3D_HabitatSolution.ModularBase
             var centre = m.transform.position + rotation * c;
             var half = h - new Vector3(0.01f, 0.01f, 0.01f);
             var cellHalf = new Vector3(D.Half, D.Storey / 2f, D.Half);
+            // F3: against module cells, the room from the module origin up (the foot's 0.15 m into the ground is not
+            // a module's business)
+            PanelPrefab.StepsVolumeOverOrigin(out var cm, out var hm);
+            var centreM = m.transform.position + rotation * cm;
+            var halfM = hm - new Vector3(0.01f, 0.01f, 0.01f);
             foreach (var o in ModuleController.All)
             {
                 if (o == null || o == m)
                     continue;
-                if (UprightBoxesOverlap(centre, half, rotation, o.transform.TransformPoint(new Vector3(0f, D.Storey / 2f, 0f)), cellHalf, o.transform.rotation))
+                if (UprightBoxesOverlap(centreM, halfM, rotation, o.transform.TransformPoint(new Vector3(0f, D.Storey / 2f, 0f)), cellHalf, o.transform.rotation))
                     return o.IsFinished ? $"module {o.Id}" : $"module {o.Id} (being built)";
             }
             foreach (var p in PanelController.All)
@@ -516,6 +522,10 @@ namespace AD3D_HabitatSolution.ModularBase
                     continue;
                 if (ModuleOf(col.gameObject) == m)
                     continue;
+                // F4: a vehicle parked there (the steps would be made into it)
+                var vehicle = col.GetComponentInParent<Vehicle>();
+                if (vehicle != null)
+                    return $"the {vehicle.GetName()}";
                 var built = col.GetComponentInParent<Constructable>();
                 var vanilla = built == null ? col.GetComponentInParent<Base>() : null;
                 if (built == null && vanilla == null)
@@ -528,7 +538,7 @@ namespace AD3D_HabitatSolution.ModularBase
         // a Bubble Door (of a module on the ground, any state) whose steps reach into a module cell at (position, rotation)
         private static PanelController DoorWithStepsIn(Vector3 position, Quaternion rotation)
         {
-            PanelPrefab.StepsVolume(out var c, out var h);
+            PanelPrefab.StepsVolumeOverOrigin(out var c, out var h);   // F3: a module cell meets the steps from the door's module origin up
             var cellCentre = position + rotation * new Vector3(0f, D.Storey / 2f, 0f);
             var cellHalf = new Vector3(D.Half, D.Storey / 2f, D.Half);
             foreach (var p in PanelController.All)

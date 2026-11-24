@@ -200,11 +200,22 @@ namespace AD3D_HabitatSolution.ModularBase
         public static bool StairsMirror(Quaternion relative, int half) =>
             Vector3.Dot(relative * Vector3.right, -D.SideDir[half]) < 0f;
 
+        // Review fix F1: a fitting read back from a save starts active, unparented, at the world origin, maybe before the
+        // saver puts it in place: nothing is resolved from the transform until the pose is real
+        [NonSerialized] private bool _stateSeen;
+
+        public bool PoseIsReal => ModularBaseSystem.PoseIsReal(this, _stateSeen, true);
+
         private void Start()
         {
             // the outline an Open Floor's ghost shows: never on the piece itself
             if (GhostOnly != null)
                 GhostOnly.SetActive(false);
+            if (!PoseIsReal)
+            {
+                ModularBaseSystem.Log($"{Name} {Id} started before its saved pose arrived (at {transform.position}, no parent): resolved when it is in place");
+                return;
+            }
             Resolve("start");
             ApplyDerived();
             ModularBaseSystem.Log($"{Name} {Id} started at {transform.position}: {Slot}, finished {IsFinished}");
@@ -221,6 +232,8 @@ namespace AD3D_HabitatSolution.ModularBase
 
         public bool Resolve(string when)
         {
+            if (!PoseIsReal)
+                return false;   // F1: at the origin before the saved pose arrives it could only find a wrong module
             ModuleController found = null;
             int side = -1, lineSide = -1, farSide = -1, dir = -1, edge = 0, stairsDir = -1;
             bool mirror = false;
@@ -411,6 +424,7 @@ namespace AD3D_HabitatSolution.ModularBase
 
         public void OnConstructedChanged(bool constructed)
         {
+            _stateSeen = true;   // the pose is set before SetState (Builder.TryPlace, Constructable.OnProtoDeserialize)
             ModularBaseSystem.Log($"{Name} {Id}: {(constructed ? "FINISHED" : "unfinished")} ({Slot})");
             Resolve(constructed ? "finished" : "placed");
             if (constructed && Kind == FittingKind.InnerDoor && PlayerAtDoor(2.0f))
@@ -480,6 +494,14 @@ namespace AD3D_HabitatSolution.ModularBase
                 var c = D.HatchCentre0;
                 if (Mathf.Abs(local.x - c.x) < D.HatchHalf + 0.35f && Mathf.Abs(local.z - c.z) < D.HatchHalf + 0.35f && local.y > -D.Storey - 0.5f && local.y < 1.0f)
                     return "Step off the ladder first";
+                // review fix F2: Stairs or an Open Floor kept idle by this hatch (a save from before L1) would wake with
+                // none of their own checks (furniture, the player, the stairs' rules): they go first
+                var idle = new List<string>();
+                foreach (var o in Module.FloorFittings)
+                    if (o != null && o != this && o.Kind != FittingKind.Ladder && !idle.Contains(o.Name))
+                        idle.Add(o.Name);
+                if (idle.Count > 0)
+                    return $"{string.Join(" and ", idle.ToArray())} share this floor with the hatch: remove the stairs / open floor first";
                 if (!HabitatSystem.PlayerKeepsAWayOut(this))
                     return "Removing this ladder would leave you with no way out: build a Bubble Door on this storey first";
             }

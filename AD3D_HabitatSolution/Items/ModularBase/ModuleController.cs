@@ -131,11 +131,19 @@ namespace AD3D_HabitatSolution.ModularBase
             HabitatSystem.MarkDirty();
         }
 
+        // Review fix F1: a module read back from a save starts active, unparented, at the world origin, maybe before the
+        // saver puts it in place (L2): no shell is made and no ground check is done from that pose (KeepPose stays as
+        // the safety net). A module hangs under the streamer's global root, so a parent proves nothing here.
+        [NonSerialized] private bool _stateSeen;
+
+        public bool PoseIsReal => ModularBaseSystem.PoseIsReal(this, _stateSeen, false);
+
         private void Start()
         {
             FixParent("start");
             EnsureShell();
-            CheckFeet();
+            if (PoseIsReal)
+                CheckFeet();
             Pool?.Attach();
             if (BuildTarget != null)
                 BuildTarget.SetActive(false);
@@ -209,6 +217,7 @@ namespace AD3D_HabitatSolution.ModularBase
 
         public void OnConstructedChanged(bool constructed)
         {
+            _stateSeen = true;   // the pose is set before SetState (Builder.TryPlace, Constructable.OnProtoDeserialize)
             ModularBaseSystem.Log($"module {Id}: {(constructed ? "FINISHED" : "unfinished (being built or taken down)")}, loading {WaitScreen.IsWaiting}");
             FixParent(constructed ? "finished" : "placed");
             if (BuildTarget != null)
@@ -808,13 +817,13 @@ namespace AD3D_HabitatSolution.ModularBase
                     Shell.gameObject.name = $"HabitatShell {Id}";
                 }
             }
-            if (!(_feetCheckedAt.x < float.PositiveInfinity) || (_feetCheckedAt - transform.position).sqrMagnitude > 1e-4f)
+            if (PoseIsReal && (!(_feetCheckedAt.x < float.PositiveInfinity) || (_feetCheckedAt - transform.position).sqrMagnitude > 1e-4f))
                 CheckFeet();
         }
 
         private void EnsureShell()
         {
-            if (Shell != null || !IsFinished)
+            if (Shell != null || !IsFinished || !PoseIsReal)
                 return;
             Shell = HabitatShell.Create(this);
             HabitatSystem.MarkDirty();

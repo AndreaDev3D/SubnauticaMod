@@ -189,6 +189,14 @@ namespace AD3D_HabitatSolution.ModularBase
         }
 
         public static bool IsOurs(TechType type) => type != TechType.None && (type == ModuleType || type == WindowType || type == DoorType || IsFitting(type, out _));
+
+        // Review fix F1: is a piece's transform its real pose yet? A piece read back from a save is made by Nautilus
+        // (InstantiatePrefabAsync) active, unparented, at the world origin, and its Start can run before the saver gives
+        // it its parent and pose. Real once Constructable has told it its state (stateSeen: Builder.TryPlace and
+        // Constructable.OnProtoDeserialize both call SetState, hence OnConstructedChanged, after the pose is set), or,
+        // for a piece saved under its module (panels, fittings: parentCounts), once it hangs under a parent.
+        public static bool PoseIsReal(Component piece, bool stateSeen, bool parentCounts) =>
+            stateSeen || (parentCounts && piece != null && piece.transform.parent != null);
     }
 
     // Sets the borrowed builder icons once the game's sprite atlases have loaded (SpriteManager.hasInitialized).

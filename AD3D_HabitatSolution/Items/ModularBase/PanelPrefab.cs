@@ -111,9 +111,16 @@ namespace AD3D_HabitatSolution.ModularBase
 
         // the room the steps take, in the door's own space: centre and half extents (rails included, up to the rails'
         // top over the threshold)
-        public static void StepsVolume(out Vector3 centre, out Vector3 half)
+        public static void StepsVolume(out Vector3 centre, out Vector3 half) => StepsVolume(D.FeetBottom, out centre, out half);
+
+        // review fix F3: the same room ended at the module origin, for the tests against module cells only: the steps'
+        // foot reaches 0.15 m under the origin (into the ground), which on terraced ground met a module one storey
+        // lower standing right in front
+        public static void StepsVolumeOverOrigin(out Vector3 centre, out Vector3 half) => StepsVolume(0f, out centre, out half);
+
+        private static void StepsVolume(float y0, out Vector3 centre, out Vector3 half)
         {
-            float y0 = D.FeetBottom, y1 = D.FloorTop + D.StepsRailHeight;
+            float y1 = D.FloorTop + D.StepsRailHeight;
             centre = new Vector3(0f, (y0 + y1) / 2f, (D.DoorThresholdOuter + D.StepsFoot) / 2f);
             half = new Vector3(D.StepsHalfWidth, (y1 - y0) / 2f, (D.StepsFoot - D.DoorThresholdOuter) / 2f);
         }

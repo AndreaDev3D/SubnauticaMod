@@ -35,6 +35,7 @@ namespace AD3D_HabitatSolution.ModularBase
         private float _nextSecond;
         private string _lastRefusal;
         private float _nextRefusalLog;
+        private string _stepsRefusal;
         private readonly List<Material> _membraneMaterials = new List<Material>();
         private float _baseAlpha = -1f;
         private Vector3 _membraneScale = Vector3.one;
@@ -58,13 +59,25 @@ namespace AD3D_HabitatSolution.ModularBase
             HabitatSystem.MarkDirty();
         }
 
+        // Review fix F1: a panel read back from a save is made by Nautilus active, unparented, at the world origin, and its
+        // Start can run before the saver gives it its parent and pose. Nothing is resolved or made from the transform
+        // until the pose is real (ModularBaseSystem.PoseIsReal); the blocker follows the pose afterwards (KeepBlocker).
+        [NonSerialized] private bool _stateSeen;
+
+        public bool PoseIsReal => ModularBaseSystem.PoseIsReal(this, _stateSeen, true);
+
         private void Start()
         {
+            if (Membrane != null)
+                _membraneScale = Membrane.localScale;
+            if (!PoseIsReal)
+            {
+                ModularBaseSystem.Log($"{Name} {Id} started before its saved pose arrived (at {transform.position}, no parent): resolved when it is in place");
+                return;
+            }
             Resolve("start");
             if (IsFinished)
                 EnsureBlocker();
-            if (Membrane != null)
-                _membraneScale = Membrane.localScale;
             ModularBaseSystem.Log($"{Name} {Id} started at {transform.position}: module {(Module != null ? Module.Id : "NONE")}, side {Side}, finished {IsFinished}");
         }
 
@@ -86,6 +99,8 @@ namespace AD3D_HabitatSolution.ModularBase
         // outside has no sub to land in; from inside it lands in the module the player stands in, maybe a neighbour).
         public bool Resolve(string when)
         {
+            if (!PoseIsReal)
+                return false;   // F1: at the origin before the saved pose arrives it could only find a wrong module
             ModuleController found = null;
             float best = 0.1f;
             foreach (var module in ModuleController.All)
@@ -131,6 +146,7 @@ namespace AD3D_HabitatSolution.ModularBase
 
         public void OnConstructedChanged(bool constructed)
         {
+            _stateSeen = true;   // Builder.TryPlace and Constructable.OnProtoDeserialize call SetState after the pose is set
             ModularBaseSystem.Log($"{Name} {Id}: {(constructed ? "FINISHED" : "unfinished")} (module {(Module != null ? Module.Id : "?")}, side {Side})");
             Resolve(constructed ? "finished" : "placed");
             if (constructed)
@@ -202,21 +218,45 @@ namespace AD3D_HabitatSolution.ModularBase
 
         private void EnsureBlocker()
         {
-            if (Kind != PanelKind.Door || Blocker != null)
+            if (Kind != PanelKind.Door)
+                return;
+            if (Blocker != null)
+            {
+                KeepBlocker();
+                return;
+            }
+            // only in place, under its module (F1: never at the origin before the saved pose arrives)
+            if (!PoseIsReal || Module == null || transform.parent != Module.transform)
                 return;
             // NOT under the panel, so nothing of the panel's (its layer fixes, the builder's aim at its Constructable)
             // touches it: it stays on Default, the layer creatures, items and vehicles collide with, as the HabitatShell.
             // Never saved; made and destroyed here.
             var go = new GameObject($"MembraneBlocker {Id}");
             go.layer = LayerID.Default;
-            go.transform.SetPositionAndRotation(transform.TransformPoint(new Vector3(0f, (D.DoorBottom + D.DoorTop) / 2f, D.Membrane + 0.05f)), transform.rotation);
+            go.transform.SetPositionAndRotation(BlockerPosition, transform.rotation);
             var box = go.AddComponent<BoxCollider>();
             box.size = new Vector3(2f * D.DoorHalfWidth, D.DoorTop - D.DoorBottom, 0.10f);
             go.AddComponent<MembraneBlockerTag>().Panel = this;
             Blocker = box;
             IgnoredPlayerColliders = 0;
             IgnorePlayer();
-            ModularBaseSystem.Log($"{Name} {Id}: membrane blocker made (player motor collider ignores applied: {IgnoredPlayerColliders})");
+            ModularBaseSystem.Log($"{Name} {Id}: membrane blocker made at {go.transform.position} (player motor collider ignores applied: {IgnoredPlayerColliders})");
+        }
+
+        private Vector3 BlockerPosition => transform.TransformPoint(new Vector3(0f, (D.DoorBottom + D.DoorTop) / 2f, D.Membrane + 0.05f));
+
+        // the blocker is not under the panel: it follows the door's pose (checked every second, as the steps)
+        private void KeepBlocker()
+        {
+            if (Blocker == null)
+                return;
+            var t = Blocker.transform;
+            var at = BlockerPosition;
+            if ((t.position - at).sqrMagnitude > 1e-6f || Quaternion.Angle(t.rotation, transform.rotation) > 0.01f)
+            {
+                ModularBaseSystem.Log($"{Name} {Id}: membrane blocker was at {t.position}: moved into the doorway at {at}");
+                t.SetPositionAndRotation(at, transform.rotation);
+            }
         }
 
         // A finished Bubble Door of a module standing on the ground (no module below, something under its feet: the
@@ -227,7 +267,7 @@ namespace AD3D_HabitatSolution.ModularBase
         // position at the membrane plane (HabitatSystem), which the steps, all outside it, never change.
         public void KeepSteps()
         {
-            bool show = Kind == PanelKind.Door && IsFinished && Module != null && Module.StandsOnGround;
+            bool show = Kind == PanelKind.Door && IsFinished && PoseIsReal && Module != null && Module.StandsOnGround;
             if (!show)
             {
                 if (Steps != null)
@@ -240,6 +280,18 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             if (Steps == null)
             {
+                // review fix F4: the door may have been placed before its module was "on the ground" (unfinished, feet
+                // not checked yet), so the builder's space check never ran for these steps; and a vehicle may stand
+                // there since. Checked again here: in the way, no steps (tried again every second), and the reason logged
+                string blocked = BuilderSnap.StepsBlocked(Module, Side);
+                if (blocked != null)
+                {
+                    if (blocked != _stepsRefusal)
+                        ModularBaseSystem.Warn($"{Name} {Id}: no steps down to the ground: {blocked} stands where they go (module {Module.Id} side {Side}); they are made once it is gone");
+                    _stepsRefusal = blocked;
+                    return;
+                }
+                _stepsRefusal = null;
                 Steps = PanelPrefab.BuildSteps($"BubbleDoorSteps {Id}");
                 Steps.AddComponent<DoorStepsTag>().Panel = this;
                 Steps.transform.SetPositionAndRotation(transform.position, transform.rotation);
@@ -295,6 +347,8 @@ namespace AD3D_HabitatSolution.ModularBase
                 if (Time.time >= _nextSecond)
                 {
                     _nextSecond = Time.time + 1f;
+                    if (!PoseIsReal)
+                        return;
                     if (Module == null || transform.parent != Module.transform)
                         Resolve("check");
                     EnsureBlocker();
