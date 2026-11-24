@@ -22,8 +22,8 @@ namespace AD3D_HabitatSolution.ModularBase
     //   A wall between the lanes, a closed side on flight A's inner edge and an end panel under the top landing in
     //   lane B (they close the spaces under the flights), and the upstairs guard: along the half line on the upper floor
     //   and across lane A at the top landing's edge.
-    // Exterior (later, not built yet): Straight(rise, width) is one flight from y 0 to "rise", for steps from the sea
-    // floor up to a Bubble Door; the same box list, so the same collider and plain-model code serves it.
+    // Exterior: Straight(rise, width) is one flight from y 0 to "rise", for the steps from the sea floor up to a Bubble
+    // Door (PanelPrefab.BuildSteps); the same box list, so the same collider and plain-model code serves it.
     public class StairsLayout
     {
         public struct Box
@@ -110,9 +110,11 @@ namespace AD3D_HabitatSolution.ModularBase
         }
 
         // A straight flight from y 0 at z 0 up to "rise", climbing +Z, "width" wide (x -width/2 .. width/2), at
-        // "slope" degrees (30 by default), with a landing of "landing" metres at the top. For the exterior steps up to
-        // a Bubble Door (not placed by anything yet).
-        public static StairsLayout Straight(float rise, float width, float slope = 30f, float landing = 0.6f)
+        // "slope" degrees (30 by default), with a landing of "landing" metres at the top (none at 0). With "rails" > 0
+        // a thin rail each side (railThick wide, just outside the width), from y 0 up to "rails" over the walk
+        // surface, in three level steps (vertical boxes, as the interior's side panels). The Bubble Door's steps
+        // (PanelPrefab.BuildSteps) are the first user: 0.45 m over 1.25 m, no landing (the threshold is one).
+        public static StairsLayout Straight(float rise, float width, float slope = 30f, float landing = 0.6f, float rails = 0f, float railThick = 0.06f)
         {
             var l = new StairsLayout();
             float t = Mathf.Tan(slope * Mathf.Deg2Rad), run = rise / t;
@@ -122,6 +124,13 @@ namespace AD3D_HabitatSolution.ModularBase
             l.Risers = Mathf.CeilToInt(rise / 0.25f);
             l.Ramp("Flight", -width / 2f, width / 2f, 0f, 0f, run, rise);
             l.Slab("Landing", PartStairs, -width / 2f, width / 2f, run, run + landing, rise - 0.25f, rise, Walkway, true);
+            if (rails > 0f)
+            {
+                float w = width / 2f;
+                System.Func<float, float> surface = z => Mathf.Clamp(z, 0f, run) * t;
+                l.Stepped("RailLeft", -w - railThick, -w, 0f, run + landing, 0f, surface, rails, Navy);
+                l.Stepped("RailRight", w, w + railThick, 0f, run + landing, 0f, surface, rails, Navy);
+            }
             return l;
         }
 
@@ -187,14 +196,17 @@ namespace AD3D_HabitatSolution.ModularBase
 
         // a side panel from "bottom" up to "over" above a sloped surface, in three level steps (each as high as the
         // surface's highest point over it plus "over")
-        private void Stepped(string name, float x0, float x1, float z0, float z1, float bottom, System.Func<float, float> surface, float over)
+        private void Stepped(string name, float x0, float x1, float z0, float z1, float bottom, System.Func<float, float> surface, float over) =>
+            Stepped(name, x0, x1, z0, z1, bottom, surface, over, White);
+
+        private void Stepped(string name, float x0, float x1, float z0, float z1, float bottom, System.Func<float, float> surface, float over, Color colour)
         {
             const int steps = 3;
             for (int i = 0; i < steps; i++)
             {
                 float a = Mathf.Lerp(z0, z1, i / (float)steps), b = Mathf.Lerp(z0, z1, (i + 1) / (float)steps);
                 float high = Mathf.Max(surface(a), surface(b)) + over;
-                Slab(name, PartStairs, x0, x1, a, b, bottom, high, White, false);
+                Slab(name, PartStairs, x0, x1, a, b, bottom, high, colour, false);
             }
         }
     }

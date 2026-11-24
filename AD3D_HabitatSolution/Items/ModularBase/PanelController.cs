@@ -29,6 +29,7 @@ namespace AD3D_HabitatSolution.ModularBase
 
         public Collider Blocker { get; private set; }
         public int IgnoredPlayerColliders { get; private set; }
+        public GameObject Steps { get; private set; }   // a Bubble Door of a module on the ground: its steps (PanelPrefab.BuildSteps)
 
         private bool _destroyed;
         private float _nextSecond;
@@ -73,6 +74,8 @@ namespace AD3D_HabitatSolution.ModularBase
             All.Remove(this);
             if (Blocker != null)
                 Destroy(Blocker.gameObject);
+            if (Steps != null)
+                Destroy(Steps);
             foreach (var material in _membraneMaterials)
                 if (material != null)
                     Destroy(material);
@@ -137,6 +140,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 Destroy(Blocker.gameObject);
                 Blocker = null;
             }
+            KeepSteps();
             HabitatSystem.MarkDirty();
         }
 
@@ -215,6 +219,37 @@ namespace AD3D_HabitatSolution.ModularBase
             ModularBaseSystem.Log($"{Name} {Id}: membrane blocker made (player motor collider ignores applied: {IgnoredPlayerColliders})");
         }
 
+        // A finished Bubble Door of a module standing on the ground (no module below, something under its feet: the
+        // feet check) has steps down to the sea floor; any other door has none. Checked when the door is finished or
+        // taken down and every second (the module's feet are checked again when it moves, ModuleController.KeepPose).
+        // The steps follow the door's pose; on land the player walks up their ramp onto the threshold (floor level) and
+        // through the membrane as on any floor, under water he swims over them: the crossing is decided from his
+        // position at the membrane plane (HabitatSystem), which the steps, all outside it, never change.
+        public void KeepSteps()
+        {
+            bool show = Kind == PanelKind.Door && IsFinished && Module != null && Module.StandsOnGround;
+            if (!show)
+            {
+                if (Steps != null)
+                {
+                    Destroy(Steps);
+                    Steps = null;
+                    ModularBaseSystem.Log($"{Name} {Id}: steps removed (module {(Module != null ? Module.Id : "none")}{(Module != null && Module.Below != null ? " stands on another" : Module != null && !Module.StandsOnGround ? " is not on the ground" : "")})");
+                }
+                return;
+            }
+            if (Steps == null)
+            {
+                Steps = PanelPrefab.BuildSteps($"BubbleDoorSteps {Id}");
+                Steps.AddComponent<DoorStepsTag>().Panel = this;
+                Steps.transform.SetPositionAndRotation(transform.position, transform.rotation);
+                Steps.SetActive(true);
+                ModularBaseSystem.Log($"{Name} {Id}: steps down to the ground made (module {Module.Id} side {Side}; {(ModuleParts.HasArt(ModuleParts.DoorSteps) ? "kit art" : "plain boxes")}; ramp {PanelPrefab.StepsLayout.SlopeDegrees:0.0} degrees)");
+            }
+            else if ((Steps.transform.position - transform.position).sqrMagnitude > 1e-6f || Quaternion.Angle(Steps.transform.rotation, transform.rotation) > 0.01f)
+                Steps.transform.SetPositionAndRotation(transform.position, transform.rotation);
+        }
+
         // The player collides through his two motor colliders only, the walk motor's CharacterController and the swim
         // motor's capsule (PlayerController.IgnoreCollisions, as the game's DiveReelNode uses, covers exactly these two).
         // The motors switch them with collider.enabled, and IgnoreCollision fails (with an error) on a disabled
@@ -263,6 +298,7 @@ namespace AD3D_HabitatSolution.ModularBase
                     if (Module == null || transform.parent != Module.transform)
                         Resolve("check");
                     EnsureBlocker();
+                    KeepSteps();
                     KeepLayers();
                 }
             }
@@ -341,6 +377,21 @@ namespace AD3D_HabitatSolution.ModularBase
             if (Panel != null)
                 Panel.IgnorePlayer();
         }
+
+        public bool IsDeconstructionObstacle() => false;
+
+        public bool CanDeconstruct(out string reason)
+        {
+            reason = null;
+            return true;
+        }
+    }
+
+    // On a Bubble Door's steps (not under the door): which door they belong to. An IObstacle for the same reason as
+    // the membrane blocker: a vanilla base piece finishing over them must not destroy them.
+    public class DoorStepsTag : MonoBehaviour, IObstacle
+    {
+        public PanelController Panel;
 
         public bool IsDeconstructionObstacle() => false;
 

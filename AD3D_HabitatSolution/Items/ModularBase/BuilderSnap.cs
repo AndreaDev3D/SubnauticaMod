@@ -248,6 +248,10 @@ namespace AD3D_HabitatSolution.ModularBase
                 if (StairsAgainst(n, n.SideToward(position)))
                     return Refuse("The module beside that spot has Stairs against the wall facing it", out reason);
             }
+            // kit fix pass 3: nor on the steps of a Bubble Door (a module on the ground, the door in any state)
+            var stepsOf = DoorWithStepsIn(position, rotation);
+            if (stepsOf != null)
+                return Refuse($"The steps of Bubble Door {stepsOf.Id} come down there: remove that door first", out reason);
             var obstacles = Obstacles(position, rotation, anchor);
             if (obstacles.Count > 0)
                 return Refuse("Something is in the way: " + string.Join(", ", obstacles.Take(3).Select(o => o.name.Replace("(Clone)", ""))), out reason);
@@ -463,6 +467,98 @@ namespace AD3D_HabitatSolution.ModularBase
             // Stairs stand against this wall (either storey): a door would open onto the flights or the well
             if (kind == PanelKind.Door && StairsAgainst(m, s))
                 return Refuse("Stairs stand against this wall: a Bubble Door cannot go there", out reason);
+            // kit fix pass 3: a door of a module on the ground gets steps down to the sea floor, 1.7 m out of the cell
+            if (kind == PanelKind.Door && m.StandsOnGround)
+            {
+                string blocked = StepsBlocked(m, s);
+                if (blocked != null)
+                {
+                    LastResult += $"; the steps would meet {blocked}";
+                    return Refuse($"In the way of this door's steps down to the ground: {blocked}. Move it, or put the door on another wall", out reason);
+                }
+            }
+            return true;
+        }
+
+        // What stands where the steps of a Bubble Door on side s of m would go (PanelPrefab.StepsVolume), or null: a
+        // module in any state (one being built included), the steps of another door (of a module on the ground, any
+        // state: an unfinished one gets its steps when finished), or anything else built there (a vanilla base piece,
+        // a piece built outside). Never the terrain (the steps end on it), the player, creatures or m's own parts.
+        internal static string StepsBlocked(ModuleController m, int s)
+        {
+            PanelPrefab.StepsVolume(out var c, out var h);
+            var rotation = m.transform.rotation * D.SideRotation(s);
+            var centre = m.transform.position + rotation * c;
+            var half = h - new Vector3(0.01f, 0.01f, 0.01f);
+            var cellHalf = new Vector3(D.Half, D.Storey / 2f, D.Half);
+            foreach (var o in ModuleController.All)
+            {
+                if (o == null || o == m)
+                    continue;
+                if (UprightBoxesOverlap(centre, half, rotation, o.transform.TransformPoint(new Vector3(0f, D.Storey / 2f, 0f)), cellHalf, o.transform.rotation))
+                    return o.IsFinished ? $"module {o.Id}" : $"module {o.Id} (being built)";
+            }
+            foreach (var p in PanelController.All)
+            {
+                if (p == null || p.Kind != PanelKind.Door || p.Module == null || (p.Module == m && p.Side == s) || !p.Module.StandsOnGround)
+                    continue;
+                var pr = p.Module.transform.rotation * D.SideRotation(p.Side);
+                if (UprightBoxesOverlap(centre, half, rotation, p.Module.transform.position + pr * c, h, pr))
+                    return $"the steps of Bubble Door {p.Id}";
+            }
+            // the physics check starts 12 cm over the ground the steps end on (a foundation the module stands on)
+            float lift = 0.12f;
+            var physCentre = centre + rotation * new Vector3(0f, lift / 2f, 0f);
+            var physHalf = new Vector3(half.x, half.y - lift / 2f, half.z);
+            foreach (var col in Physics.OverlapBox(physCentre, physHalf, rotation, LayerMaskValue, QueryTriggerInteraction.Ignore))
+            {
+                if (col == null || col.GetComponentInParent<Player>() != null || col.GetComponentInParent<DoorStepsTag>() != null)
+                    continue;
+                if (ModuleOf(col.gameObject) == m)
+                    continue;
+                var built = col.GetComponentInParent<Constructable>();
+                var vanilla = built == null ? col.GetComponentInParent<Base>() : null;
+                if (built == null && vanilla == null)
+                    continue;
+                return $"'{(built != null ? built.name : vanilla.name).Replace("(Clone)", "")}'";
+            }
+            return null;
+        }
+
+        // a Bubble Door (of a module on the ground, any state) whose steps reach into a module cell at (position, rotation)
+        private static PanelController DoorWithStepsIn(Vector3 position, Quaternion rotation)
+        {
+            PanelPrefab.StepsVolume(out var c, out var h);
+            var cellCentre = position + rotation * new Vector3(0f, D.Storey / 2f, 0f);
+            var cellHalf = new Vector3(D.Half, D.Storey / 2f, D.Half);
+            foreach (var p in PanelController.All)
+            {
+                if (p == null || p.Kind != PanelKind.Door || p.Module == null || !p.Module.StandsOnGround)
+                    continue;
+                var pr = p.Module.transform.rotation * D.SideRotation(p.Side);
+                if (UprightBoxesOverlap(cellCentre, cellHalf - new Vector3(0.01f, 0.01f, 0.01f), rotation, p.Module.transform.position + pr * c, h, pr))
+                    return p;
+            }
+            return null;
+        }
+
+        // two boxes standing upright (turned about the vertical only: modules and panels are forceUpright), centre
+        // and half extents each: separating axes on the ground plane, then the heights
+        internal static bool UprightBoxesOverlap(Vector3 ca, Vector3 ha, Quaternion ra, Vector3 cb, Vector3 hb, Quaternion rb)
+        {
+            if (Mathf.Abs(ca.y - cb.y) >= ha.y + hb.y)
+                return false;
+            Vector3 Flat(Vector3 v) => new Vector3(v.x, 0f, v.z).normalized;
+            Vector3 ax = Flat(ra * Vector3.right), az = Flat(ra * Vector3.forward), bx = Flat(rb * Vector3.right), bz = Flat(rb * Vector3.forward);
+            var d = cb - ca;
+            d.y = 0f;
+            foreach (var axis in new[] { ax, az, bx, bz })
+            {
+                float pa = ha.x * Mathf.Abs(Vector3.Dot(ax, axis)) + ha.z * Mathf.Abs(Vector3.Dot(az, axis));
+                float pb = hb.x * Mathf.Abs(Vector3.Dot(bx, axis)) + hb.z * Mathf.Abs(Vector3.Dot(bz, axis));
+                if (Mathf.Abs(Vector3.Dot(d, axis)) >= pa + pb)
+                    return false;
+            }
             return true;
         }
 

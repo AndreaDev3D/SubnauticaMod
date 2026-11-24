@@ -52,7 +52,10 @@ namespace AD3D_HabitatSolution.ModularBase
         public const string FloorQuarter = "MB_FloorQuarter", RoofQuarter = "MB_RoofQuarter", FloorCut = "MB_FloorCut";
         public const string OpenFloorTrimHalf = "MB_OpenFloorTrimHalf", Railing = "MB_Railing", RailingPost = "MB_RailingPost";
         public const string Stairs = "MB_Stairs", StairsGuard = "MB_StairsGuard";
-        public static readonly string[] Proposed4 = { FloorQuarter, RoofQuarter, FloorCut, OpenFloorTrimHalf, Railing, RailingPost, Stairs, StairsGuard };
+        // the Bubble Door's steps down to the sea floor (kit fix pass 3 note: optional, next delivery; side 0, origin the
+        // module origin)
+        public const string DoorSteps = "MB_DoorSteps";
+        public static readonly string[] Proposed4 = { FloorQuarter, RoofQuarter, FloorCut, OpenFloorTrimHalf, Railing, RailingPost, Stairs, StairsGuard, DoorSteps };
 
         public static readonly Vector3 MembranePivot = new Vector3(0f, (D.DoorBottom + D.DoorTop) / 2f, D.Membrane);
 
@@ -231,23 +234,37 @@ namespace AD3D_HabitatSolution.ModularBase
             // z = -By); a part that is off is named, as the code places it by those numbers
             ExpectBounds(SideJointLow, new Vector3(-2.20f, 0f, 2.20f), new Vector3(2.20f, 0.30f, 2.50f), ref fix);
             ExpectBounds(SideJointHigh, new Vector3(-2.20f, 3.20f, 2.20f), new Vector3(2.20f, 3.30f, 2.50f), ref fix);
-            ExpectBounds(OpenFloorEdge, new Vector3(-2.20f, -0.30f, 2.47f), new Vector3(2.20f, 0.30f, 2.50f), ref fix);
-            ExpectBounds(OpenFloorEdgeEndL, new Vector3(2.20f, -0.30f, 2.47f), new Vector3(2.50f, 0.30f, 2.50f), ref fix);
-            ExpectBounds(OpenFloorEdgeEndR, new Vector3(-2.50f, -0.30f, 2.47f), new Vector3(-2.20f, 0.30f, 2.50f), ref fix);
-            ExpectBounds(OpenFloorTrim, new Vector3(-1.80f, -0.29f, 2.16f), new Vector3(1.80f, 0.30f, 2.20f), ref fix);
-            ExpectBounds(StoreySeal, new Vector3(-1.90f, 3.27f, 2.20f), new Vector3(1.90f, 3.50f, 2.26f), ref fix);
-            ExpectBounds(StoreyCollar, new Vector3(1.80f, 3.24f, 1.80f), new Vector3(2.50f, 3.50f, 2.50f), ref fix);
-            ExpectBounds(PostStubLow, new Vector3(1.80f, 0f, 1.80f), new Vector3(2.50f, 0.30f, 2.50f), ref fix);
-            ExpectBounds(PostStubHigh, new Vector3(1.80f, 3.20f, 1.80f), new Vector3(2.50f, 3.50f, 2.50f), ref fix);
+            // kit fix pass 3 numbers (habitat-solution.md, "Bounds moved in fix pass 3")
+            ExpectBounds(OpenFloorEdge, new Vector3(-2.20f, -0.30f, 2.445f), new Vector3(2.20f, 0.30f, 2.50f), ref fix);
+            ExpectBounds(OpenFloorEdgeEndL, new Vector3(2.20f, -0.30f, 2.4224f), new Vector3(2.50f, 0.30f, 2.50f), ref fix);
+            ExpectBounds(OpenFloorEdgeEndR, new Vector3(-2.50f, -0.30f, 2.4224f), new Vector3(-2.20f, 0.30f, 2.50f), ref fix);
+            ExpectBounds(OpenFloorTrim, new Vector3(-1.825f, -0.29f, 2.16f), new Vector3(1.825f, 0.30f, 2.20f), ref fix);
+            ExpectBounds(StoreySeal, new Vector3(-1.90f, 3.27f, 2.20f), new Vector3(1.90f, 3.503f, 2.29f), ref fix);
+            ExpectBounds(StoreyCollar, new Vector3(1.7756f, 3.246f, 1.7756f), new Vector3(2.5035f, 3.503f, 2.5035f), ref fix);
+            ExpectBounds(PostStubLow, new Vector3(1.7805f, 0f, 1.7805f), new Vector3(2.50f, 0.30f, 2.50f), ref fix);
+            ExpectBounds(PostStubHigh, new Vector3(1.7756f, 3.20f, 1.7756f), new Vector3(2.5035f, 3.495f, 2.5035f), ref fix);
+            ExpectBounds(Post, new Vector3(1.73f, 0f, 1.73f), new Vector3(2.5035f, 3.495f, 2.5035f), ref fix);
+            ExpectBounds(PostUpper, new Vector3(1.73f, 0f, 1.73f), new Vector3(2.5035f, 3.495f, 2.5035f), ref fix);
+            // the dividers, modelled along Blender +X (Unity -X) from the node; their skirting reaches 0.15 across
+            ExpectBounds(InnerWall, new Vector3(-2.20f, 0.295f, -0.15f), new Vector3(-0.08f, 3.20f, 0.15f), ref fix);
+            ExpectBounds(InnerDoor, new Vector3(-2.20f, 0.295f, -0.15f), new Vector3(-0.08f, 3.20f, 0.15f), ref fix);
+            ExpectBounds(InnerTail, new Vector3(-2.42f, 0.295f, -0.15f), new Vector3(-2.20f, 3.20f, 0.15f), ref fix);
+            ExpectBounds(InnerPost, new Vector3(-0.1785f, 0.297f, -0.1785f), new Vector3(0.1785f, 3.20f, 0.1785f), ref fix);
+            // the ladder in the table's +X +Y quadrant (Unity -X -Z), on the opening's edge toward the module's middle
+            ExpectBounds(Ladder, new Vector3(-0.883f, -3.20f, -1.50f), new Vector3(-0.748f, 1.337f, -1.00f), ref fix);
             // stage 4 proposals (stage4-report.md), when the kit brings them
             ExpectBounds(FloorQuarter, new Vector3(-2.20f, 0f, -2.20f), new Vector3(0f, 0.30f, 0f), ref fix);
             ExpectBounds(RoofQuarter, new Vector3(-2.20f, 3.20f, -2.20f), new Vector3(0f, 3.50f, 0f), ref fix);
-            ExpectBounds(OpenFloorTrimHalf, new Vector3(0f, -0.29f, 2.16f), new Vector3(1.80f, 0.30f, 2.20f), ref fix);
-            if (_parts.TryGetValue(PostUpper, out var postUpper) && TryBounds(postUpper, out var upperBounds))
+            ExpectBounds(OpenFloorTrimHalf, new Vector3(0f, -0.29f, 2.16f), new Vector3(1.825f, 0.30f, 2.20f), ref fix);
+            // the Bubble Door's steps (optional, next kit delivery): side 0, from the threshold (2.95) out to about 4.2,
+            // down to the ground under the feet (-0.15); reported, as the code places its colliders by those numbers
+            if (_parts.TryGetValue(DoorSteps, out var steps) && TryBounds(steps, out var stepsBounds))
             {
-                var c = _fix * upperBounds.center;
-                if (c.x < 1.5f || c.z < 1.5f || Mathf.Abs(upperBounds.size.y - D.Storey) > 0.15f)
-                    fix += $"; MB_PostUpper at {c}, {upperBounds.size.y:0.00} high -- WARNING: expected in MB_Post's corner and box (+2.15, 1.75, +2.15), 3.5 high";
+                var lo = Vector3.Min(_fix * stepsBounds.min, _fix * stepsBounds.max);
+                var hi = Vector3.Max(_fix * stepsBounds.min, _fix * stepsBounds.max);
+                fix += $"; MB_DoorSteps spans {lo} .. {hi}";
+                if (Mathf.Abs(hi.z - D.StepsFoot) > 0.15f || Mathf.Abs(lo.y - D.FeetBottom) > 0.10f || lo.z < D.WallOuter - 0.1f || hi.x > D.StepsHalfWidth + 0.15f)
+                    fix += $" -- WARNING: expected out to z {D.StepsFoot:0.00}, down to y {D.FeetBottom:0.00}, x within +-{D.StepsHalfWidth + 0.15f:0.00} (the colliders' ramp and rails)";
             }
             KitState = $"{KitName} (revision 3 cut) found: {Table.Length - missing.Count} of {Table.Length} table parts" +
                 (missing.Count > 0 ? $"; MISSING (plain boxes, or nothing for the parts drawn from the kit only): {string.Join(", ", missing.ToArray())}" : "") +
@@ -548,7 +565,9 @@ namespace AD3D_HabitatSolution.ModularBase
                     break;
                 case Stairs:
                 case StairsGuard:
-                    // drawn in the stairs frame from StairsLayout (FittingPrefab), never as a module-space part
+                case DoorSteps:
+                    // drawn in the stairs frame from StairsLayout (FittingPrefab, PanelPrefab.BuildSteps), never as a
+                    // module-space part
                     break;
                 case StoreySeal:
                 case StoreyCollar:

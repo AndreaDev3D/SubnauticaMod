@@ -508,8 +508,11 @@ namespace AD3D_HabitatSolution.ModularBase
                 // kit 3.1: the edge's ends over a four-way stub corner (L at the side's +x end, corner s; R at corner s-1)
                 Show(At(EdgeEndL, s), edge && !CornerPost[s]);
                 Show(At(EdgeEndR, s), edge && !CornerPost[(s + 3) % 4]);
-                // kit 3.1: a walled side (it has a SideFrame) under a module on top closes the slot between the beams
-                Show(At(Seals, s), finished && !open && Above != null);
+                // kit 3.1: a walled side (it has a SideFrame) under a module on top closes the slot between the beams;
+                // kit fix pass 3: an Open side too, where the module on top is walled over it (it has no neighbour
+                // there: one module stacked on a pair or a square), else the storey void between the joint's top (3.30)
+                // and the upper module (3.50) is open to the sea. Lower open + upper open: no seal.
+                Show(At(Seals, s), finished && Above != null && (!open || UpperWalledOver(s)));
                 Show(At(PlatesOutside, s), state == SideState.Solid || state == SideState.Window || state == SideState.Door);
             }
             for (int k = 0; k < 4; k++)
@@ -518,7 +521,9 @@ namespace AD3D_HabitatSolution.ModularBase
                 // stage 4: a post standing on the post of the module below is MB_PostUpper (no swelling foot) when the
                 // kit has it
                 var upper = At(PostsUpper, k);   // an array may arrive empty
-                bool onPost = post && upper != null && Below != null && CornerIsPost(Below, k);
+                // kit fix pass 3: whenever the corner below shows a cap (its post, or a four-way stub's high half), not
+                // only over a full post (the foot on a stub's cap was the "foot vs cap" mismatch, screenshot 02)
+                bool onPost = post && upper != null && Below != null && CornerShowsCap(Below, k);
                 Show(At(Posts, k), post && !onPost);
                 Show(upper, onPost);
                 // the post of the module on top standing on this corner's cap (any corner: the two may be turned)
@@ -643,18 +648,59 @@ namespace AD3D_HabitatSolution.ModularBase
         // post? Found by position, so the two modules may differ by quarter turns.
         private bool CornerIsPost(ModuleController other, int k)
         {
+            int j = CornerOf(other, k);
+            return j >= 0 && other.CornerPost[j];
+        }
+
+        // the corner of the stacked module "other" over or under this module's corner k, or -1
+        private int CornerOf(ModuleController other, int k)
+        {
             if (other == null)
-                return false;
+                return -1;
             var world = transform.TransformPoint(D.SideRotation(k) * new Vector3(D.Half, 0f, D.Half));
             var local = other.LocalOf(world);
             for (int j = 0; j < 4; j++)
             {
                 var c = D.SideRotation(j) * new Vector3(D.Half, 0f, D.Half);
                 if (Mathf.Abs(c.x - local.x) < 0.5f && Mathf.Abs(c.z - local.z) < 0.5f)
-                    return other.CornerPost[j];
+                    return j;
             }
-            return false;
+            return -1;
         }
+
+        // Does the corner of the module below under this module's corner k show a cap on top? Its post, or a four-way
+        // stub's high half (the same puck), as that module's ApplyLayout decides it (any order of the two calls: it is
+        // worked out from the states, not read from what is shown).
+        private bool CornerShowsCap(ModuleController below, int k)
+        {
+            int j = CornerOf(below, k);
+            return j >= 0 && below.ShowsCap(j);
+        }
+
+        private bool ShowsCap(int k)
+        {
+            bool finished = IsFinished;
+            if (!finished || CornerPost[k])
+                return true;
+            bool roofOpen = RoofState == SlabState.Open, floorOpen = FloorState == SlabState.Open;
+            bool ledge = roofOpen && Above != null && Above.IsFinished && UpperCornerIsPost(k);
+            if (At(StubHigh, k) != null)
+                return !roofOpen || ledge;
+            // a one-piece stub (a kit without the halves): its cap goes with the piece
+            return !floorOpen && (!roofOpen || ledge);
+        }
+
+        // Is the module on top walled over this module's side s (no neighbour on its side above s)? Found by position.
+        private bool UpperWalledOver(int s)
+        {
+            if (Above == null)
+                return false;
+            int t = Above.SideToward(transform.TransformPoint(D.SideDir[s] * D.Half));
+            return Above.Neighbour[t] == null;
+        }
+
+        // the module stands on the ground (its feet shown): no module below and something under its feet
+        public bool StandsOnGround => IsFinished && _onGround && Below == null;
 
         // Player.MovePlayerToRespawnPoint puts the player at the sub's RespawnPoint. Stand him on a floor: where this
         // module's floor is open, on the storey below (down through every open floor), and clear of a ladder opening

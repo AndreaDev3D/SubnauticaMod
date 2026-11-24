@@ -85,6 +85,74 @@ namespace AD3D_HabitatSolution.ModularBase
             return root;
         }
 
+        // ---------------------------------------------------------------- the door's steps (kit fix pass 3, item 4)
+
+        // The steps from a Bubble Door's threshold down to the sea floor, for a door of a module on the ground: one
+        // straight flight (StairsLayout.Straight, its first user), 0.45 m from the floor level (0.30) at the threshold's
+        // outer edge (2.95) to the ground under the feet (-0.15) at 4.20, 1.40 m between two thin grab rails.
+        private static StairsLayout _steps;
+        public static StairsLayout StepsLayout
+        {
+            get
+            {
+                if (_steps == null)
+                {
+                    float rise = D.FloorTop - D.FeetBottom, run = D.StepsFoot - D.DoorThresholdOuter;
+                    _steps = StairsLayout.Straight(rise, D.StepsWidth, Mathf.Atan(rise / run) * Mathf.Rad2Deg, 0f, D.StepsRailHeight, D.StepsRailThick);
+                }
+                return _steps;
+            }
+        }
+
+        // the stairs frame in the door's own space (side 0, module origin): at the foot on the ground, climbing -Z
+        // towards the door
+        public static readonly Vector3 StepsOrigin = new Vector3(0f, D.FeetBottom, D.StepsFoot);
+        public static readonly Quaternion StepsTurn = Quaternion.Euler(0f, 180f, 0f);
+
+        // the room the steps take, in the door's own space: centre and half extents (rails included, up to the rails'
+        // top over the threshold)
+        public static void StepsVolume(out Vector3 centre, out Vector3 half)
+        {
+            float y0 = D.FeetBottom, y1 = D.FloorTop + D.StepsRailHeight;
+            centre = new Vector3(0f, (y0 + y1) / 2f, (D.DoorThresholdOuter + D.StepsFoot) / 2f);
+            half = new Vector3(D.StepsHalfWidth, (y1 - y0) / 2f, (D.StepsFoot - D.DoorThresholdOuter) / 2f);
+        }
+
+        // The steps as a world object of their own (PanelController makes and removes it), NOT under the door: a door
+        // under a module is put on the Viewmodel layer by Constructable.SetupRenderers and lit by the interior sky,
+        // while the steps are outside (Default, the biome's sky, like the membrane blocker). Never saved. The art is
+        // MB_DoorSteps when the kit has it, else plain boxes; the colliders always come from the layout: the ramp (a
+        // walk surface, as the Stairs' flights) and the two rails.
+        public static GameObject BuildSteps(string name)
+        {
+            var root = new GameObject(name);
+            root.SetActive(false);
+            bool art = ModuleParts.HasArt(ModuleParts.DoorSteps);
+            if (art)
+                ModuleParts.Create(ModuleParts.DoorSteps, root.transform, 0, out _);
+            var frame = new GameObject("StepsFrame").transform;
+            frame.SetParent(root.transform, false);
+            frame.localPosition = StepsOrigin;
+            frame.localRotation = StepsTurn;
+            var layout = StepsLayout;
+            if (!art)
+                ModuleParts.PlainStairs(layout, StairsLayout.PartStairs, frame);
+            foreach (var box in layout.Boxes)
+            {
+                var go = new GameObject("Collider" + box.Name);
+                go.transform.SetParent(frame, false);
+                go.transform.localPosition = box.Centre;
+                go.transform.localRotation = box.Rotation;
+                go.AddComponent<BoxCollider>().size = box.Size;
+            }
+            foreach (var t in root.GetComponentsInChildren<Transform>(true))
+                t.gameObject.layer = LayerID.Default;
+            var sky = root.AddComponent<SkyApplier>();
+            sky.renderers = root.GetComponentsInChildren<Renderer>(true);
+            sky.anchorSky = Skies.Auto;
+            return root;
+        }
+
         private static void Box(Transform parent, string name, Vector3 center, Vector3 size)
         {
             var go = new GameObject(name);

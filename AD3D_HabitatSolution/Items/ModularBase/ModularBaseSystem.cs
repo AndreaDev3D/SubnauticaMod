@@ -320,6 +320,11 @@ namespace AD3D_HabitatSolution.ModularBase
         public const float DoorHalfWidth = 0.7f, DoorBottom = 0.30f, DoorTop = 2.40f, Membrane = 2.40f;
         public const float MembraneBulge = 0.12f;    // outward from the membrane plane
         public const float DoorCollarOuter = 2.60f, DoorThresholdOuter = 2.95f;   // the most the door may reach outside
+        // the Bubble Door's steps (MB_DoorSteps, side 0) for a module on the ground: a ramp from the threshold's outer
+        // edge (DoorThresholdOuter, floor level) down to the ground under the feet (FeetBottom) at StepsFoot, StepsWidth
+        // between the grab rails; the rails are StepsRailThick thick and StepsRailHeight over the walk surface
+        public const float StepsFoot = 4.20f, StepsWidth = 1.40f, StepsRailThick = 0.06f, StepsRailHeight = 0.90f;
+        public const float StepsHalfWidth = StepsWidth / 2f + StepsRailThick;
         public const float ConnectionHalfWidth = 1.5f, ConnectionTop = 2.70f;
 
         // the player counts as inside a module while his position is in this box (per side: up to the membrane plane,
