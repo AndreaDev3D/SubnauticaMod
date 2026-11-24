@@ -9,9 +9,10 @@ using D = AD3D_HabitatSolution.ModularBase.Dims;
 namespace AD3D_HabitatSolution.ModularBase
 {
     // One Habitat Module. Each module is its own SubRoot with its own PowerRelay (see HabitatSystem for why); the
-    // habitat it belongs to is worked out by HabitatSystem from the grid and handed to it (Habitat, Neighbour, Panels,
-    // Sides). This class keeps the module's own things in step with that: the shell colliders, the visible wall parts,
-    // the water clip, the lights, the sky, the power pool, the furniture's "inside" flag, and the rules for removing it.
+    // habitat it belongs to is worked out by HabitatSystem from the grid and handed to it (Habitat, neighbours, panels,
+    // fittings, sides, corners, slabs). This class keeps the module's own things in step with that: the shell
+    // colliders, the visible parts, the water clip, the lights, the sky, the power pool, the furniture's "inside" flag,
+    // and the rules for removing it.
     //
     // Unity note: Constructable.SetState disables every MonoBehaviour on the root while the module is not finished, so
     // Update and Start run only on a finished module; OnConstructedChanged and CanDeconstruct are called either way.
@@ -26,18 +27,32 @@ namespace AD3D_HabitatSolution.ModularBase
         public Constructable Constructable;
         public SkyApplier Sky;
         public Transform Model;
-        public GameObject[] Solid;
-        public GameObject[] Connection;
+        public GameObject[] Posts, StubLow, StubHigh;           // per corner (StubHigh null when the kit's stub is one part)
+        public GameObject[] Frames, JointLow, JointHigh, Solid;  // per side (JointHigh null when the joint is one part)
+        public GameObject[] Edges;                               // per side, the slab-edge cap (kit only), may be null
+        public GameObject FloorArt, RoofArt;
+        public GameObject PlateCorner, PlateCeiling;
+        public GameObject[] PlatesOutside;
         public GameObject Feet;
         public GameObject Lights;
         public GameObject BuildTarget;
         public HabitatPowerPool Pool;
 
-        // set by HabitatSystem.Recompute
+        // set by HabitatSystem.Recompute (finished neighbours only)
         [NonSerialized] public Habitat Habitat;
         [NonSerialized] public readonly ModuleController[] Neighbour = new ModuleController[4];
+        [NonSerialized] public ModuleController Above, Below;
         [NonSerialized] public readonly PanelController[] Panels = new PanelController[4];
+        [NonSerialized] public readonly FittingController[] ArchOn = new FittingController[4];   // any state
+        [NonSerialized] public FittingController FloorFitting;   // this module's Ladder Hatch or Open Floor (any state)
+        [NonSerialized] public FittingController RoofFitting;    // the one of the module above
+        [NonSerialized] public readonly List<FittingController> Dividers = new List<FittingController>();       // on this module (own and shared), any state
+        [NonSerialized] public readonly List<FittingController> ShellDividers = new List<FittingController>();  // owned and finished: in this shell
+        [NonSerialized] public readonly List<FittingController> SharedFittings = new List<FittingController>(); // another module's, standing on this one
         [NonSerialized] public readonly SideState[] Sides = new SideState[4];
+        [NonSerialized] public readonly bool[] CornerPost = { true, true, true, true };
+        [NonSerialized] public SlabState FloorState, RoofState;
+        [NonSerialized] public int FloorQuadrant = -1, RoofQuadrant = -1;
 
         public HabitatShell Shell { get; private set; }
         public WaterClipProxy Clip { get; private set; }
@@ -45,6 +60,7 @@ namespace AD3D_HabitatSolution.ModularBase
         public string SkyState { get; private set; } = "not set yet";
         public bool InteriorSkyShown { get; private set; }
         public string FeetState { get; private set; } = "not checked";
+        private bool _onGround;
 
         private static Material _clipMaterial;
         private static bool _clipSearchStarted;
@@ -59,12 +75,21 @@ namespace AD3D_HabitatSolution.ModularBase
 
         public bool IsFinished => !_destroyed && Constructable != null && Constructable.constructed;
 
-        public string Id
+        public string FullId
         {
             get
             {
                 var identifier = GetComponent<PrefabIdentifier>();
-                return identifier != null && !string.IsNullOrEmpty(identifier.Id) ? identifier.Id.Substring(0, Math.Min(8, identifier.Id.Length)) : "(no id)";
+                return identifier != null && !string.IsNullOrEmpty(identifier.Id) ? identifier.Id : "";
+            }
+        }
+
+        public string Id
+        {
+            get
+            {
+                var id = FullId;
+                return id.Length > 0 ? id.Substring(0, Math.Min(8, id.Length)) : "(no id)";
             }
         }
 
@@ -99,7 +124,7 @@ namespace AD3D_HabitatSolution.ModularBase
             if (BuildTarget != null)
                 BuildTarget.SetActive(false);
             HabitatSystem.MarkDirty();
-            ModularBaseSystem.Log($"module {Id} started at {transform.position}, yaw {transform.eulerAngles.y:0}, finished {IsFinished}, loading {WaitScreen.IsWaiting}, feet {FeetState}");
+            ModularBaseSystem.Log($"module {Id} started at {transform.position}, yaw {transform.eulerAngles.y:0}, finished {IsFinished}, loading {WaitScreen.IsWaiting}, ground {FeetState}");
         }
 
         private void OnDestroy()
@@ -153,13 +178,13 @@ namespace AD3D_HabitatSolution.ModularBase
             return Mathf.Abs(local.x) < D.Half + margin && Mathf.Abs(local.z) < D.Half + margin && local.y > -margin && local.y < D.Storey + margin;
         }
 
-        // would this module, once finished, be part of a habitat with a finished Bubble Door (through a finished neighbour)?
-        public bool WouldHaveADoor()
+        // Would this module, once finished, give the player a way out? Through its finished neighbours on the same
+        // storey (every shared side is open), whose part of the habitat reaches a finished Bubble Door. A module stacked
+        // on another has a solid slab under it until a Ladder Hatch is built: no way out that way.
+        public bool WouldHaveAWayOut()
         {
-            if (Habitat != null && Habitat.FinishedDoors() > 0)
-                return true;
             foreach (var n in All)
-                if (n != null && n != this && n.IsFinished && n.Habitat != null && n.Habitat.FinishedDoors() > 0 && HabitatSystem.NeighbourSide(this, n) >= 0)
+                if (n != null && n != this && n.IsFinished && HabitatSystem.NeighbourSide(this, n) >= 0 && HabitatSystem.ReachesDoor(n))
                     return true;
             return false;
         }
@@ -224,28 +249,65 @@ namespace AD3D_HabitatSolution.ModularBase
             return reason == null;
         }
 
+        // any module standing on this one, finished or not
+        public ModuleController ModuleOnTop()
+        {
+            var up = transform.TransformPoint(new Vector3(0f, D.Storey, 0f));
+            foreach (var m in All)
+                if (m != null && m != this && (m.transform.position - up).sqrMagnitude < 0.25f)
+                    return m;
+            return null;
+        }
+
+        // what has to go before the module: its own children (furniture, panels, fittings) and the fittings of another
+        // module that stand on it (an arch on a shared side, an inner wall on a shared module line)
+        public int ThingsToRemove(out string what)
+        {
+            var pieces = Pieces();
+            int count = pieces.Count;
+            int fittings = 0;
+            foreach (var p in pieces)
+                if (p.GetComponent<FittingController>() != null)
+                    fittings++;
+            foreach (var f in SharedFittings)
+                if (f != null)
+                {
+                    count++;
+                    fittings++;
+                }
+            what = fittings > 0 ? "furniture, windows, doors, inner walls, arches, ladders" : "furniture, windows, doors";
+            return count;
+        }
+
         private string WhyNotRemovable()
         {
             var player = Player.main;
-            // the way out of a habitat with no door: the player may take down the module he is in (it opens to the sea)
-            bool noDoor = IsFinished && Habitat != null && Habitat.FinishedDoors() == 0;
+            // the way out of a part with no door: the player may take down the module he is in (it opens to the sea),
+            // even with a module stacked on it (when in doubt, the player gets out)
+            bool sealedIn = IsFinished && HabitatSystem.PlayerModule == this && !HabitatSystem.ReachesDoor(this);
+            if (!sealedIn)
+            {
+                var top = ModuleOnTop();
+                if (top != null)
+                    return $"Module {top.Id} stands on this one: remove it first";
+            }
             if (player != null)
             {
                 var pos = player.transform.position;
-                if (!noDoor && (player.currentSub == Sub || Contains(pos, 0.3f)))
+                if (!sealedIn && (player.currentSub == Sub || Contains(pos, 0.3f)))
                     return "Leave this module before removing it";
                 for (int s = 0; s < 4; s++)
                 {
-                    if (Sides[s] != SideState.Connection)
+                    if (Sides[s] != SideState.Arch)
                         continue;
                     var local = Quaternion.Inverse(D.SideRotation(s)) * transform.InverseTransformPoint(pos);
                     if (Mathf.Abs(local.x) < D.Post && local.z > 1.6f && local.z < 3.4f && local.y > -0.5f && local.y < D.RoofTop)
-                        return "Step out of the connection first: its wall would close on you";
+                        return "Step out of the arch first: its wall would close on you";
                 }
             }
-            var pieces = Pieces();
-            if (pieces.Count > 0)
-                return $"Remove the {pieces.Count} thing(s) in this module first (furniture, windows, doors)";
+            int count = ThingsToRemove(out string what);
+            if (count > 0)
+                return $"Remove the {count} thing(s) in this module first ({what})";
             if (player != null && !HabitatSystem.PlayerKeepsAWayOut(this))
                 return "Removing this module would leave you with no way out: build a Bubble Door in your part of the habitat first";
             return null;
@@ -318,19 +380,52 @@ namespace AD3D_HabitatSolution.ModularBase
 
         // ---------------------------------------------------------------- what the habitat decided
 
-        // called by HabitatSystem.Recompute with Sides filled in
-        public void ApplySides()
+        private static void Show(GameObject go, bool on)
         {
+            if (go != null && go.activeSelf != on)
+                go.SetActive(on);
+        }
+
+        // called by HabitatSystem.Recompute with Sides, CornerPost and the slab states filled in (an unfinished module
+        // looks like a lone one: every side solid, every corner a post, both slabs solid)
+        public void ApplyLayout()
+        {
+            bool finished = IsFinished;
+            bool floorOpen = finished && FloorState == SlabState.Open, roofOpen = finished && RoofState == SlabState.Open;
             for (int s = 0; s < 4; s++)
             {
-                var state = IsFinished ? Sides[s] : SideState.Solid;
-                if (Solid != null && Solid[s] != null)
-                    Solid[s].SetActive(state == SideState.Solid);
-                if (Connection != null && Connection[s] != null)
-                    Connection[s].SetActive(state == SideState.Connection);
-                if (Shell != null)
-                    Shell.SetSide(s, state);
+                var state = finished ? Sides[s] : SideState.Solid;
+                bool open = state == SideState.Open;
+                Show(Frames?[s], !open);
+                Show(Solid?[s], state == SideState.Solid);
+                bool split = JointHigh != null && JointHigh[s] != null;
+                Show(JointLow?[s], open && !floorOpen && (split || !roofOpen));
+                if (split)
+                    Show(JointHigh[s], open && !roofOpen);
+                // the cap on the edge of a removed floor, where the neighbour keeps its own
+                var n = Neighbour[s];
+                Show(Edges?[s], finished && open && floorOpen && n != null && n.FloorState != SlabState.Open);
+                Show(PlatesOutside?[s], state == SideState.Solid || state == SideState.Window || state == SideState.Door);
             }
+            for (int k = 0; k < 4; k++)
+            {
+                bool post = !finished || CornerPost[k];
+                Show(Posts?[k], post);
+                bool split = StubHigh != null && StubHigh[k] != null;
+                Show(StubLow?[k], !post && !floorOpen && (split || !roofOpen));
+                if (split)
+                    Show(StubHigh[k], !post && !roofOpen);
+            }
+            // the floor and the roof: drawn by the Ladder Hatch (with its opening) while one exists, gone with an Open Floor
+            bool floorFitting = finished && FloorFitting != null && (FloorFitting.Kind == FittingKind.Ladder || (FloorFitting.IsFinished && Below != null));
+            bool roofFitting = finished && RoofFitting != null && (RoofFitting.Kind == FittingKind.Ladder || RoofFitting.IsFinished);
+            Show(FloorArt, !floorFitting);
+            Show(RoofArt, !roofFitting);
+            Show(PlateCorner, !finished || CornerPost[2]);
+            Show(PlateCeiling, !roofOpen);
+            Show(Feet, _onGround && Below == null);
+            if (Shell != null)
+                Shell.Rebuild();
             FitClip();
         }
 
@@ -339,11 +434,12 @@ namespace AD3D_HabitatSolution.ModularBase
             if (Shell != null || !IsFinished)
                 return;
             Shell = HabitatShell.Create(this);
-            ApplySides();
+            HabitatSystem.MarkDirty();
+            Shell.Rebuild(true);
         }
 
-        // how far the inside reaches towards each side: the cell face at a connection, else the membrane / skin plane
-        public float Reach(int side) => Sides[side] == SideState.Connection ? D.Half : D.Membrane;
+        // how far the inside reaches towards each side: the cell face where the side is shared, else the membrane / skin plane
+        public float Reach(int side) => Sides[side] == SideState.Open || Sides[side] == SideState.Arch ? D.Half : D.Membrane;
 
         public bool Contains(Vector3 world, float margin)
         {
@@ -359,7 +455,7 @@ namespace AD3D_HabitatSolution.ModularBase
         // the side of this module that faces a point (in module space, by the larger horizontal coordinate)
         public int SideToward(Vector3 world) => D.SideOf(transform.InverseTransformPoint(world));
 
-        // direct children with a saved identity: furniture, items, panels
+        // direct children with a saved identity: furniture, items, panels, fittings
         public List<Transform> Pieces()
         {
             var list = new List<Transform>();
@@ -370,12 +466,13 @@ namespace AD3D_HabitatSolution.ModularBase
         }
 
         // Furniture: Builder.TryPlace marks a piece "inside" only in a base or the Cyclops (SetIsInside(isBase ||
-        // isCyclops)), and it parents to the module the player stands in, which may not be the one the piece stands in.
+        // isCyclops)), and it parents to the module the player stands in, which may not be the one the piece stands in
+        // (another module of the habitat, or the storey above or below across an Open Floor).
         private void ScanPieces()
         {
             foreach (var piece in Pieces())
             {
-                if (piece.GetComponent<PanelController>() != null)
+                if (piece.GetComponent<PanelController>() != null || piece.GetComponent<FittingController>() != null)
                     continue;
                 var constructable = piece.GetComponent<Constructable>();
                 bool marked = false;
@@ -425,7 +522,7 @@ namespace AD3D_HabitatSolution.ModularBase
             }
         }
 
-        // a module on the ground shows its feet; one standing on another or over a drop does not
+        // a module on the ground shows its feet; one standing on another (Below) or over a drop does not
         private void CheckFeet()
         {
             if (Feet == null)
@@ -441,8 +538,9 @@ namespace AD3D_HabitatSolution.ModularBase
                 what = $"'{hit.collider.name}' {hit.distance:0.00} m below";
                 break;
             }
-            Feet.SetActive(ground);
-            FeetState = (ground ? "shown: " : "hidden: ") + what;
+            _onGround = ground;
+            Feet.SetActive(ground && Below == null);
+            FeetState = (ground ? "ground: " : "no ground: ") + what;
         }
 
         // ---------------------------------------------------------------- sky
@@ -487,6 +585,12 @@ namespace AD3D_HabitatSolution.ModularBase
             foreach (var panel in Panels)
                 if (panel != null)
                     panel.SetSky(sky);
+            foreach (var piece in Pieces())
+            {
+                var fitting = piece.GetComponent<FittingController>();
+                if (fitting != null)
+                    fitting.SetSky(sky);
+            }
         }
 
         // ---------------------------------------------------------------- water clip
@@ -519,15 +623,17 @@ namespace AD3D_HabitatSolution.ModularBase
             ClipState = $"made ({ClipMaterialSource})";
         }
 
-        // the inside only, up to the membrane plane at a door, to the cell face at a connection
+        // The inside only: up to the membrane plane at a door, to the cell face where the side is shared (the
+        // neighbour's clip begins there: one continuous clip through the joint), and through the slab where it is open.
         private void FitClip()
         {
             if (Clip == null)
                 return;
             float zp = Reach(0), xp = Reach(1), zn = Reach(2), xn = Reach(3);
+            float y0 = FloorState == SlabState.Open ? 0f : D.FloorTop, y1 = RoofState == SlabState.Open ? D.RoofTop : D.Ceiling;
             var t = Clip.transform;
-            var position = new Vector3((xp - xn) / 2f, (D.FloorTop + D.Ceiling) / 2f, (zp - zn) / 2f);
-            var scale = new Vector3(xp + xn, D.Ceiling - D.FloorTop, zp + zn);
+            var position = new Vector3((xp - xn) / 2f, (y0 + y1) / 2f, (zp - zn) / 2f);
+            var scale = new Vector3(xp + xn, y1 - y0, zp + zn);
             if (t.localPosition != position || t.localScale != scale)
             {
                 t.localPosition = position;
@@ -596,16 +702,27 @@ namespace AD3D_HabitatSolution.ModularBase
             return $"Power {Relay.GetPower():0}/{max:0} ({status})" + (max <= 0f ? ", no generator linked" : "") +
                 (status == PowerSystem.Status.Offline ? ", air OFF" : ", air on");
         }
+
+        public string LayoutLine()
+        {
+            var corners = new string[4];
+            for (int k = 0; k < 4; k++)
+                corners[k] = $"{k}:{(CornerPost[k] ? "post" : "stub")}";
+            return $"corners {string.Join(" ", corners)}; floor {FloorState}{(FloorState == SlabState.Hatch ? " q" + FloorQuadrant : "")}, " +
+                $"roof {RoofState}{(RoofState == SlabState.Hatch ? " q" + RoofQuadrant : "")}; below {(Below != null ? Below.Id : "none")}, above {(Above != null ? Above.Id : "none")}; " +
+                $"dividers {Dividers.Count} ({ShellDividers.Count} in this shell)";
+        }
     }
 
     // On the module's BuildTarget (a child, live only while the module is unfinished). A module must not be finished
-    // around the player when its habitat would have no Bubble Door: he would be walled in. Constructable.Construct
-    // calls SetState(true) inside the same call in which constructedAmount reaches 1, and there is no hook to refuse
-    // that without a patch, so this holds the amount from LateUpdate at a point far below the end: just past the last
+    // around the player when it would give him no way out (no Bubble Door reached through its finished neighbours on
+    // the same storey; a stacked module's slab is solid): he would be walled in. Constructable.Construct calls
+    // SetState(true) inside the same call in which constructedAmount reaches 1, and there is no hook to refuse that
+    // without a patch, so this holds the amount from LateUpdate at a point far below the end: just past the last
     // resource boundary. Construct takes resource k when CeilToInt(amount x count) changes, so any amount above
     // (count - 1) / count has already paid for everything; holding there never takes or returns a resource twice, and
     // the builder's step would have to exceed 1 / count - 0.02 (0.48 for the module's two Titanium) in ONE frame to
-    // finish anyway. Only the fastbuild cheat does that; the no-door removal valve (WhyNotRemovable) covers it.
+    // finish anyway. Only the fastbuild cheat does that; the no-way-out removal valve (WhyNotRemovable) covers it.
     public class BuildGuard : MonoBehaviour
     {
         public ModuleController Module;
@@ -644,7 +761,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 _holding = false;
                 return;
             }
-            bool hold = Module.PlayerInCell(0.3f) && !Module.WouldHaveADoor();
+            bool hold = Module.PlayerInCell(0.3f) && !Module.WouldHaveAWayOut();
             if (!hold)
             {
                 if (_holding)
@@ -655,12 +772,12 @@ namespace AD3D_HabitatSolution.ModularBase
             c.constructedAmount = hold0;
             _lastAmount = c.constructedAmount;
             if (!_holding)
-                ModularBaseSystem.Log($"module {Module.Id}: held at {hold0:0.00} of the build: the player stands in its cell and the habitat it would join has no Bubble Door");
+                ModularBaseSystem.Log($"module {Module.Id}: held at {hold0:0.00} of the build: the player stands in its cell and it would give him no way out");
             _holding = true;
             if (Time.time >= _nextMessage)
             {
                 _nextMessage = Time.time + 4f;
-                ErrorMessage.AddMessage("Step out of the module's space to finish it: it has no Bubble Door yet, so it would close you in");
+                ErrorMessage.AddMessage("Step out of the module's space to finish it: it would close you in with no way out");
             }
         }
     }

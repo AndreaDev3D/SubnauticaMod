@@ -10,8 +10,10 @@ namespace AD3D_HabitatSolution.ModularBase
     //
     //   Habitat_Module    PrefabIdentifier, TechTag, LargeWorldEntity(Global), Constructable, ConstructableBounds,
     //                     SkyApplier (every part), LiveMixin, BehaviourLOD, PowerRelay, SubRoot, ModuleController
-    //     Model           Constructable.model: frame, feet, floor, roof, per side a solid wall and a connection
-    //                     (one of the two shown), and the control plates (the module's only colliders)
+    //     Model           Constructable.model: the revision 3 kit parts, each shown or hidden by what the habitat
+    //                     decides (ModuleController.ApplyLayout): per corner a post or a stub (low and high halves),
+    //                     per side the side frame, the open joint (low and high halves), the solid wall, the slab-edge
+    //                     cap; feet, floor, roof; and the control plates (the module's only colliders)
     //     BuildTarget     a trigger on the Useable layer covering the cell, live only while the module is unfinished,
     //                     so the builder can aim at it (also from inside the neighbour it is built against)
     //     Lights          two point lights, on while the habitat has power
@@ -32,36 +34,58 @@ namespace AD3D_HabitatSolution.ModularBase
             PrefabUtils.AddBasicComponents(root, classId, techType, LargeWorldEntity.CellLevel.Global);
 
             var model = Child(root.transform, "Model");
-            ModuleParts.Create(ModuleParts.Frame, model, -1, out bool frameArt);
             var feet = ModuleParts.Create(ModuleParts.Feet, model, -1, out _);
-            ModuleParts.Create(ModuleParts.Floor, model, -1, out _);
-            ModuleParts.Create(ModuleParts.Roof, model, -1, out _);
+            var floor = ModuleParts.Create(ModuleParts.Floor, model, -1, out _);
+            var roof = ModuleParts.Create(ModuleParts.Roof, model, -1, out _);
+            // the joint and the stub in two halves when the kit has them (the proposed MB_SideJointLow / High,
+            // MB_PostStubLow / High), else the table's one part as the "low" half and no "high" one
+            bool splitJoint = !ModuleParts.KitInUse || (ModuleParts.HasArt(ModuleParts.SideJointLow) && ModuleParts.HasArt(ModuleParts.SideJointHigh));
+            bool splitStub = !ModuleParts.KitInUse || (ModuleParts.HasArt(ModuleParts.PostStubLow) && ModuleParts.HasArt(ModuleParts.PostStubHigh));
+            var posts = new GameObject[4];
+            var stubLow = new GameObject[4];
+            var stubHigh = new GameObject[4];
+            var frames = new GameObject[4];
+            var jointLow = new GameObject[4];
+            var jointHigh = new GameObject[4];
             var solid = new GameObject[4];
-            var connection = new GameObject[4];
-            for (int s = 0; s < 4; s++)
+            var edges = new GameObject[4];
+            for (int i = 0; i < 4; i++)
             {
-                solid[s] = ModuleParts.Create(ModuleParts.WallSolid, model, s, out _);
-                connection[s] = ModuleParts.Create(ModuleParts.WallConnection, model, s, out _);
-                connection[s].SetActive(false);
+                posts[i] = ModuleParts.Create(ModuleParts.Post, model, i, out _);
+                stubLow[i] = ModuleParts.Create(splitStub ? ModuleParts.PostStubLow : ModuleParts.PostStub, model, i, out _);
+                stubHigh[i] = splitStub ? ModuleParts.Create(ModuleParts.PostStubHigh, model, i, out _) : null;
+                frames[i] = ModuleParts.Create(ModuleParts.SideFrame, model, i, out _);
+                jointLow[i] = ModuleParts.Create(splitJoint ? ModuleParts.SideJointLow : ModuleParts.SideJoint, model, i, out _);
+                jointHigh[i] = splitJoint ? ModuleParts.Create(ModuleParts.SideJointHigh, model, i, out _) : null;
+                solid[i] = ModuleParts.Create(ModuleParts.WallSolid, model, i, out _);
+                edges[i] = ModuleParts.HasArt(ModuleParts.OpenFloorEdge) ? ModuleParts.Create(ModuleParts.OpenFloorEdge, model, i, out _) : null;
+                foreach (var go in new[] { stubLow[i], stubHigh[i], jointLow[i], jointHigh[i], edges[i] })
+                    if (go != null)
+                        go.SetActive(false);
             }
+            bool art = ModuleParts.KitInUse;
 
-            // Control plates, each 0.03 m proud of what it sits on (no ray tie with the shell, no z-fighting).
-            // Inside: on the room face of the corner column at -X/-Z (the column's +X face, x = -1.8, z -2.2 .. -1.8).
-            // Outside: one per face, on the top beam's outer face (2.46) above the band, in the middle of the side, so a
-            // module joined on three sides still has one; between two joined modules it is hidden in the beams' gap,
-            // and it stays inside the cell (front at 2.49).
+            // Control plates, each a little proud of what it sits on (no ray tie with the shell, no z-fighting).
+            // Inside: on the ceiling, in the +X +Z quarter clear of the half lines' inner walls, their node post and any
+            // ladder opening (0.75 .. 1.75 from the middle), so every module has one, upper storeys too; and the old one
+            // on the room face of the corner column at -X/-Z, shown only while that corner keeps its post.
+            // Outside: one per walled side, on the top beam's outer face (2.48) above the band, in the middle of the
+            // side, inside the cell (front at 2.495); hidden on an Open or Arch side.
             const float thick = 0.02f, proud = 0.03f;
-            var plates = new List<ControlPlate>
-            {
-                Plate(model, "PlateInside", new Vector3(-D.Post + proud - thick / 2f, 1.40f, -(D.Post + D.WallInner) / 2f),
-                    Quaternion.LookRotation(Vector3.right), new Vector3(0.26f, 0.45f, thick)),
-            };
+            var plateCorner = Plate(model, "PlateInside", new Vector3(-D.Post + proud - thick / 2f, 1.40f, -(D.Post + D.WallInner) / 2f),
+                Quaternion.LookRotation(Vector3.right), new Vector3(0.26f, 0.45f, thick));
+            var plateCeiling = Plate(model, "PlateCeiling", new Vector3(0.40f, D.Ceiling - 0.015f, 0.40f),
+                Quaternion.LookRotation(Vector3.down, Vector3.forward), new Vector3(0.40f, 0.25f, thick));
+            var plates = new List<ControlPlate> { plateCorner, plateCeiling };
+            var outside = new GameObject[4];
             float beamMiddle = (D.BeamBottom + 3.38f) / 2f;
             for (int s = 0; s < 4; s++)
             {
                 var r = D.SideRotation(s);
-                plates.Add(Plate(model, $"PlateOutside{s}", r * new Vector3(0f, beamMiddle, D.BeamOuter + proud - thick / 2f), r,
-                    new Vector3(0.60f, 0.22f, thick)));
+                var plate = Plate(model, $"PlateOutside{s}", r * new Vector3(0f, beamMiddle, D.BeamOuter + 0.005f), r,
+                    new Vector3(0.60f, 0.22f, thick));
+                plates.Add(plate);
+                outside[s] = plate.gameObject;
             }
 
             var buildTarget = Child(root.transform, "BuildTarget");
@@ -136,8 +160,19 @@ namespace AD3D_HabitatSolution.ModularBase
             controller.Constructable = constructable;
             controller.Sky = sky;
             controller.Model = model;
+            controller.Posts = posts;
+            controller.StubLow = stubLow;
+            controller.StubHigh = stubHigh;
+            controller.Frames = frames;
+            controller.JointLow = jointLow;
+            controller.JointHigh = jointHigh;
             controller.Solid = solid;
-            controller.Connection = connection;
+            controller.Edges = edges;
+            controller.FloorArt = floor;
+            controller.RoofArt = roof;
+            controller.PlateCorner = plateCorner.gameObject;
+            controller.PlateCeiling = plateCeiling.gameObject;
+            controller.PlatesOutside = outside;
             controller.Feet = feet;
             controller.Lights = lights.gameObject;
             controller.BuildTarget = buildTarget.gameObject;
@@ -147,7 +182,8 @@ namespace AD3D_HabitatSolution.ModularBase
             foreach (var plate in plates)
                 plate.Module = controller;
 
-            ModularBaseSystem.Log($"module prefab built ({(frameArt ? "kit art" : "plain boxes")}; {ModuleParts.KitState})");
+            ModularBaseSystem.Log($"module prefab built ({(art ? "kit art" : "plain boxes")}; joint {(splitJoint ? "in two halves" : "one part")}, " +
+                $"stub {(splitStub ? "in two halves" : "one part")}; {ModuleParts.KitState})");
             return root;
         }
 

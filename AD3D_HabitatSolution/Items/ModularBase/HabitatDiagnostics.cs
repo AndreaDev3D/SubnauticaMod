@@ -63,10 +63,11 @@ namespace AD3D_HabitatSolution.ModularBase
                 }
                 sb.AppendLine($"  kit: {ModuleParts.KitState}; clip material: {ModuleController.ClipMaterialSource}; last snap: {BuilderSnap.LastResult}");
 
-                sb.AppendLine($"  {HabitatSystem.Habitats.Count} habitat(s), {ModuleController.All.Count} module(s), {PanelController.All.Count} panel(s)");
+                sb.AppendLine($"  {HabitatSystem.Habitats.Count} habitat(s), {ModuleController.All.Count} module(s), {PanelController.All.Count} panel(s), {FittingController.All.Count} fitting(s)");
                 foreach (var habitat in HabitatSystem.Habitats)
                 {
-                    sb.AppendLine($"  {habitat.Name}: modules {habitat.Members}; {habitat.Joins} join(s); doors {Ids(habitat.Doors)}; windows {Ids(habitat.Windows)}");
+                    sb.AppendLine($"  {habitat.Name}: modules {habitat.Members}; {habitat.Joins} join(s), {habitat.Stacks} stacked; doors {Ids(habitat.Doors)}; windows {Ids(habitat.Windows)}; " +
+                        $"{habitat.Fittings.Count} fitting(s)");
                     float total = 0f, totalMax = 0f;
                     var sources = new List<string>();
                     foreach (var m in habitat.Modules)
@@ -87,8 +88,12 @@ namespace AD3D_HabitatSolution.ModularBase
                         $"{(m.Habitat != null ? m.Habitat.Name : "no habitat")}, parent '{(m.transform.parent != null ? m.transform.parent.name : "none")}'");
                     var sides = new List<string>();
                     for (int s = 0; s < 4; s++)
-                        sides.Add($"{s}:{m.Sides[s]}" + (m.Neighbour[s] != null ? $"->{m.Neighbour[s].Id}" : "") + (m.Panels[s] != null ? $"[{m.Panels[s].Name} {m.Panels[s].Id}{(m.Panels[s].IsFinished ? "" : " unfinished")}]" : ""));
-                    sb.AppendLine($"    sides {string.Join("  ", sides)}; shell {(m.Shell != null ? "made" : "none")}");
+                        sides.Add($"{s}:{m.Sides[s]}" + (m.Neighbour[s] != null ? $"->{m.Neighbour[s].Id}" : "") + (m.Panels[s] != null ? $"[{m.Panels[s].Name} {m.Panels[s].Id}{(m.Panels[s].IsFinished ? "" : " unfinished")}]" : "") +
+                            (m.ArchOn[s] != null ? $"[arch {m.ArchOn[s].Id}{(m.ArchOn[s].IsFinished ? "" : " unfinished")}]" : ""));
+                    sb.AppendLine($"    sides {string.Join("  ", sides)}; shell {(m.Shell != null ? $"{m.Shell.Pieces} collider(s)" : "none")}");
+                    sb.AppendLine($"    {m.LayoutLine()}; floor fitting {(m.FloorFitting != null ? $"{m.FloorFitting.Name} {m.FloorFitting.Id}" : "none")}; " +
+                        $"standing on it from other modules: {(m.SharedFittings.Count > 0 ? string.Join(", ", m.SharedFittings.Select(f => $"{f.Name} {f.Id}")) : "none")}; " +
+                        $"way to a door {(m.IsFinished ? HabitatSystem.ReachesDoor(m).ToString() : "-")}");
                     var own = HabitatPowerPool.OwnSources(m.Relay);
                     float poolPower = m.Pool != null ? m.Pool.GetPower() : 0f, poolMax = m.Pool != null ? m.Pool.GetMaxPower() : 0f;
                     sb.AppendLine($"    {m.PowerLine()}; own generators: {(own.Count > 0 ? string.Join(", ", own.Select(o => $"{SourceName(o)} {o.GetPower():0}/{o.GetMaxPower():0}")) : "none")}; " +
@@ -109,6 +114,14 @@ namespace AD3D_HabitatSolution.ModularBase
                     sb.AppendLine($"  {p.Name} {p.Id} at {p.transform.position}: module {(p.Module != null ? p.Module.Id : "NONE")} side {p.Side}, {(p.IsFinished ? "finished" : "UNFINISHED")}, " +
                         $"parent '{(p.transform.parent != null ? p.transform.parent.name : "none")}'" +
                         (p.Kind == PanelKind.Door ? $", membrane blocker {(p.Blocker != null ? "made" : "none")}, player motor collider ignores applied {p.IgnoredPlayerColliders} time(s)" : ""));
+                }
+
+                foreach (var f in FittingController.All)
+                {
+                    if (f == null)
+                        continue;
+                    sb.AppendLine($"  {f.Name} {f.Id} at {f.transform.position}: {f.Slot}, {(f.IsFinished ? "finished" : "UNFINISHED")}, parent '{(f.transform.parent != null ? f.transform.parent.name : "none")}'" +
+                        (f.IsDivider ? $", tail {f.ShowTail}, node posts near {f.ShowNearPost} far {f.ShowFarPost}" : ""));
                 }
             }
             catch (Exception ex)

@@ -10,12 +10,14 @@ using static CraftData;
 
 namespace AD3D_HabitatSolution.ModularBase
 {
-    // The modular base (docs/modular-base.md): Habitat Modules on a 5 m grid that join into one habitat, and Window and
-    // Bubble Door panels placed on a module's wall slots. Subnautica only. Plugin.cs registers it from one marked block.
+    // The modular base (docs/modular-base.md): Habitat Modules on a 5 m grid that join into one open habitat, side by
+    // side and stacked, Window and Bubble Door panels on a module's outer sides, and the fittings inside (Module Arch,
+    // Inner Wall, Inner Door, Ladder Hatch, Open Floor). Subnautica only. Plugin.cs registers it from one marked block.
     //
     // Files: ModularBaseSystem (registration, sizes, log), ModuleParts (the kit art or plain boxes of the same sizes),
-    // ModulePrefab / PanelPrefab (the three buildables), ModuleController / PanelController (one per object),
-    // HabitatSystem (joins, the player's current sub, the door crossings), HabitatShell (the walls the player touches),
+    // ModulePrefab / PanelPrefab / FittingPrefab (the buildables), ModuleController / PanelController /
+    // FittingController (one per object), HabitatSystem (joins, sides, corners, slabs, dividers, the player's current
+    // sub, the door crossings), HabitatShell (the colliders the player touches),
     // HabitatPowerPool (one power level per habitat), BuilderSnap (the only Harmony patch: where the ghost goes),
     // ControlPlate (the module's status plate and deconstruction target), HabitatDiagnostics (the log reports).
     // Every log line starts with "[ModularBase]".
@@ -24,15 +26,25 @@ namespace AD3D_HabitatSolution.ModularBase
         public const string ModuleClassId = "Habitat_Module";
         public const string WindowClassId = "Habitat_ModuleWindow";
         public const string DoorClassId = "Habitat_ModuleDoor";
+        public const string ArchClassId = "Habitat_ModuleArch";
+        public const string InnerWallClassId = "Habitat_ModuleInnerWall";
+        public const string InnerDoorClassId = "Habitat_ModuleInnerDoor";
+        public const string LadderClassId = "Habitat_ModuleLadder";
+        public const string OpenFloorClassId = "Habitat_ModuleOpenFloor";
 
         public static TechType ModuleType { get; private set; }
         public static TechType WindowType { get; private set; }
         public static TechType DoorType { get; private set; }
+        public static TechType ArchType { get; private set; }
+        public static TechType InnerWallType { get; private set; }
+        public static TechType InnerDoorType { get; private set; }
+        public static TechType LadderType { get; private set; }
+        public static TechType OpenFloorType { get; private set; }
 
         public static void Register()
         {
             ModuleType = RegisterPiece(ModuleClassId, "Habitat Module",
-                "A 5 x 5 m room of the modular habitat. Place it beside another module, from outside or from inside (aim at a solid wall), and the two open into one habitat with one air supply and one power level. Build a Bubble Door on a wall to get in.",
+                "A 5 x 5 m room of the modular habitat. Place it beside another module (aim at a solid wall, from outside or inside) and the two become one open room, with one air supply and one power level; aim at a roof or a ceiling to stack it on top. Build a Bubble Door on a wall to get in.",
                 new List<Ingredient> { new Ingredient(TechType.Titanium, 2) }, TechType.BaseRoom,
                 (id, type) => ModulePrefab.Build(id, type));
             WindowType = RegisterPiece(WindowClassId, "Module Window",
@@ -43,10 +55,45 @@ namespace AD3D_HabitatSolution.ModularBase
                 "A walk-through entrance for a solid wall of a Habitat Module: an open doorway closed by a membrane that keeps the sea out. Swim in, walk out.",
                 new List<Ingredient> { new Ingredient(TechType.Titanium, 1) }, TechType.BaseHatch,
                 (id, type) => PanelPrefab.Build(id, type, PanelKind.Door));
+            ArchType = RegisterPiece(ArchClassId, "Module Arch",
+                "An arched opening between two joined Habitat Modules, where the side is open. Aim at the floor or the ceiling at the joint; remove it with the builder to open the side again.",
+                new List<Ingredient> { new Ingredient(TechType.Titanium, 1) }, TechType.BaseConnector,
+                (id, type) => FittingPrefab.Build(id, type, FittingKind.Arch));
+            InnerWallType = RegisterPiece(InnerWallClassId, "Inner Wall",
+                "A 2.5 m inner wall for a habitat, on the line between two modules or through the middle of one. Aim at the floor where it goes.",
+                new List<Ingredient> { new Ingredient(TechType.Titanium, 1) }, TechType.BasePartition,
+                (id, type) => FittingPrefab.Build(id, type, FittingKind.InnerWall));
+            InnerDoorType = RegisterPiece(InnerDoorClassId, "Inner Door",
+                "A 2.5 m inner wall with a sliding door that opens by itself as you come near.",
+                new List<Ingredient> { new Ingredient(TechType.Titanium, 1), new Ingredient(TechType.CopperWire, 1) }, TechType.BasePartitionDoor,
+                (id, type) => FittingPrefab.Build(id, type, FittingKind.InnerDoor));
+            LadderType = RegisterPiece(LadderClassId, "Ladder Hatch",
+                "A 1 x 1 m opening with a ladder between a module and the one stacked on it. Aim at the floor of the upper module or the ceiling of the lower one: it takes the quarter you aim at.",
+                new List<Ingredient> { new Ingredient(TechType.Titanium, 1) }, TechType.BaseLadder,
+                (id, type) => FittingPrefab.Build(id, type, FittingKind.Ladder));
+            OpenFloorType = RegisterPiece(OpenFloorClassId, "Open Floor",
+                "Takes out the floor between a module and the one stacked on it: one tall room. Remove it with the builder to put the floor back.",
+                new List<Ingredient> { new Ingredient(TechType.Titanium, 1) }, TechType.BaseFoundation,
+                (id, type) => FittingPrefab.Build(id, type, FittingKind.OpenFloor));
             TestBoxStub.Register();
             BuilderSnap.Apply();
-            Log($"registered {ModuleClassId} ({ModuleType}), {WindowClassId} ({WindowType}), {DoorClassId} ({DoorType}) in the Habitat Builder > Exterior modules; " +
-                $"the stage 1 test box ({TestBoxStub.ClassId}) is a stub that removes itself from old saves");
+            Log($"registered {ModuleClassId} ({ModuleType}), {WindowClassId} ({WindowType}), {DoorClassId} ({DoorType}), {ArchClassId} ({ArchType}), " +
+                $"{InnerWallClassId} ({InnerWallType}), {InnerDoorClassId} ({InnerDoorType}), {LadderClassId} ({LadderType}), {OpenFloorClassId} ({OpenFloorType}) " +
+                $"in the Habitat Builder > Exterior modules; the stage 1 test box ({TestBoxStub.ClassId}) is a stub that removes itself from old saves");
+        }
+
+        public static bool IsFitting(TechType type, out FittingKind kind)
+        {
+            kind = FittingKind.Arch;
+            if (type == TechType.None)
+                return false;
+            if (type == ArchType) kind = FittingKind.Arch;
+            else if (type == InnerWallType) kind = FittingKind.InnerWall;
+            else if (type == InnerDoorType) kind = FittingKind.InnerDoor;
+            else if (type == LadderType) kind = FittingKind.Ladder;
+            else if (type == OpenFloorType) kind = FittingKind.OpenFloor;
+            else return false;
+            return true;
         }
 
         // The icon: "<classId>.png" from the bundle when it is there, else a borrowed game icon. SpriteManager.Get before
@@ -126,7 +173,7 @@ namespace AD3D_HabitatSolution.ModularBase
             _limited[key] = state;
         }
 
-        public static bool IsOurs(TechType type) => type != TechType.None && (type == ModuleType || type == WindowType || type == DoorType);
+        public static bool IsOurs(TechType type) => type != TechType.None && (type == ModuleType || type == WindowType || type == DoorType || IsFitting(type, out _));
     }
 
     // Sets the borrowed builder icons once the game's sprite atlases have loaded (SpriteManager.hasInitialized).
@@ -170,13 +217,22 @@ namespace AD3D_HabitatSolution.ModularBase
 
     public enum PanelKind { Window, Door }
 
-    // What a module's wall slot holds. Derived every time from the grid and the panels, never saved.
-    public enum SideState { Solid, Connection, Window, Door }
+    // The pieces placed inside a habitat (FittingController): saved as children of the module they belong to.
+    public enum FittingKind { Arch, InnerWall, InnerDoor, Ladder, OpenFloor }
 
-    // The kit's sizes (docs/modular-base.md, "The module kit: dimensions", REVISION 2), in Unity metres. Module space:
-    // origin at the centre of the cell's footprint at the cell's bottom, +Y up (the table's z). A wall slot is described
-    // in its SIDE frame: the slot's outward normal is +Z (the table's -y); side s is the module turned by s quarter turns
-    // about +Y (0 = +Z, 1 = +X, 2 = -Z, 3 = -X).
+    // What a module's side holds. Derived every time from the grid, the panels and the arches, never saved.
+    // Open: shared with a finished neighbour, no wall (revision 3); Arch: shared, with a Module Arch on it.
+    public enum SideState { Solid, Open, Arch, Window, Door }
+
+    // The slab under a module (its floor) or over it (its roof): derived from the upper module's Ladder Hatch or Open Floor.
+    public enum SlabState { Solid, Hatch, Open }
+
+    // The kit's sizes (docs/modular-base.md, "The module kit: dimensions" and "Revision 3"), in Unity metres. Module
+    // space: origin at the centre of the cell's footprint at the cell's bottom, +Y up (the table's z). A wall slot is
+    // described in its SIDE frame: the slot's outward normal is +Z (the table's -y); side s is the module turned by s
+    // quarter turns about +Y (0 = +Z, 1 = +X, 2 = -Z, 3 = -X). Corner k is the corner between side k and side k + 1
+    // (corner 0 at +X +Z: the table's -X -Y corner). Quadrant q is the module turned by q quarter turns; quadrant 0 is
+    // centred at (-1.25, -1.25) (the table's +X +Y quadrant, centred (1.25, 1.25)).
     public static class Dims
     {
         public const float Cell = 5.0f;              // grid pitch
@@ -185,15 +241,25 @@ namespace AD3D_HabitatSolution.ModularBase
         public const float Post = 1.8f;              // corner posts 0.7 x 0.7, from 1.8 to 2.5; the wall slot is x -1.8 .. 1.8
         public const float FloorTop = 0.30f;
         public const float Ceiling = 3.20f;
-        public const float BeamBottom = 3.05f;       // top beams 3.05 .. 3.50
+        public const float BeamBottom = 3.06f;       // top beams 3.06 .. 3.50 (the side frame's room face is finished from here)
         public const float RoofTop = 3.50f;
         public const float BandBottom = 2.73f;       // the orange band under the top beams, outside
         public const float BandV = 2.55f;            // the band's V dip in the middle of each side
         public const float BottomBeamTop = 0.35f;    // bottom beams 0 .. 0.35, outside
         public const float WallInner = 2.20f;        // inner wall faces; the corner columns stand from 1.8 to 2.2 inside
         public const float WallOuter = 2.40f;        // the wall's outer skin
-        public const float BeamOuter = 2.46f;        // beams' outer faces
-        public const float ShellOuter = 2.46f;       // the colliders stop here, 4 cm inside the cell face (room for the plates)
+        public const float BeamOuter = 2.48f;        // beams' outer faces (the band's is 2.50)
+        public const float ShellOuter = 2.46f;       // wall colliders stop here (room for the plates); floors and roofs reach the
+                                                     // cell face on an Open or Arch side
+
+        // revision 3: dividers on the 2.5 m line grid, in the segment's own frame (from its node along the segment)
+        public const float InnerHalfThick = 0.08f, InnerStart = 0.08f, InnerEnd = 2.20f, TailEnd = 2.42f, InnerPostRadius = 0.11f;
+        public const float InnerDoorFrom = 0.70f, InnerDoorTo = 1.60f, InnerDoorTop = FloorTop + 2.05f, LeafSlide = 0.45f;
+        public const float InnerDoorMiddle = (InnerDoorFrom + InnerDoorTo) / 2f;
+        // stacking and the slab
+        public const float HatchHalf = 0.5f, HatchOffset = 1.25f, ShaftBottom = -0.30f;
+        public static readonly Vector3 HatchCentre0 = new Vector3(-HatchOffset, 0f, -HatchOffset);   // quadrant 0, module space
+        public static Vector3 HatchCentre(int quadrant) => SideRotation(quadrant) * HatchCentre0;
         public const float FeetBottom = -0.15f;
         public const float GroundLift = 0.15f;       // a module on the ground stands with its origin this far up
 

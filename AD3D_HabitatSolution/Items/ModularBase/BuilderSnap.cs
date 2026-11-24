@@ -9,13 +9,14 @@ using D = AD3D_HabitatSolution.ModularBase.Dims;
 
 namespace AD3D_HabitatSolution.ModularBase
 {
-    // Where the ghost of a Habitat Module, Module Window or Bubble Door goes. The only Harmony patch of the modular base.
+    // Where the ghost of a Habitat Module, Module Window, Bubble Door or fitting (Module Arch, Inner Wall, Inner Door,
+    // Ladder Hatch, Open Floor) goes. The only Harmony patch of the modular base (stage 3 added none).
     //
     // Why a patch: for a plain Constructable (not a ConstructableBase), Builder.Update takes the place from the private
     // static Builder.UpdateAllowed (SetDefaultPlaceTransform, CheckAsSubModule, CheckSpace) and never asks the piece;
-    // there is no hook to snap a ghost to a grid. The postfix acts only while Builder.prefab is one of our three
-    // TechTypes and then rewrites placePosition / placeRotation / placementTarget and the result; for anything else it
-    // returns at once. It is applied by hand (not by Plugin's CreateAndPatchAll) so the modular base switch removes it.
+    // there is no hook to snap a ghost to a grid. The postfix acts only while Builder.prefab is one of our TechTypes and
+    // then rewrites placePosition / placeRotation / placementTarget and the result; for anything else it returns at
+    // once. It is applied by hand (not by Plugin's CreateAndPatchAll) so the modular base switch removes it.
     public static class BuilderSnap
     {
         private static FieldInfo _prefab, _placePosition, _placeRotation, _placementTarget, _placeLayerMask, _bounds, _placeMaxDistance;
@@ -75,6 +76,8 @@ namespace AD3D_HabitatSolution.ModularBase
                 string reason;
                 if (tag.type == ModularBaseSystem.ModuleType)
                     __result = SnapModule(__result, out reason);
+                else if (ModularBaseSystem.IsFitting(tag.type, out var kind))
+                    __result = SnapFitting(kind, out reason);
                 else
                     __result = SnapPanel(tag.type == ModularBaseSystem.DoorType ? PanelKind.Door : PanelKind.Window, out reason);
                 Report(reason);
@@ -133,27 +136,38 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             ModuleController anchor = null;
             int side = -1;
+            bool up = false;
             if (Aim(MaxDistance, out var hit))
             {
                 var piece = hit.collider.GetComponentInParent<ShellPiece>();
                 var blocker = hit.collider.GetComponent<MembraneBlockerTag>();
                 var panel = blocker != null ? blocker.Panel : hit.collider.GetComponentInParent<PanelController>();
+                var fitting = hit.collider.GetComponentInParent<FittingController>();
                 var owner = hit.collider.GetComponentInParent<ModuleController>();
+                bool inside = HabitatSystem.PlayerModule != null;
                 if (piece != null && piece.Module != null)
                 {
-                    // from inside, only a wall means "behind it"; from outside a roof or post hit means the nearest side
-                    if (piece.Side < 0 && HabitatSystem.PlayerModule != null)
+                    // a roof (from outside) or a ceiling (from inside): on top; from inside, a wall means "behind it" and
+                    // the floor, a post or an inner wall means nothing; from outside a post or the floor means the nearest side
+                    if (piece.Kind == ShellKind.Roof)
+                        up = true;
+                    else if (piece.Side < 0 && inside)
                     {
-                        LastResult = $"inside, aiming at the floor, roof or a post of module {piece.Module.Id}";
-                        return Refuse("Aim at a solid wall of this habitat: the new module goes behind it", out reason);
+                        LastResult = $"inside, aiming at the {piece.Kind} of module {piece.Module.Id}";
+                        return Refuse("Aim at a solid wall of this habitat (the new module goes behind it) or at the ceiling (it goes on top)", out reason);
                     }
                     anchor = piece.Module;
-                    side = piece.Side >= 0 ? piece.Side : anchor.SideToward(hit.point);
+                    side = up ? -1 : piece.Side >= 0 ? piece.Side : anchor.SideToward(hit.point);
                 }
                 else if (panel != null && panel.Module != null)
                 {
                     anchor = panel.Module;
                     side = panel.Side;
+                }
+                else if (fitting != null && inside)
+                {
+                    LastResult = $"inside, aiming at {fitting.Name} {fitting.Id}";
+                    return Refuse("Aim at a solid wall of this habitat (the new module goes behind it) or at the ceiling (it goes on top)", out reason);
                 }
                 else if (owner != null)
                 {
@@ -169,7 +183,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 if (HabitatSystem.PlayerModule != null)
                 {
                     LastResult = "inside, not aiming at a wall";
-                    return Refuse("Aim at a solid wall of this habitat: the new module goes behind it", out reason);
+                    return Refuse("Aim at a solid wall of this habitat (the new module goes behind it) or at the ceiling (it goes on top)", out reason);
                 }
                 // free placement on the ground, as the game decided, standing on its feet
                 if (vanilla)
@@ -180,21 +194,30 @@ namespace AD3D_HabitatSolution.ModularBase
                 return vanilla;
             }
 
-            var position = anchor.CellOrigin(side);
+            var position = up ? anchor.transform.TransformPoint(new Vector3(0f, D.Storey, 0f)) : anchor.CellOrigin(side);
             var rotation = anchor.transform.rotation;
             PlacePosition = position;
             PlaceRotation = rotation;
-            LastResult = $"snapped to module {anchor.Id} side {side}";
+            LastResult = up ? $"snapped on top of module {anchor.Id}" : $"snapped to module {anchor.Id} side {side}";
 
             var occupant = ModuleController.All.FirstOrDefault(m => m != null && Vector3.Distance(m.transform.position, position) < 1f);
             if (occupant != null)
                 return Refuse(occupant.IsFinished ? "There is already a module there" : "A module is already being built there", out reason);
-            // a module finished around the player must join a habitat that has a way out
-            if (PlayerInCell(position, rotation) && (anchor.Habitat == null || anchor.Habitat.FinishedDoors() == 0))
-                return Refuse("Move out of the spot first: this habitat has no Bubble Door, so the module would close you in", out reason);
-            var facing = anchor.Panels[side];
-            if (facing != null)
-                return Refuse($"This wall holds a {facing.Name}: remove it first to build a module behind it", out reason);
+            if (up && !anchor.IsFinished)
+                return Refuse("Finish the module below first", out reason);
+            // no overhangs: beside a module that stands on another, the new one needs a finished module under it too
+            if (!up && anchor.Below != null && ModuleAt(position - rotation * Vector3.up * D.Storey, true) == null)
+                return Refuse("Nothing to stand on: build the module under that spot first (no overhangs)", out reason);
+            // a module finished around the player must give him a way out
+            if (PlayerInCell(position, rotation) && !CellReachesDoor(position, rotation))
+                return Refuse(up ? "Move out of the spot first: the module on top would close you in (its floor is solid until a Ladder Hatch is built)"
+                    : "Move out of the spot first: the module would close you in with no way to a Bubble Door", out reason);
+            if (!up)
+            {
+                var facing = anchor.Panels[side];
+                if (facing != null)
+                    return Refuse($"This wall holds a {facing.Name}: remove it first to build a module behind it", out reason);
+            }
             foreach (var n in ModuleController.All)
             {
                 if (n == null || n == anchor)
@@ -209,6 +232,18 @@ namespace AD3D_HabitatSolution.ModularBase
             if (obstacles.Count > 0)
                 return Refuse("Something is in the way: " + string.Join(", ", obstacles.Take(3).Select(o => o.name.Replace("(Clone)", ""))), out reason);
             return true;
+        }
+
+        private static ModuleController ModuleAt(Vector3 world, bool finishedOnly) =>
+            ModuleController.All.FirstOrDefault(m => m != null && (!finishedOnly || m.IsFinished) && (m.transform.position - world).sqrMagnitude < 0.25f);
+
+        // would a module at (position, rotation) reach a Bubble Door through its finished neighbours on the same storey?
+        private static bool CellReachesDoor(Vector3 position, Quaternion rotation)
+        {
+            foreach (var n in ModuleController.All)
+                if (n != null && n.IsFinished && CellNeighbourSide(position, rotation, n) >= 0 && HabitatSystem.ReachesDoor(n))
+                    return true;
+            return false;
         }
 
         private static bool Refuse(string text, out string reason)
@@ -242,6 +277,8 @@ namespace AD3D_HabitatSolution.ModularBase
                     if (m.IsFinished && m.Neighbour[s] != null)
                         continue;
                     var cell = m.CellOrigin(s);
+                    if (m.Below != null && ModuleAt(cell - m.transform.up * D.Storey, true) == null)
+                        continue;   // no overhangs
                     var flat = new Vector2(cell.x - aim.x, cell.z - aim.z).magnitude;
                     if (flat < bestDistance && Mathf.Abs(aim.y - cell.y) < D.Storey)
                     {
@@ -282,8 +319,10 @@ namespace AD3D_HabitatSolution.ModularBase
             if (bounds == null || bounds.Count == 0)
                 return found;
             var joined = new HashSet<ModuleController> { anchor };
+            var upDir = rotation * Vector3.up;
             foreach (var n in ModuleController.All)
-                if (n != null && CellNeighbourSide(position, rotation, n) >= 0)
+                if (n != null && (CellNeighbourSide(position, rotation, n) >= 0 || (n.transform.position - (position + upDir * D.Storey)).sqrMagnitude < 0.25f
+                    || (n.transform.position - (position - upDir * D.Storey)).sqrMagnitude < 0.25f))
                     joined.Add(n);
             Builder.CheckSpace(position, rotation, bounds, LayerMaskValue, null, found);
             found.RemoveAll(go => go == null || go.GetComponentInParent<Player>() != null || joined.Contains(ModuleOf(go)));
@@ -348,13 +387,290 @@ namespace AD3D_HabitatSolution.ModularBase
             LastResult = $"panel: snapped to module {m.Id} side {s} ({m.Sides[s]})";
             if (!m.IsFinished)
                 return Refuse("Finish the module first", out reason);
-            if (m.Sides[s] == SideState.Connection || m.Neighbour[s] != null)
-                return Refuse("This is an open connection to the next module, not a wall", out reason);
+            if (m.Neighbour[s] != null)
+                return Refuse("This side is shared with the next module, not an outer wall", out reason);
             if (m.Panels[s] != null)
                 return Refuse($"This wall already holds a {m.Panels[s].Name}", out reason);
             var behind = m.CellOrigin(s);
             if (ModuleController.All.Any(o => o != null && o != m && Vector3.Distance(o.transform.position, behind) < 1f))
                 return Refuse("A module is being built behind this wall", out reason);
+            // an inner wall from the middle of the module ends at this wall's middle: the opening would cut it
+            if (m.Dividers.Any(f => f != null && f.Module == m && !f.OnModuleLine && f.FarSide == s))
+                return Refuse($"An inner wall ends at the middle of this wall: a {what} cannot go there", out reason);
+            return true;
+        }
+
+        // ---------------------------------------------------------------- fittings
+
+        private static bool SnapFitting(FittingKind kind, out string reason)
+        {
+            reason = null;
+            PlacementTarget = null;
+            string what = FittingName(kind);
+            var current = Player.main != null ? Player.main.currentSub : null;
+            if (current != null && current.GetComponent<ModuleController>() == null)
+            {
+                LastResult = $"{what}: in another sub ('{current.name}')";
+                return Refuse($"The {what} goes inside a habitat of Habitat Modules", out reason);
+            }
+            if (!Aim(MaxDistance, out var hit))
+            {
+                LastResult = $"{what}: aiming at nothing";
+                return Refuse(AimHint(kind), out reason);
+            }
+            var piece = hit.collider.GetComponentInParent<ShellPiece>();
+            var fitting = hit.collider.GetComponentInParent<FittingController>();
+            var m = piece != null ? piece.Module : fitting != null ? fitting.Module : null;
+            if (m == null || !m.IsFinished)
+            {
+                LastResult = $"{what}: aiming at '{hit.collider.name}'";
+                return Refuse(AimHint(kind), out reason);
+            }
+            var local = m.LocalOf(hit.point);
+            switch (kind)
+            {
+                case FittingKind.Arch:
+                    return SnapArch(m, local, out reason);
+                case FittingKind.Ladder:
+                case FittingKind.OpenFloor:
+                    return SnapSlab(kind, m, piece, hit.point, out reason);
+                default:
+                    return SnapDivider(kind, m, local, out reason);
+            }
+        }
+
+        private static string FittingName(FittingKind kind)
+        {
+            switch (kind)
+            {
+                case FittingKind.Arch: return "Module Arch";
+                case FittingKind.InnerWall: return "Inner Wall";
+                case FittingKind.InnerDoor: return "Inner Door";
+                case FittingKind.Ladder: return "Ladder Hatch";
+                default: return "Open Floor";
+            }
+        }
+
+        private static string AimHint(FittingKind kind)
+        {
+            switch (kind)
+            {
+                case FittingKind.Arch: return "Aim at the floor or the ceiling where two joined modules meet";
+                case FittingKind.Ladder: return "Aim at the floor of a module stacked on another, or at the ceiling of the one below";
+                case FittingKind.OpenFloor: return "Aim at the floor of a module stacked on another, or at the ceiling of the one below";
+                default: return "Aim at the floor of a habitat module where the wall goes";
+            }
+        }
+
+        // the dividers already on a module line (side s of m)
+        private static bool DividerOnFace(ModuleController m, int s) =>
+            m.Dividers.Any(f => f != null && f.OnModuleLine && f.SegmentIn(m, out var node, out _, out int line, out _) && line == s);
+
+        // a half-line divider of m ending at the middle of side s
+        private static bool DividerEndsAt(ModuleController m, int s) =>
+            m.Dividers.Any(f => f != null && f.Module == m && !f.OnModuleLine && f.FarSide == s);
+
+        private static bool SnapArch(ModuleController m, Vector3 local, out string reason)
+        {
+            int s = D.SideOf(local);
+            LastResult = $"arch: module {m.Id} side {s}";
+            if (Mathf.Max(Mathf.Abs(local.x), Mathf.Abs(local.z)) < 1.2f)
+                return Refuse("Aim nearer the side where the two modules meet", out reason);
+            var n = m.Neighbour[s];
+            if (n == null)
+                return Refuse("An arch goes between two joined modules: this side is not shared", out reason);
+            int t = HabitatSystem.NeighbourSide(n, m);
+            if (t < 0)
+                return Refuse("An arch goes between two joined modules: this side is not shared", out reason);
+            if (m.ArchOn[s] != null)
+                return Refuse("This side already holds a Module Arch", out reason);
+            if (DividerOnFace(m, s))
+                return Refuse("Inner walls stand on this side: remove them first", out reason);
+            if (DividerEndsAt(m, s) || DividerEndsAt(n, t))
+                return Refuse("An inner wall ends at the middle of this side: remove it first", out reason);
+            var player = Player.main;
+            if (player != null)
+            {
+                var p = Quaternion.Inverse(D.SideRotation(s)) * m.LocalOf(player.transform.position);
+                if (Mathf.Abs(p.x) < D.Half && p.z > D.WallInner - 0.4f && p.z < D.Cell - D.WallInner + 0.4f && p.y > -0.5f && p.y < D.Storey
+                    && (Mathf.Abs(p.x) > D.ConnectionHalfWidth - 0.35f || p.y > D.ConnectionTop - 0.4f))
+                    return Refuse("Step into the middle of the side first: the arch's walls go where you stand", out reason);
+            }
+            var owner = HabitatSystem.Owner(m, n);
+            int side = owner == m ? s : t;
+            PlacePosition = owner.transform.position;
+            PlaceRotation = owner.transform.rotation * D.SideRotation(side);
+            PlacementTarget = owner.gameObject;
+            LastResult = $"arch: owner module {owner.Id} side {side} (joint {m.Id}:{s} / {n.Id}:{t})";
+            reason = null;
+            return true;
+        }
+
+        private static bool SnapSlab(FittingKind kind, ModuleController m, ShellPiece piece, Vector3 point, out string reason)
+        {
+            string what = FittingName(kind);
+            ModuleController upper = null;
+            if (piece != null && piece.Kind == ShellKind.Floor)
+                upper = m.Below != null ? m : null;
+            else if (piece != null && piece.Kind == ShellKind.Roof)
+                upper = m.Above;
+            if (upper == null)
+            {
+                LastResult = $"{what}: module {m.Id}, no stacked pair ({(piece != null ? piece.Kind.ToString() : "not the shell")})";
+                return Refuse(AimHint(kind), out reason);
+            }
+            var lower = upper.Below;
+            var local = upper.LocalOf(point);
+            int q = 0;
+            float best = float.MaxValue;
+            for (int i = 0; i < 4; i++)
+            {
+                var c = D.HatchCentre(i);
+                float d = new Vector2(local.x - c.x, local.z - c.z).sqrMagnitude;
+                if (d < best)
+                {
+                    best = d;
+                    q = i;
+                }
+            }
+            LastResult = kind == FittingKind.Ladder ? $"ladder: upper module {upper.Id} quadrant {q}" : $"open floor: upper module {upper.Id}";
+            if (upper.FloorFitting != null)
+                return Refuse($"This floor already has a {upper.FloorFitting.Name}", out reason);
+            if (kind == FittingKind.Ladder)
+            {
+                var c = D.HatchCentre(q);
+                foreach (var p in upper.Pieces())
+                {
+                    if (p.GetComponent<FittingController>() != null || p.GetComponent<PanelController>() != null)
+                        continue;
+                    var pl = upper.LocalOf(p.position);
+                    if (Mathf.Abs(pl.x - c.x) < D.HatchHalf + 0.3f && Mathf.Abs(pl.z - c.z) < D.HatchHalf + 0.3f && pl.y < 1.0f)
+                        return Refuse($"'{p.name.Replace("(Clone)", "")}' stands where the opening goes: move it first", out reason);
+                }
+                PlaceRotation = upper.transform.rotation * D.SideRotation(q);
+            }
+            else
+            {
+                if (upper.Dividers.Count > 0)
+                    return Refuse("Inner walls stand on this floor: remove them first", out reason);
+                foreach (var p in upper.Pieces())
+                {
+                    if (p.GetComponent<FittingController>() != null || p.GetComponent<PanelController>() != null)
+                        continue;
+                    if (upper.LocalOf(p.position).y < 0.8f)
+                        return Refuse($"'{p.name.Replace("(Clone)", "")}' stands on this floor: move it first", out reason);
+                }
+                if (upper.PlayerInCell(0.1f))
+                    return Refuse("Step off this floor first (build it from the storey below)", out reason);
+                PlaceRotation = upper.transform.rotation;
+            }
+            if (lower == null || !lower.IsFinished)
+                return Refuse("Finish the module below first", out reason);
+            PlacePosition = upper.transform.position;
+            PlacementTarget = upper.gameObject;
+            reason = null;
+            return true;
+        }
+
+        // the 2.5 m segments of module m in its own space: from the centre to each side's middle (half lines), and along
+        // each shared side from its middle to its corners (module lines)
+        private struct Segment
+        {
+            public Vector3 Node;
+            public int Dir, Line, Far;
+        }
+
+        private static List<Segment> SegmentsOf(ModuleController m)
+        {
+            var list = new List<Segment>();
+            for (int d = 0; d < 4; d++)
+                list.Add(new Segment { Node = Vector3.zero, Dir = d, Line = -1, Far = d });
+            for (int s = 0; s < 4; s++)
+            {
+                if (m.Neighbour[s] == null)
+                    continue;
+                list.Add(new Segment { Node = D.SideDir[s] * D.Half, Dir = (s + 1) % 4, Line = s, Far = -1 });
+                list.Add(new Segment { Node = D.SideDir[s] * D.Half, Dir = (s + 3) % 4, Line = s, Far = -1 });
+            }
+            return list;
+        }
+
+        private static float DistanceToSegment(Vector3 p, Vector3 a, Vector3 b)
+        {
+            var p2 = new Vector2(p.x, p.z);
+            var a2 = new Vector2(a.x, a.z);
+            var b2 = new Vector2(b.x, b.z);
+            var ab = b2 - a2;
+            float t = Mathf.Clamp01(Vector2.Dot(p2 - a2, ab) / ab.sqrMagnitude);
+            return (p2 - (a2 + ab * t)).magnitude;
+        }
+
+        private static bool SegmentTaken(Vector3 node, Vector3 far)
+        {
+            foreach (var f in FittingController.All)
+            {
+                if (f == null || !f.IsDivider)
+                    continue;
+                var a = f.NodeWorld;
+                var b = f.FarWorld;
+                if (((a - node).sqrMagnitude < 0.04f && (b - far).sqrMagnitude < 0.04f) || ((a - far).sqrMagnitude < 0.04f && (b - node).sqrMagnitude < 0.04f))
+                    return true;
+            }
+            return false;
+        }
+
+        private static bool SnapDivider(FittingKind kind, ModuleController m, Vector3 local, out string reason)
+        {
+            string what = FittingName(kind);
+            if (m.FloorState == SlabState.Open)
+                return Refuse("This module's floor is open: there is nothing for an inner wall to stand on", out reason);
+            Segment? pick = null;
+            foreach (var seg in SegmentsOf(m).OrderBy(sg => DistanceToSegment(local, sg.Node, sg.Node + D.SideDir[sg.Dir] * D.Half)))
+            {
+                var far = seg.Node + D.SideDir[seg.Dir] * D.Half;
+                if (DistanceToSegment(local, seg.Node, far) > 2.0f)
+                    break;
+                if (SegmentTaken(m.transform.TransformPoint(seg.Node), m.transform.TransformPoint(far)))
+                    continue;
+                pick = seg;
+                break;
+            }
+            if (pick == null)
+            {
+                LastResult = $"{what}: module {m.Id}, no free segment near ({local.x:0.0}, {local.z:0.0})";
+                return Refuse("No free place for an inner wall near where you aim", out reason);
+            }
+            var sg0 = pick.Value;
+            LastResult = $"{what}: module {m.Id} " + (sg0.Line >= 0 ? $"module line on side {sg0.Line}" : $"half line to side {sg0.Far}") + $" dir {sg0.Dir}";
+
+            var owner = m;
+            if (sg0.Line >= 0)
+            {
+                int s = sg0.Line;
+                var n = m.Neighbour[s];
+                if (m.Sides[s] == SideState.Arch || m.ArchOn[s] != null)
+                    return Refuse("This side holds a Module Arch: no inner wall on it", out reason);
+                if (n == null || n.FloorState == SlabState.Open)
+                    return Refuse("The module beside has an open floor: there is nothing for the wall to stand on", out reason);
+                owner = HabitatSystem.Owner(m, n);
+            }
+            else
+            {
+                int s = sg0.Far;
+                if (m.Sides[s] == SideState.Window || m.Sides[s] == SideState.Door || m.Panels[s] != null)
+                    return Refuse($"An inner wall cannot end in the middle of a {(m.Panels[s] != null ? m.Panels[s].Name : "window or door")}", out reason);
+                if (m.Sides[s] == SideState.Arch || m.ArchOn[s] != null)
+                    return Refuse("An inner wall cannot end in the middle of a Module Arch", out reason);
+            }
+            var nodeWorld = m.transform.TransformPoint(sg0.Node);
+            var dirWorld = m.transform.TransformDirection(D.SideDir[sg0.Dir]);
+            var dirOwner = owner.transform.InverseTransformDirection(dirWorld);
+            float yaw = Vector3.SignedAngle(ModuleParts.SegmentAxis, new Vector3(dirOwner.x, 0f, dirOwner.z), Vector3.up);
+            PlacePosition = nodeWorld;
+            PlaceRotation = owner.transform.rotation * Quaternion.Euler(0f, Mathf.Round(yaw / 90f) * 90f, 0f);
+            PlacementTarget = owner.gameObject;
+            LastResult += $", owner {owner.Id}";
+            reason = null;
             return true;
         }
     }

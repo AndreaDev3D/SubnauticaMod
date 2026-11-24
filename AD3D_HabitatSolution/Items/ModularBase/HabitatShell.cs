@@ -1,20 +1,28 @@
 #if SN
+using System.Collections.Generic;
+using System.Text;
 using UnityEngine;
 using D = AD3D_HabitatSolution.ModularBase.Dims;
 
 namespace AD3D_HabitatSolution.ModularBase
 {
-    // Every collider of a finished module that the player walks on or bumps into: floor, roof, corner posts and the wall
-    // slots (solid, or the wall round a window, a doorway or a connection). It is deliberately NOT under the module:
+    // Every collider of a finished module that the player walks on or bumps into: floor, roof, corner posts, the walls
+    // of its outer sides (solid, or round a window or doorway), an Arch's wall, and the static parts of the dividers it
+    // owns (wall, door jambs and lintel, tail, node posts). It is deliberately NOT under the module:
     // Builder.CheckAsSubModule refuses a piece without allowedOnConstructables on anything under a Constructable
     // ("HasComponent<Constructable>" is GetComponentInParent), and BuilderTool aims at the Constructable above what it
-    // hits. With the shell apart, the game's own interior items stand on the floor and hang on the walls, and aiming at a
-    // wall from inside does not select the whole module. Made and destroyed by its ModuleController, never saved.
+    // hits. With the shell apart, the game's own interior items stand on the floor and hang on the walls (inner walls
+    // too), and aiming at a wall from inside does not select the whole module. Made and destroyed by its
+    // ModuleController, rebuilt whenever what it is made from changes, never saved.
+    //
+    // Revision 3: on an Open side there is no wall and the floor and roof reach the cell face, where the neighbour's
+    // begin: one continuous floor, no slot, no step. The same on an Arch side (the Arch's wall stands on it).
     public class HabitatShell : MonoBehaviour
     {
         public ModuleController Module;
-        private readonly GameObject[] _sides = new GameObject[4];
-        private readonly SideState[] _states = new SideState[4];
+        private string _key;
+        private Transform _content;
+        public int Pieces { get; private set; }
 
         public static HabitatShell Create(ModuleController module)
         {
@@ -22,75 +30,132 @@ namespace AD3D_HabitatSolution.ModularBase
             go.transform.SetPositionAndRotation(module.transform.position, module.transform.rotation);
             var shell = go.AddComponent<HabitatShell>();
             shell.Module = module;
-            var fixedPart = new GameObject("Fixed").transform;
-            fixedPart.SetParent(go.transform, false);
-            shell.Piece(fixedPart, "Floor", -1, new Vector3(0f, D.FloorTop / 2f, 0f), new Vector3(2f * D.ShellOuter, D.FloorTop, 2f * D.ShellOuter));
-            shell.Piece(fixedPart, "Roof", -1, new Vector3(0f, (D.Ceiling + D.RoofTop) / 2f, 0f), new Vector3(2f * D.ShellOuter, D.RoofTop - D.Ceiling, 2f * D.ShellOuter));
-            for (int sx = -1; sx <= 1; sx += 2)
-                for (int sz = -1; sz <= 1; sz += 2)
-                    // the corner column: the post (1.8 .. 2.5) and, inside, the room's 0.4 x 0.4 corner column, solid
-                    shell.Piece(fixedPart, "Post", -1, new Vector3(sx * (D.Post + D.ShellOuter) / 2f, (D.FloorTop + D.Ceiling) / 2f, sz * (D.Post + D.ShellOuter) / 2f),
-                        new Vector3(D.ShellOuter - D.Post, D.Ceiling - D.FloorTop, D.ShellOuter - D.Post));
             return shell;
         }
 
-        public SideState Get(int side) => _states[side];
-
-        public void SetSide(int side, SideState state)
+        // what the colliders are made from, as text: rebuilt when it changes
+        private static string KeyOf(ModuleController m)
         {
-            if (_sides[side] != null && _states[side] == state)
-                return;
-            if (_sides[side] != null)
-                Destroy(_sides[side]);
-            _states[side] = state;
-            var holder = new GameObject($"Side{side}_{state}").transform;
-            holder.SetParent(transform, false);
-            holder.localRotation = D.SideRotation(side);
-            _sides[side] = holder.gameObject;
-            switch (state)
-            {
-                case SideState.Solid:
-                    Wall(holder, side, -D.Post, D.Post, D.FloorTop, D.Ceiling);
-                    break;
-                case SideState.Window:
-                    Around(holder, side, D.WindowHalfWidth, D.WindowBottom, D.WindowTop);
-                    break;
-                case SideState.Door:
-                    Around(holder, side, D.DoorHalfWidth, D.DoorBottom, D.DoorTop);
-                    break;
-                case SideState.Connection:
-                    Around(holder, side, D.ConnectionHalfWidth, D.FloorTop, D.ConnectionTop);
-                    SealSeam(holder, side);
-                    break;
-            }
+            var sb = new StringBuilder();
+            for (int s = 0; s < 4; s++)
+                sb.Append(m.Sides[s]).Append(',');
+            for (int k = 0; k < 4; k++)
+                sb.Append(m.CornerPost[k] ? 'P' : 's');
+            sb.Append($"|{m.FloorState}{m.FloorQuadrant}|{m.RoofState}{m.RoofQuadrant}|");
+            foreach (var f in m.ShellDividers)
+                if (f != null)
+                    sb.Append($"{f.Id}:{f.Kind}:{(f.ShowTail ? 1 : 0)}{(f.ShowNearPost ? 1 : 0)}{(f.ShowFarPost ? 1 : 0)}:{f.transform.position.GetHashCode()};");
+            return sb.ToString();
         }
 
-        // Every shell stops 4 cm inside the cell face (ShellOuter), so two joined modules leave an 8 cm slot between
-        // them, open to the sea at its ends, that dropped items fall into. On a Connection side each module closes its
-        // own 4 cm, from ShellOuter up to the cell face (2.50): the two strips meet face to face, they never overlap.
-        // Floor and roof across the side, the walls round the portal, and the posts. (The real art's gasket sleeve
-        // reaches 2.50 by itself; this is colliders only.)
-        private void SealSeam(Transform holder, int side)
+        public void Rebuild(bool force = false)
+        {
+            var m = Module;
+            if (m == null)
+                return;
+            string key = KeyOf(m);
+            if (!force && key == _key && _content != null)
+                return;
+            _key = key;
+            if (_content != null)
+                Destroy(_content.gameObject);
+            _content = new GameObject("Colliders").transform;
+            _content.SetParent(transform, false);
+            Pieces = 0;
+
+            bool floorOpen = m.FloorState == SlabState.Open, roofOpen = m.RoofState == SlabState.Open;
+            float y0 = floorOpen ? 0f : D.FloorTop, y1 = roofOpen ? D.RoofTop : D.Ceiling;
+
+            // floor and roof: to the cell face where the side is shared, else to the wall's outer limit
+            var e = new float[4];
+            for (int s = 0; s < 4; s++)
+                e[s] = m.Sides[s] == SideState.Open || m.Sides[s] == SideState.Arch ? D.Half : D.ShellOuter;
+            if (!floorOpen)
+                Slab("Floor", ShellKind.Floor, e, 0f, D.FloorTop, m.FloorState == SlabState.Hatch ? m.FloorQuadrant : -1);
+            if (!roofOpen)
+                Slab("Roof", ShellKind.Roof, e, D.Ceiling, D.RoofTop, m.RoofState == SlabState.Hatch ? m.RoofQuadrant : -1);
+
+            // the corner posts (the post 1.8 .. 2.46 and the room's 0.4 x 0.4 corner column inside it, solid); a stub
+            // corner (four modules round it) has nothing in the room
+            for (int k = 0; k < 4; k++)
+            {
+                if (!m.CornerPost[k])
+                    continue;
+                float mid = (D.Post + D.ShellOuter) / 2f, size = D.ShellOuter - D.Post;
+                Piece(_content, "Post", -1, ShellKind.Post, null, D.SideRotation(k) * new Vector3(mid, (y0 + y1) / 2f, mid), new Vector3(size, y1 - y0, size), D.SideRotation(k));
+            }
+
+            for (int s = 0; s < 4; s++)
+            {
+                var holder = new GameObject($"Side{s}_{m.Sides[s]}").transform;
+                holder.SetParent(_content, false);
+                holder.localRotation = D.SideRotation(s);
+                switch (m.Sides[s])
+                {
+                    case SideState.Solid:
+                        Wall(holder, s, -D.Post, D.Post, y0, y1);
+                        break;
+                    case SideState.Window:
+                        Around(holder, s, D.WindowHalfWidth, D.WindowBottom, D.WindowTop, y0, y1);
+                        break;
+                    case SideState.Door:
+                        Around(holder, s, D.DoorHalfWidth, D.DoorBottom, D.DoorTop, y0, y1);
+                        break;
+                    case SideState.Arch:
+                        Around(holder, s, D.ConnectionHalfWidth, D.FloorTop, D.ConnectionTop, y0, y1);
+                        ArchSeam(holder, s, y0, y1);
+                        break;
+                    case SideState.Open:
+                        break;
+                }
+            }
+
+            foreach (var f in m.ShellDividers)
+                if (f != null)
+                    Divider(f);
+        }
+
+        // a slab from y0 to y1 over the module (extents per side), less a ladder opening in quadrant q (-1: none)
+        private void Slab(string name, ShellKind kind, float[] e, float y0, float y1, int q)
+        {
+            float x0 = -e[3], x1 = e[1], z0 = -e[2], z1 = e[0];
+            float yc = (y0 + y1) / 2f, ys = y1 - y0;
+            void Rect(float a0, float a1, float b0, float b1)
+            {
+                if (a1 - a0 > 0.001f && b1 - b0 > 0.001f)
+                    Piece(_content, name, -1, kind, null, new Vector3((a0 + a1) / 2f, yc, (b0 + b1) / 2f), new Vector3(a1 - a0, ys, b1 - b0));
+            }
+            if (q < 0)
+            {
+                Rect(x0, x1, z0, z1);
+                return;
+            }
+            var c = D.HatchCentre(q);
+            float hx0 = c.x - D.HatchHalf, hx1 = c.x + D.HatchHalf, hz0 = c.z - D.HatchHalf, hz1 = c.z + D.HatchHalf;
+            Rect(x0, hx0, z0, z1);
+            Rect(hx1, x1, z0, z1);
+            Rect(hx0, hx1, z0, hz0);
+            Rect(hx0, hx1, hz1, z1);
+        }
+
+        // An Arch side: each module closes its own 4 cm from ShellOuter to the cell face beside and above the portal,
+        // so the two Arch walls meet face to face (the floor and roof already reach the face). Colliders only.
+        private void ArchSeam(Transform holder, int side, float y0, float y1)
         {
             float z0 = D.ShellOuter, z1 = D.Half, zc = (z0 + z1) / 2f, zs = z1 - z0;
-            float w = 2f * D.ShellOuter;   // up to the neighbouring sides' own limits: no overlap at the corners
-            Piece(holder, "SeamFloor", side, new Vector3(0f, D.FloorTop / 2f, zc), new Vector3(w, D.FloorTop, zs));
-            Piece(holder, "SeamRoof", side, new Vector3(0f, (D.Ceiling + D.RoofTop) / 2f, zc), new Vector3(w, D.RoofTop - D.Ceiling, zs));
-            float h = D.Ceiling - D.FloorTop, yc = (D.FloorTop + D.Ceiling) / 2f;
-            // posts and the walls beside the portal: from the portal's edge (1.5) to the side's limit (2.46), both ends
+            float h = y1 - y0, yc = (y0 + y1) / 2f;
             float x0 = D.ConnectionHalfWidth, x1 = D.ShellOuter;
-            Piece(holder, "SeamJambLeft", side, new Vector3(-(x0 + x1) / 2f, yc, zc), new Vector3(x1 - x0, h, zs));
-            Piece(holder, "SeamJambRight", side, new Vector3((x0 + x1) / 2f, yc, zc), new Vector3(x1 - x0, h, zs));
-            // above the portal
-            Piece(holder, "SeamLintel", side, new Vector3(0f, (D.ConnectionTop + D.Ceiling) / 2f, zc), new Vector3(2f * x0, D.Ceiling - D.ConnectionTop, zs));
+            Piece(holder, "SeamJambLeft", side, ShellKind.Side, null, new Vector3(-(x0 + x1) / 2f, yc, zc), new Vector3(x1 - x0, h, zs));
+            Piece(holder, "SeamJambRight", side, ShellKind.Side, null, new Vector3((x0 + x1) / 2f, yc, zc), new Vector3(x1 - x0, h, zs));
+            Piece(holder, "SeamLintel", side, ShellKind.Side, null, new Vector3(0f, (D.ConnectionTop + y1) / 2f, zc), new Vector3(2f * x0, y1 - D.ConnectionTop, zs));
         }
 
-        private void Around(Transform holder, int side, float hw, float y0, float y1)
+        private void Around(Transform holder, int side, float hw, float o0, float o1, float y0, float y1)
         {
-            Wall(holder, side, -D.Post, -hw, D.FloorTop, D.Ceiling);
-            Wall(holder, side, hw, D.Post, D.FloorTop, D.Ceiling);
-            Wall(holder, side, -hw, hw, D.FloorTop, y0);
-            Wall(holder, side, -hw, hw, y1, D.Ceiling);
+            Wall(holder, side, -D.Post, -hw, y0, y1);
+            Wall(holder, side, hw, D.Post, y0, y1);
+            Wall(holder, side, -hw, hw, y0, o0);
+            Wall(holder, side, -hw, hw, o1, y1);
         }
 
         // the whole slot thickness, from the inner face to the shell's outer limit (4 cm inside the cell face, where
@@ -99,30 +164,68 @@ namespace AD3D_HabitatSolution.ModularBase
         {
             if (x1 - x0 < 0.001f || y1 - y0 < 0.001f)
                 return;
-            Piece(holder, "Wall", side, new Vector3((x0 + x1) / 2f, (y0 + y1) / 2f, (D.WallInner + D.ShellOuter) / 2f),
+            Piece(holder, "Wall", side, ShellKind.Side, null, new Vector3((x0 + x1) / 2f, (y0 + y1) / 2f, (D.WallInner + D.ShellOuter) / 2f),
                 new Vector3(x1 - x0, y1 - y0, D.ShellOuter - D.WallInner));
         }
 
-        private void Piece(Transform parent, string name, int side, Vector3 center, Vector3 size)
+        // a divider's static parts, in its segment frame (+Z along the segment from its node)
+        private void Divider(FittingController f)
+        {
+            var holder = new GameObject($"Divider {f.Id}").transform;
+            holder.SetParent(_content, false);
+            holder.position = f.transform.position;
+            holder.rotation = f.transform.rotation * Quaternion.LookRotation(ModuleParts.SegmentAxis);
+            float h = 2f * D.InnerHalfThick, y0 = D.FloorTop, y1 = D.Ceiling, yc = (y0 + y1) / 2f;
+            void Along(string name, float a, float b, float lo, float hi) =>
+                Piece(holder, name, -1, ShellKind.Divider, f, new Vector3(0f, (lo + hi) / 2f, (a + b) / 2f), new Vector3(h, hi - lo, b - a));
+            if (f.Kind == FittingKind.InnerDoor)
+            {
+                Along("Jamb", D.InnerStart, D.InnerDoorFrom, y0, y1);
+                Along("Jamb", D.InnerDoorTo, D.InnerEnd, y0, y1);
+                Along("Lintel", D.InnerDoorFrom, D.InnerDoorTo, D.InnerDoorTop, y1);
+            }
+            else
+                Along("Wall", D.InnerStart, D.InnerEnd, y0, y1);
+            if (f.ShowTail)
+                Along("Tail", D.InnerEnd, D.TailEnd, y0, y1);
+            float p = 2f * D.InnerPostRadius;
+            if (f.ShowNearPost)
+                Piece(holder, "NodePost", -1, ShellKind.Divider, f, new Vector3(0f, yc, 0f), new Vector3(p, y1 - y0, p));
+            if (f.ShowFarPost)
+                Piece(holder, "NodePost", -1, ShellKind.Divider, f, new Vector3(0f, yc, D.Half), new Vector3(p, y1 - y0, p));
+        }
+
+        private void Piece(Transform parent, string name, int side, ShellKind kind, FittingController fitting, Vector3 center, Vector3 size) =>
+            Piece(parent, name, side, kind, fitting, center, size, Quaternion.identity);
+
+        private void Piece(Transform parent, string name, int side, ShellKind kind, FittingController fitting, Vector3 center, Vector3 size, Quaternion rotation)
         {
             var go = new GameObject(name);
             go.transform.SetParent(parent, false);
+            go.transform.localPosition = center;
+            go.transform.localRotation = rotation;
             var collider = go.AddComponent<BoxCollider>();
-            collider.center = center;
             collider.size = size;
             var piece = go.AddComponent<ShellPiece>();
             piece.Module = Module;
             piece.Side = side;
+            piece.Kind = kind;
+            piece.Fitting = fitting;
+            Pieces++;
         }
     }
 
-    // On every shell collider: which module and which side (-1: floor, roof or post). It is an IObstacle so that the
-    // game's base pieces cannot be built through module walls: Builder.FindObstacle (used by the base ghosts'
+    public enum ShellKind { Side, Floor, Roof, Post, Divider }
+
+    // On every shell collider: which module, which side (-1: not a side) and what it is. It is an IObstacle so that
+    // the game's base pieces cannot be built through module walls: Builder.FindObstacle (used by the base ghosts'
     // GetObstacles) counts terrain, IObstacle, the Cyclops and other Bases only. It never blocks a deconstruction.
     public class ShellPiece : MonoBehaviour, IObstacle
     {
         public ModuleController Module;
         public int Side;
+        public ShellKind Kind;
+        public FittingController Fitting;
 
         public bool IsDeconstructionObstacle() => false;
 

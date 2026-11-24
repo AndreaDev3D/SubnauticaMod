@@ -173,9 +173,12 @@ namespace AD3D_HabitatSolution.ModularBase
                 return null;
             if (InDoorway(player.transform.position))
                 return "Step out of the doorway first";
+            // from inside: the player's part of the habitat (through open sides, arches and ladders) must still reach
+            // another door; when it reached none to begin with, this door is not his way out
             var habitat = Module.Habitat;
-            if (habitat != null && HabitatSystem.PlayerHabitat == habitat && habitat.FinishedDoors() <= 1)
-                return "This is the only way out of this habitat: build another Bubble Door first, or remove it from outside";
+            var at = HabitatSystem.PlayerModule;
+            if (habitat != null && HabitatSystem.PlayerHabitat == habitat && at != null && HabitatSystem.ReachesDoor(at) && !HabitatSystem.ReachesDoor(at, null, null, this))
+                return "This is your only way out of this habitat: build another Bubble Door you can reach first, or remove it from outside";
             return null;
         }
 

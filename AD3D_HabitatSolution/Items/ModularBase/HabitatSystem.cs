@@ -7,16 +7,18 @@ using D = AD3D_HabitatSolution.ModularBase.Dims;
 
 namespace AD3D_HabitatSolution.ModularBase
 {
-    // A habitat: finished modules that touch, side by side on the grid. Never saved: the members, the joins (which walls
-    // are open connections) and the panels' slots are all worked out again from where the modules and panels stand,
-    // whenever something changes, as the game loads them, and every 5 s.
+    // A habitat: finished modules that touch, side by side on the grid or stacked. Never saved: the members, the sides
+    // (open, arch, wall, window, door), the corners (post or stub), the slabs, the dividers' posts and the panels' and
+    // fittings' slots are all worked out again from where the modules and pieces stand, whenever something changes, as
+    // the game loads them, and every 5 s.
     public class Habitat
     {
         public int Id;
         public readonly List<ModuleController> Modules = new List<ModuleController>();
         public readonly List<PanelController> Doors = new List<PanelController>();     // finished
         public readonly List<PanelController> Windows = new List<PanelController>();   // finished
-        public int Joins;
+        public readonly List<FittingController> Fittings = new List<FittingController>();
+        public int Joins, Stacks;
 
         public int FinishedDoors() => Doors.Count(d => d != null && d.IsFinished);
 
@@ -25,11 +27,13 @@ namespace AD3D_HabitatSolution.ModularBase
         public string Name => $"habitat #{Id}";
     }
 
-    // Architecture (docs/review-images/modular-base/stage2-report.md): every module is a SubRoot of its own with its own
-    // PowerRelay, so everything the game does with "the sub the player is in" (air, motor, sky, furniture parenting,
-    // the builder's allowedInSub) works per module with the game's own code, and a habitat is only a grouping:
-    //   - the player's current sub is the module his position is in; at a seam between two modules it switches with a
-    //     margin (no flicker), at a Bubble Door it switches at the membrane plane (in: that module; out: none);
+    // Architecture (docs/review-images/modular-base/stage2-report.md, stage3-report.md): every module is a SubRoot of
+    // its own with its own PowerRelay, so everything the game does with "the sub the player is in" (air, motor, sky,
+    // furniture parenting, the builder's allowedInSub) works per module with the game's own code, and a habitat is only
+    // a grouping:
+    //   - the player's current sub is the module his position is in; between two modules (side by side or one above
+    //     the other) it switches with a margin (no flicker), at a Bubble Door at the membrane plane (in: that module;
+    //     out: none);
     //   - power: each module's relay has a HabitatPowerPool among its sources, which is the other modules' generators;
     //   - removing a module needs no migration: the rest is grouped again, a split habitat simply becomes two.
     public static class HabitatSystem
@@ -52,6 +56,7 @@ namespace AD3D_HabitatSolution.ModularBase
         private static readonly List<ModuleController> _justFinished = new List<ModuleController>();
         private static readonly Dictionary<ModuleController, string> _lastSides = new Dictionary<ModuleController, string>();
         private static readonly Dictionary<int, string> _lastMembers = new Dictionary<int, string>();
+        private static readonly Dictionary<FittingController, string> _lastFittings = new Dictionary<FittingController, string>();
         private static Habitat _lastSkyHabitat;
         private static bool _skyForce = true;
 
@@ -99,17 +104,35 @@ namespace AD3D_HabitatSolution.ModularBase
             }
         }
 
+        // the player has just been moved (a ladder): switch his sub now, not next frame
+        public static void TrackNow()
+        {
+            try
+            {
+                TrackPlayer();
+            }
+            catch (Exception ex)
+            {
+                ModularBaseSystem.WarnLimited("habitat.TrackNow", $"HabitatSystem.TrackNow failed: {ex}");
+            }
+        }
+
         // ---------------------------------------------------------------- the grid
+
+        private static bool QuarterTurns(ModuleController a, ModuleController b)
+        {
+            float dy = Mathf.DeltaAngle(a.transform.eulerAngles.y, b.transform.eulerAngles.y);
+            return Mathf.Abs(dy - 90f * Mathf.Round(dy / 90f)) <= 2f;
+        }
 
         // b's position relative to a, if b stands in a's neighbouring cell on side s (turned by whole quarter turns)
         public static int NeighbourSide(ModuleController a, ModuleController b)
         {
-            float dy = Mathf.DeltaAngle(a.transform.eulerAngles.y, b.transform.eulerAngles.y);
-            if (Mathf.Abs(dy - 90f * Mathf.Round(dy / 90f)) > 2f)
+            if (!QuarterTurns(a, b))
                 return -1;
             var local = a.transform.InverseTransformPoint(b.transform.position);
             if (Mathf.Abs(local.y) > 0.1f)
-                return -1;   // (stacking: a later side 4/5, up and down)
+                return -1;
             for (int s = 0; s < 4; s++)
             {
                 var expected = D.SideDir[s] * D.Cell;
@@ -119,26 +142,69 @@ namespace AD3D_HabitatSolution.ModularBase
             return -1;
         }
 
+        // b stands exactly one storey on top of a (same footprint, turned by whole quarter turns)
+        public static bool StandsOn(ModuleController b, ModuleController a)
+        {
+            if (!QuarterTurns(a, b))
+                return false;
+            var local = a.transform.InverseTransformPoint(b.transform.position);
+            return Mathf.Abs(local.y - D.Storey) < 0.1f && new Vector2(local.x, local.z).sqrMagnitude < 0.01f;
+        }
+
+        // the stable owner of a piece shared by two modules (an arch, an inner wall on a module line): the smaller
+        // identifier (ordinal), which neither a save nor a load changes
+        public static ModuleController Owner(ModuleController a, ModuleController b)
+        {
+            if (a == null)
+                return b;
+            if (b == null)
+                return a;
+            return string.CompareOrdinal(a.FullId, b.FullId) <= 0 ? a : b;
+        }
+
+        // a finished neighbour of "from" (same storey) standing at a world point
+        private static ModuleController NeighbourAt(ModuleController from, Vector3 world)
+        {
+            if (from == null)
+                return null;
+            foreach (var n in from.Neighbour)
+                if (n != null && (n.transform.position - world).sqrMagnitude < 0.25f)
+                    return n;
+            return null;
+        }
+
         public static void Recompute()
         {
             _dirty = false;
             _nextRecompute = Time.time + 5f;
             ModuleController.All.RemoveAll(m => m == null);
             PanelController.All.RemoveAll(p => p == null);
+            FittingController.All.RemoveAll(f => f == null);
             var modules = ModuleController.All;
 
             foreach (var panel in PanelController.All)
                 if (panel.Module == null)
                     panel.Resolve("regroup");
+            foreach (var fitting in FittingController.All)
+                if (fitting.Module == null)
+                    fitting.Resolve("regroup");
 
             foreach (var module in modules)
+            {
                 for (int s = 0; s < 4; s++)
                 {
                     module.Neighbour[s] = null;
                     module.Panels[s] = null;
+                    module.ArchOn[s] = null;
                 }
+                module.Above = module.Below = null;
+                module.FloorFitting = module.RoofFitting = null;
+                module.Dividers.Clear();
+                module.ShellDividers.Clear();
+                module.SharedFittings.Clear();
+            }
 
-            // joins between finished modules
+            // joins between finished modules, side by side and stacked
             var finished = modules.Where(m => m.IsFinished).ToList();
             var parent = new Dictionary<ModuleController, ModuleController>();
             foreach (var m in finished)
@@ -149,22 +215,31 @@ namespace AD3D_HabitatSolution.ModularBase
                     m = parent[m] = parent[parent[m]];
                 return m;
             }
-            int joins = 0;
+            int joins = 0, stacks = 0;
             for (int i = 0; i < finished.Count; i++)
                 for (int j = i + 1; j < finished.Count; j++)
                 {
                     var a = finished[i];
                     var b = finished[j];
                     int s = NeighbourSide(a, b);
-                    if (s < 0)
+                    int t = s >= 0 ? NeighbourSide(b, a) : -1;
+                    if (s >= 0 && t >= 0)
+                    {
+                        a.Neighbour[s] = b;
+                        b.Neighbour[t] = a;
+                        parent[Find(a)] = Find(b);
+                        joins++;
                         continue;
-                    int t = NeighbourSide(b, a);
-                    if (t < 0)
-                        continue;
-                    a.Neighbour[s] = b;
-                    b.Neighbour[t] = a;
-                    parent[Find(a)] = Find(b);
-                    joins++;
+                    }
+                    var lower = StandsOn(b, a) ? a : StandsOn(a, b) ? b : null;
+                    if (lower != null)
+                    {
+                        var upper = lower == a ? b : a;
+                        lower.Above = upper;
+                        upper.Below = lower;
+                        parent[Find(a)] = Find(b);
+                        stacks++;
+                    }
                 }
 
             // panels on their slots (a finished one wins over an unfinished one)
@@ -178,6 +253,56 @@ namespace AD3D_HabitatSolution.ModularBase
                 if (current != null && current != panel)
                     ModularBaseSystem.Warn($"module {panel.Module.Id} side {panel.Side} holds two panels: {current.Name} {current.Id} and {panel.Name} {panel.Id}");
             }
+
+            // fittings on their modules
+            foreach (var f in FittingController.All)
+            {
+                var m = f.Module;
+                if (m == null)
+                    continue;
+                switch (f.Kind)
+                {
+                    case FittingKind.Arch:
+                    {
+                        if (f.Side < 0)
+                            break;
+                        if (m.ArchOn[f.Side] != null && m.ArchOn[f.Side] != f)
+                            ModularBaseSystem.Warn($"module {m.Id} side {f.Side} holds two arches: {m.ArchOn[f.Side].Id} and {f.Id}");
+                        if (m.ArchOn[f.Side] == null || f.IsFinished)
+                            m.ArchOn[f.Side] = f;
+                        var n = m.Neighbour[f.Side];
+                        int t = n != null ? NeighbourSide(n, m) : -1;
+                        if (t >= 0)
+                        {
+                            if (n.ArchOn[t] == null || f.IsFinished)
+                                n.ArchOn[t] = f;
+                            n.SharedFittings.Add(f);
+                        }
+                        break;
+                    }
+                    case FittingKind.Ladder:
+                    case FittingKind.OpenFloor:
+                        if (m.FloorFitting != null && m.FloorFitting != f)
+                            ModularBaseSystem.Warn($"module {m.Id} has two floor fittings: {m.FloorFitting.Name} {m.FloorFitting.Id} and {f.Name} {f.Id}");
+                        if (m.FloorFitting == null || f.IsFinished)
+                            m.FloorFitting = f;
+                        break;
+                    default:
+                    {
+                        m.Dividers.Add(f);
+                        var n = f.LineSide >= 0 ? m.Neighbour[f.LineSide] : null;
+                        if (n != null)
+                        {
+                            n.Dividers.Add(f);
+                            n.SharedFittings.Add(f);
+                        }
+                        break;
+                    }
+                }
+            }
+            foreach (var m in modules)
+                if (m.Below != null)
+                    m.Below.RoofFitting = m.FloorFitting;
 
             // group, keeping each habitat's number where its modules had one
             var groups = new Dictionary<ModuleController, List<ModuleController>>();
@@ -215,8 +340,11 @@ namespace AD3D_HabitatSolution.ModularBase
             foreach (var habitat in Habitats)
                 foreach (var m in habitat.Modules)
                     m.Habitat = habitat;
+            foreach (var f in FittingController.All)
+                if (f.Module != null && f.Module.Habitat != null)
+                    f.Module.Habitat.Fittings.Add(f);
 
-            // the wall slots
+            // the sides
             foreach (var m in modules)
             {
                 for (int s = 0; s < 4; s++)
@@ -225,38 +353,107 @@ namespace AD3D_HabitatSolution.ModularBase
                     SideState state = SideState.Solid;
                     if (m.IsFinished && m.Neighbour[s] != null)
                     {
-                        state = SideState.Connection;
+                        state = m.ArchOn[s] != null && m.ArchOn[s].IsFinished ? SideState.Arch : SideState.Open;
                         if (panel != null)
-                            ModularBaseSystem.Warn($"module {m.Id} side {s}: a {panel.Name} stands where the wall is a connection to module {m.Neighbour[s].Id}");
+                            ModularBaseSystem.Warn($"module {m.Id} side {s}: a {panel.Name} stands where the side is shared with module {m.Neighbour[s].Id}");
                     }
                     else if (panel != null && panel.IsFinished)
                         state = panel.Kind == PanelKind.Door ? SideState.Door : SideState.Window;
                     m.Sides[s] = state;
-                    if (m.Habitat != null && state == SideState.Connection)
+                    if (m.Habitat != null && (state == SideState.Open || state == SideState.Arch))
                         m.Habitat.Joins++;
-                    if (m.Habitat != null && panel != null && panel.IsFinished && state != SideState.Connection)
+                    if (m.Habitat != null && panel != null && panel.IsFinished && state != SideState.Open && state != SideState.Arch)
                         (panel.Kind == PanelKind.Door ? m.Habitat.Doors : m.Habitat.Windows).Add(panel);
                 }
-                m.ApplySides();
-                string sides = string.Join(" ", m.Sides.Select((st, s) => $"{s}:{st}"));
+                if (m.Habitat != null && m.Below != null)
+                    m.Habitat.Stacks++;
+            }
+            foreach (var habitat in Habitats)
+                habitat.Joins /= 2;
+
+            // the corners (per storey: the four cells round a grid point) and the slabs
+            foreach (var m in modules)
+            {
+                for (int k = 0; k < 4; k++)
+                    m.CornerPost[k] = !m.IsFinished || KeepsPost(m, k);
+                m.FloorState = SlabState.Solid;
+                m.FloorQuadrant = -1;
+                var f = m.FloorFitting;
+                if (m.IsFinished && f != null && f.IsFinished)
+                {
+                    if (f.Kind == FittingKind.Ladder)
+                    {
+                        m.FloorState = SlabState.Hatch;
+                        m.FloorQuadrant = f.Side;
+                    }
+                    else if (m.Below != null)
+                        m.FloorState = SlabState.Open;
+                }
+            }
+            foreach (var m in modules)
+            {
+                m.RoofState = SlabState.Solid;
+                m.RoofQuadrant = -1;
+                if (m.IsFinished && m.Above != null && m.Above.FloorState != SlabState.Solid)
+                {
+                    m.RoofState = m.Above.FloorState;
+                    // the opening in this module's own frame (the two may differ by quarter turns)
+                    if (m.Above.FloorQuadrant >= 0)
+                    {
+                        var hole = m.LocalOf(m.Above.transform.TransformPoint(D.HatchCentre(m.Above.FloorQuadrant)));
+                        float best = float.MaxValue;
+                        for (int q = 0; q < 4; q++)
+                        {
+                            var c = D.HatchCentre(q);
+                            float d = new Vector2(hole.x - c.x, hole.z - c.z).sqrMagnitude;
+                            if (d < best)
+                            {
+                                best = d;
+                                m.RoofQuadrant = q;
+                            }
+                        }
+                    }
+                }
+            }
+
+            DeriveDividers();
+
+            foreach (var m in modules)
+                m.ApplyLayout();
+            foreach (var f in FittingController.All)
+                f.ApplyDerived();
+
+            // log what changed
+            foreach (var m in modules)
+            {
+                string sides = string.Join(" ", m.Sides.Select((st, s) => $"{s}:{st}")) + "; " + m.LayoutLine();
                 if (!_lastSides.TryGetValue(m, out var before) || before != sides)
                 {
                     _lastSides[m] = sides;
                     ModularBaseSystem.Log($"module {m.Id} ({(m.IsFinished ? "finished" : "unfinished")}) sides {sides}" + (before != null ? $" (were {before})" : ""));
                 }
             }
-            foreach (var habitat in Habitats)
-                habitat.Joins /= 2;
             foreach (var gone in _lastSides.Keys.Where(k => k == null).ToList())
                 _lastSides.Remove(gone);
+            foreach (var f in FittingController.All)
+            {
+                string line = $"{f.Slot}, {(f.IsFinished ? "finished" : "unfinished")}" +
+                    (f.IsDivider ? $", tail {(f.ShowTail ? "yes" : "no")}, node posts near {(f.ShowNearPost ? "yes" : "no")} far {(f.ShowFarPost ? "yes" : "no")}" : "");
+                if (!_lastFittings.TryGetValue(f, out var before) || before != line)
+                {
+                    _lastFittings[f] = line;
+                    ModularBaseSystem.Log($"{f.Name} {f.Id}: {line}");
+                }
+            }
+            foreach (var gone in _lastFittings.Keys.Where(k => k == null).ToList())
+                _lastFittings.Remove(gone);
 
-            // log membership changes
             bool changed = false;
             var seen = new HashSet<int>();
             foreach (var habitat in Habitats)
             {
                 seen.Add(habitat.Id);
-                string members = $"{habitat.Members} | {habitat.Joins} join(s), {habitat.FinishedDoors()} door(s), {habitat.Windows.Count} window(s)";
+                string members = $"{habitat.Members} | {habitat.Joins} join(s), {habitat.Stacks} stacked, {habitat.FinishedDoors()} door(s), {habitat.Windows.Count} window(s), {habitat.Fittings.Count} fitting(s)";
                 if (!_lastMembers.TryGetValue(habitat.Id, out var before) || before != members)
                 {
                     _lastMembers[habitat.Id] = members;
@@ -270,11 +467,80 @@ namespace AD3D_HabitatSolution.ModularBase
                 _lastMembers.Remove(id);
                 changed = true;
             }
-            if (joins > 0 && changed)
-                ModularBaseSystem.Log($"{joins} join(s) between {finished.Count} finished module(s) of {modules.Count}");
+            if ((joins > 0 || stacks > 0) && changed)
+                ModularBaseSystem.Log($"{joins} join(s) and {stacks} stacking(s) between {finished.Count} finished module(s) of {modules.Count}");
             if (changed && !Loading)
                 HabitatDiagnostics.Schedule("the habitats changed", 1.5f);
             _skyForce = true;
+        }
+
+        // Corner k of m (between its sides k and k + 1) keeps its full post unless all four cells round that grid point
+        // (same storey) are finished modules of the habitat. It also keeps it when an Arch stands on any of the four
+        // module lines that meet there: an arch's wall ends at x 1.8 and needs the post beside it (stage 3 report).
+        private static bool KeepsPost(ModuleController m, int k)
+        {
+            var a = m.Neighbour[k];
+            var b = m.Neighbour[(k + 1) % 4];
+            if (a == null || b == null)
+                return true;
+            var diagonal = m.transform.TransformPoint((D.SideDir[k] + D.SideDir[(k + 1) % 4]) * D.Cell);
+            var d = NeighbourAt(a, diagonal) ?? NeighbourAt(b, diagonal);
+            if (d == null)
+                return true;
+            if (m.Sides[k] == SideState.Arch || m.Sides[(k + 1) % 4] == SideState.Arch)
+                return true;
+            int sa = a.SideToward(diagonal), sb = b.SideToward(diagonal);
+            return a.Sides[sa] == SideState.Arch || b.Sides[sb] == SideState.Arch;
+        }
+
+        // Each finished divider: an inner post at a node where its segment ends, unless a corner post stands there or the
+        // end butts an outer wall (the middle of a side that is not Open); one post per node (the divider with the
+        // smallest identifier shows it); a tail where its far end gets a post. Its colliders go in its owner's shell.
+        private static void DeriveDividers()
+        {
+            var claimed = new Dictionary<Vector3Int, FittingController>();
+            Vector3Int Key(Vector3 w) => new Vector3Int(Mathf.RoundToInt(w.x * 10f), Mathf.RoundToInt(w.y * 10f), Mathf.RoundToInt(w.z * 10f));
+            var dividers = FittingController.All.Where(f => f.IsDivider).OrderBy(f => f.FullId, StringComparer.Ordinal).ToList();
+            foreach (var f in dividers)
+            {
+                f.ShowTail = f.ShowNearPost = f.ShowFarPost = false;
+                var m = f.Module;
+                if (m == null || !f.IsFinished || f.Dir < 0)
+                    continue;
+                m.ShellDividers.Add(f);
+                bool nearPost = NeedsPost(m, f.NodeLocal);
+                var farLocal = f.NodeLocal + D.SideDir[f.Dir] * D.Half;
+                bool farPost = NeedsPost(m, farLocal);
+                f.ShowTail = farPost;
+                if (nearPost)
+                {
+                    var key = Key(f.NodeWorld);
+                    if (!claimed.ContainsKey(key))
+                    {
+                        claimed[key] = f;
+                        f.ShowNearPost = true;
+                    }
+                }
+                if (farPost)
+                {
+                    var key = Key(f.FarWorld);
+                    if (!claimed.ContainsKey(key))
+                    {
+                        claimed[key] = f;
+                        f.ShowFarPost = true;
+                    }
+                }
+            }
+        }
+
+        private static bool NeedsPost(ModuleController m, Vector3 local)
+        {
+            switch (FittingController.Classify(local, out int index))
+            {
+                case 0: return true;
+                case 1: return index >= 0 && m.Sides[index] == SideState.Open;
+                default: return index >= 0 && !m.CornerPost[index];
+            }
         }
 
         // ---------------------------------------------------------------- the player
@@ -324,7 +590,7 @@ namespace AD3D_HabitatSolution.ModularBase
 
             string kind;
             if (currentModule != null && target != null && currentModule.Habitat != null && currentModule.Habitat == target.Habitat)
-                kind = "seam";
+                kind = Mathf.Abs(currentModule.transform.InverseTransformPoint(target.transform.position).y) > 1f ? "storey" : "seam";
             else if (target != null)
                 kind = "IN";
             else
@@ -341,14 +607,14 @@ namespace AD3D_HabitatSolution.ModularBase
             string line = $"crossing {kind}: module {(currentModule != null ? currentModule.Id : "none")} -> {(target != null ? target.Id : "none (outside)")} " +
                 $"at {position} speed {speed:0.0} m/s; {at}; now currentSub '{(player.currentSub != null ? player.currentSub.name : "null")}', " +
                 $"motor {player.motorMode}, underwater {player.IsUnderwater()}, can breathe {player.CanBreathe()}";
-            if (kind != "seam" && (door == null || doorDistance > 1.5f))
+            if ((kind == "IN" || kind == "OUT") && (door == null || doorDistance > 1.5f))
                 ModularBaseSystem.Warn(line + " -- NOT at a door (a teleport, a load, or a gap in the walls?)");
             else
                 ModularBaseSystem.Log(line);
-            if (kind != "seam")
+            if (kind == "IN" || kind == "OUT")
             {
                 HabitatDiagnostics.Schedule(kind == "IN" ? "the player entered" : "the player left", 1.5f);
-                if (kind == "IN" && target.Habitat != null && target.Habitat.FinishedDoors() == 0)
+                if (kind == "IN" && !ReachesDoor(target))
                     Hint(NoDoorInside, true);
             }
         }
@@ -403,33 +669,61 @@ namespace AD3D_HabitatSolution.ModularBase
             return best;
         }
 
-        // ---------------------------------------------------------------- rules
+        // ---------------------------------------------------------------- a way out
 
-        // Removing this module: does the player's part of the habitat still have a door? True when the player is not
-        // in this habitat, or when the habitat had no door to begin with (removing does not make it worse).
-        public static bool PlayerKeepsAWayOut(ModuleController removed)
+        // Can a player in "start" walk to a finished Bubble Door? Every shared side is open (an arch too; inner walls
+        // are ignored: they can always be taken down, so they never trap); up only by a finished Ladder Hatch, down by a
+        // Ladder Hatch or by dropping through an Open Floor. "removed" and "closed" are taken as gone (the removal
+        // being checked).
+        public static bool ReachesDoor(ModuleController start, ModuleController removed = null, FittingController closed = null, PanelController closedDoor = null)
         {
-            var habitat = removed.Habitat;
-            if (habitat == null || PlayerHabitat != habitat || PlayerModule == null || PlayerModule == removed)
-                return true;
-            if (habitat.FinishedDoors() == 0)
-                return true;
-            var reached = new HashSet<ModuleController> { PlayerModule };
+            if (start == null || !start.IsFinished || start == removed)
+                return false;
+            bool Passable(FittingController f, bool up) =>
+                f != null && f != closed && f.IsFinished && (f.Kind == FittingKind.Ladder || (!up && f.Kind == FittingKind.OpenFloor));
+            var reached = new HashSet<ModuleController> { start };
             var queue = new Queue<ModuleController>();
-            queue.Enqueue(PlayerModule);
+            queue.Enqueue(start);
             while (queue.Count > 0)
             {
                 var m = queue.Dequeue();
                 for (int s = 0; s < 4; s++)
                 {
-                    if (m.Sides[s] == SideState.Door && m.Panels[s] != null && m.Panels[s].IsFinished)
+                    if (m.Sides[s] == SideState.Door && m.Panels[s] != null && m.Panels[s].IsFinished && m.Panels[s] != closedDoor)
                         return true;
                     var n = m.Neighbour[s];
                     if (n != null && n != removed && reached.Add(n))
                         queue.Enqueue(n);
                 }
+                if (m.Above != null && m.Above != removed && Passable(m.Above.FloorFitting, true) && reached.Add(m.Above))
+                    queue.Enqueue(m.Above);
+                if (m.Below != null && m.Below != removed && Passable(m.FloorFitting, false) && reached.Add(m.Below))
+                    queue.Enqueue(m.Below);
             }
             return false;
+        }
+
+        // Removing this module: does the player's part of the habitat still reach a door? True when the player is not
+        // in this habitat, or when his part reached none to begin with (removing does not make it worse).
+        public static bool PlayerKeepsAWayOut(ModuleController removed)
+        {
+            var habitat = removed.Habitat;
+            if (habitat == null || PlayerHabitat != habitat || PlayerModule == null || PlayerModule == removed)
+                return true;
+            if (!ReachesDoor(PlayerModule))
+                return true;
+            return ReachesDoor(PlayerModule, removed);
+        }
+
+        // Removing this Ladder Hatch or Open Floor (the slab closes): the same question.
+        public static bool PlayerKeepsAWayOut(FittingController closed)
+        {
+            var habitat = closed.Module != null ? closed.Module.Habitat : null;
+            if (habitat == null || PlayerHabitat != habitat || PlayerModule == null)
+                return true;
+            if (!ReachesDoor(PlayerModule))
+                return true;
+            return ReachesDoor(PlayerModule, null, closed);
         }
 
         // ---------------------------------------------------------------- sky and hints
@@ -442,7 +736,7 @@ namespace AD3D_HabitatSolution.ModularBase
             _lastSkyHabitat = PlayerHabitat;
             foreach (var m in ModuleController.All)
                 if (m != null && m.IsFinished)
-                    m.SetSkyMode(PlayerHabitat != null && m.Habitat == PlayerHabitat);
+                    m.SetSkyMode(PlayerHabitat != null && m.Habitat == PlayerHabitat, true);
         }
 
         private static void Hints()
@@ -460,12 +754,17 @@ namespace AD3D_HabitatSolution.ModularBase
                         : "This habitat has no entrance yet: build a Bubble Door on a solid wall (Habitat Builder, Exterior modules)", false);
                     break;
                 }
+                if (m.Below != null && !ReachesDoor(m))
+                {
+                    Hint("Module stacked. Build a Ladder Hatch in its floor to get up there (Habitat Builder, Exterior modules)", false);
+                    break;
+                }
             }
             _justFinished.Clear();
         }
 
-        public const string NoDoorInside = "This habitat has no Bubble Door. Build one from inside: Habitat Builder, Exterior modules, Bubble Door, aimed at a solid wall. " +
-            "Or take down the module you are in with the builder at its control plate on the corner post.";
+        public const string NoDoorInside = "This part of the habitat has no way to a Bubble Door. Build one from inside: Habitat Builder, Exterior modules, Bubble Door, aimed at a solid wall. " +
+            "Or take down the module you are in with the builder at its control plate on the ceiling.";
 
         public static void Hint(string message, bool always)
         {
