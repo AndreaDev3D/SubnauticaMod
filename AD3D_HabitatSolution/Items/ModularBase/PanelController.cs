@@ -197,9 +197,9 @@ namespace AD3D_HabitatSolution.ModularBase
         {
             if (Kind != PanelKind.Door || Blocker != null)
                 return;
-            // NOT under the panel, so nothing of the panel's (its layer fixes, the builder's aim at the panel's
-            // Constructable) touches it; it stays on Default, as the HabitatShell, and the blocker must stay on Default, the layer creatures, items and vehicles collide with
-            // (as the HabitatShell); never saved, made and destroyed here
+            // NOT under the panel, so nothing of the panel's (its layer fixes, the builder's aim at its Constructable)
+            // touches it: it stays on Default, the layer creatures, items and vehicles collide with, as the HabitatShell.
+            // Never saved; made and destroyed here.
             var go = new GameObject($"MembraneBlocker {Id}");
             go.layer = LayerID.Default;
             go.transform.SetPositionAndRotation(transform.TransformPoint(new Vector3(0f, (D.DoorBottom + D.DoorTop) / 2f, D.Membrane + 0.05f)), transform.rotation);
@@ -208,37 +208,35 @@ namespace AD3D_HabitatSolution.ModularBase
             go.AddComponent<MembraneBlockerTag>().Panel = this;
             Blocker = box;
             IgnoredPlayerColliders = 0;
-            _groundIgnored = _swimIgnored = false;
             IgnorePlayer();
-            ModularBaseSystem.Log($"{Name} {Id}: membrane blocker made (player motor colliders ignored: {IgnoredPlayerColliders})");
+            ModularBaseSystem.Log($"{Name} {Id}: membrane blocker made (player motor collider ignores applied: {IgnoredPlayerColliders})");
         }
 
         // The player collides through his two motor colliders only, the walk motor's CharacterController and the swim
         // motor's capsule (PlayerController.IgnoreCollisions, as the game's DiveReelNode uses, covers exactly these two).
         // The motors switch them with collider.enabled, and IgnoreCollision fails (with an error) on a disabled
-        // collider, so each one is ignored when it is enabled, and again each time it comes back on. Checked every frame
-        // (two flags) and right after every crossing, when the motor has just switched.
-        private bool _groundIgnored, _swimIgnored;
-
+        // collider. PlayerController.HandleControllerState can switch a collider off and on again inside one call (at
+        // the FixedUpdate after an IN crossing, when underWater goes false), which no "was it off?" check would see, and
+        // a disabled collider may lose its ignored pairs. So the pair is simply applied again, for each motor collider
+        // that is enabled, every Update and every FixedUpdate (MembraneBlockerTag, early in the frame) and right after
+        // every crossing. Two cheap calls per door.
         public void IgnorePlayer()
         {
             var controller = Player.main != null ? Player.main.playerController : null;
             if (Blocker == null || controller == null)
                 return;
-            Ignore(controller.groundController, ref _groundIgnored);
-            Ignore(controller.underWaterController, ref _swimIgnored);
+            Ignore(controller.groundController);
+            Ignore(controller.underWaterController);
         }
 
-        private void Ignore(PlayerMotor motor, ref bool ignored)
+        private void Ignore(PlayerMotor motor)
         {
             var collider = motor != null ? motor.GetCollider() : null;
-            bool on = collider != null && collider.enabled && collider.gameObject.activeInHierarchy;
-            if (on && !ignored)
-            {
-                Physics.IgnoreCollision(Blocker, collider, true);
+            if (collider == null || !collider.enabled || !collider.gameObject.activeInHierarchy)
+                return;
+            Physics.IgnoreCollision(Blocker, collider, true);
+            if (IgnoredPlayerColliders < int.MaxValue)
                 IgnoredPlayerColliders++;
-            }
-            ignored = on;
         }
 
         public static void RefreshPlayerIgnores()
@@ -255,10 +253,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 if (!IsFinished)
                     return;
                 if (Kind == PanelKind.Door)
-                {
-                    Pulse();
-                    IgnorePlayer();
-                }
+                    Pulse();   // (the membrane's player ignores run on the blocker: MembraneBlockerTag)
                 if (Time.time >= _nextSecond)
                 {
                     _nextSecond = Time.time + 1f;
@@ -323,10 +318,34 @@ namespace AD3D_HabitatSolution.ModularBase
         }
     }
 
-    // On a door's membrane blocker (which is not under the panel): which door it belongs to.
-    public class MembraneBlockerTag : MonoBehaviour
+    // On a door's membrane blocker (which is not under the panel): which door it belongs to; it keeps the player's
+    // motor colliders ignored, early in every Update and FixedUpdate (before the motors move: negative execution
+    // order). An IObstacle, so that a vanilla base piece finishing over the doorway does not destroy it
+    // (ConstructableBase.SetState(true) destroys overlapping roots for which Builder.CanDestroyObject is true).
+    [DefaultExecutionOrder(-10000)]
+    public class MembraneBlockerTag : MonoBehaviour, IObstacle
     {
         public PanelController Panel;
+
+        private void Update()
+        {
+            if (Panel != null)
+                Panel.IgnorePlayer();
+        }
+
+        private void FixedUpdate()
+        {
+            if (Panel != null)
+                Panel.IgnorePlayer();
+        }
+
+        public bool IsDeconstructionObstacle() => false;
+
+        public bool CanDeconstruct(out string reason)
+        {
+            reason = null;
+            return true;
+        }
     }
 }
 #endif

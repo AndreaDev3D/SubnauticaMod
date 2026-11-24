@@ -600,12 +600,34 @@ namespace AD3D_HabitatSolution.ModularBase
 
     // On the module's BuildTarget (a child, live only while the module is unfinished). A module must not be finished
     // around the player when its habitat would have no Bubble Door: he would be walled in. Constructable.Construct
-    // calls SetState(true) as soon as constructedAmount reaches 1 and there is no hook to refuse that, so this holds
-    // the amount just under the end, after the builder's step each frame, and says why.
+    // calls SetState(true) inside the same call in which constructedAmount reaches 1, and there is no hook to refuse
+    // that without a patch, so this holds the amount from LateUpdate at a point far below the end: just past the last
+    // resource boundary. Construct takes resource k when CeilToInt(amount x count) changes, so any amount above
+    // (count - 1) / count has already paid for everything; holding there never takes or returns a resource twice, and
+    // the builder's step would have to exceed 1 / count - 0.02 (0.48 for the module's two Titanium) in ONE frame to
+    // finish anyway. Only the fastbuild cheat does that; the no-door removal valve (WhyNotRemovable) covers it.
     public class BuildGuard : MonoBehaviour
     {
         public ModuleController Module;
-        private const float Hold = 0.95f;
+        private static readonly HarmonyLib.AccessTools.FieldRef<Constructable, List<TechType>> ResourceMap =
+            HarmonyLib.AccessTools.FieldRefAccess<Constructable, List<TechType>>("resourceMap");
+        private float Hold
+        {
+            get
+            {
+                int count = 2;
+                try
+                {
+                    var map = ResourceMap(Module.Constructable);
+                    if (map != null && map.Count > 0)
+                        count = map.Count;
+                }
+                catch (Exception)
+                {
+                }
+                return (count - 1) / (float)count + 0.02f;
+            }
+        }
         private float _nextMessage;
         private bool _holding;
         private float _lastAmount;
@@ -616,7 +638,8 @@ namespace AD3D_HabitatSolution.ModularBase
             float last = _lastAmount;
             _lastAmount = c != null ? c.constructedAmount : 0f;
             // only while it is being built up (never while it is taken down: no resource is handed back twice)
-            if (c == null || c.constructed || c.constructedAmount < Hold || (c.constructedAmount <= last && !_holding))
+            float hold0 = c != null ? Hold : 1f;
+            if (c == null || c.constructed || c.constructedAmount <= hold0 || (c.constructedAmount <= last && !_holding))
             {
                 _holding = false;
                 return;
@@ -629,10 +652,10 @@ namespace AD3D_HabitatSolution.ModularBase
                 _holding = false;
                 return;
             }
-            c.constructedAmount = Hold - 0.001f;
+            c.constructedAmount = hold0;
             _lastAmount = c.constructedAmount;
             if (!_holding)
-                ModularBaseSystem.Log($"module {Module.Id}: held just short of finished: the player stands in its cell and the habitat it would join has no Bubble Door");
+                ModularBaseSystem.Log($"module {Module.Id}: held at {hold0:0.00} of the build: the player stands in its cell and the habitat it would join has no Bubble Door");
             _holding = true;
             if (Time.time >= _nextMessage)
             {

@@ -60,8 +60,29 @@ namespace AD3D_HabitatSolution.ModularBase
                     break;
                 case SideState.Connection:
                     Around(holder, side, D.ConnectionHalfWidth, D.FloorTop, D.ConnectionTop);
+                    SealSeam(holder, side);
                     break;
             }
+        }
+
+        // Every shell stops 4 cm inside the cell face (ShellOuter), so two joined modules leave an 8 cm slot between
+        // them, open to the sea at its ends, that dropped items fall into. On a Connection side each module closes its
+        // own 4 cm, from ShellOuter up to the cell face (2.50): the two strips meet face to face, they never overlap.
+        // Floor and roof across the side, the walls round the portal, and the posts. (The real art's gasket sleeve
+        // reaches 2.50 by itself; this is colliders only.)
+        private void SealSeam(Transform holder, int side)
+        {
+            float z0 = D.ShellOuter, z1 = D.Half, zc = (z0 + z1) / 2f, zs = z1 - z0;
+            float w = 2f * D.ShellOuter;   // up to the neighbouring sides' own limits: no overlap at the corners
+            Piece(holder, "SeamFloor", side, new Vector3(0f, D.FloorTop / 2f, zc), new Vector3(w, D.FloorTop, zs));
+            Piece(holder, "SeamRoof", side, new Vector3(0f, (D.Ceiling + D.RoofTop) / 2f, zc), new Vector3(w, D.RoofTop - D.Ceiling, zs));
+            float h = D.Ceiling - D.FloorTop, yc = (D.FloorTop + D.Ceiling) / 2f;
+            // posts and the walls beside the portal: from the portal's edge (1.5) to the side's limit (2.46), both ends
+            float x0 = D.ConnectionHalfWidth, x1 = D.ShellOuter;
+            Piece(holder, "SeamJambLeft", side, new Vector3(-(x0 + x1) / 2f, yc, zc), new Vector3(x1 - x0, h, zs));
+            Piece(holder, "SeamJambRight", side, new Vector3((x0 + x1) / 2f, yc, zc), new Vector3(x1 - x0, h, zs));
+            // above the portal
+            Piece(holder, "SeamLintel", side, new Vector3(0f, (D.ConnectionTop + D.Ceiling) / 2f, zc), new Vector3(2f * x0, D.Ceiling - D.ConnectionTop, zs));
         }
 
         private void Around(Transform holder, int side, float hw, float y0, float y1)

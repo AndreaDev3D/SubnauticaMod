@@ -258,6 +258,10 @@ namespace AD3D_HabitatSolution.ModularBase
                     WallAround(mesh, D.ConnectionHalfWidth, D.FloorTop, D.ConnectionTop);
                     // the gasket sleeve lining the opening from the inner face to the cell face
                     Sleeve(mesh, D.ConnectionHalfWidth, D.FloorTop, D.ConnectionTop);
+                    // the tunnel floor, flush with the room floor, to the cell face (covers the seam between modules;
+                    // the placeholder bottom beam, 0 .. 0.35, still shows a 5 cm lip under it: the art has none)
+                    mesh.Box(Walkway(), new Vector3(0f, D.FloorTop - 0.025f, (D.WallInner + D.Half) / 2f),
+                        new Vector3(2f * D.ConnectionHalfWidth, 0.05f, D.Half - D.WallInner));
                     break;
             }
             mesh.Build(into, part);
