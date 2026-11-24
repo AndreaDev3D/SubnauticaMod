@@ -298,7 +298,7 @@ namespace AD3D_HabitatSolution.ModularBase
         public static readonly Color Walkway = new Color(0.72f, 0.75f, 0.78f);
         public static readonly Color Teal = new Color(0.20f, 0.78f, 0.80f, 0.30f);
         public static readonly Color PlateColor = new Color(0.20f, 0.80f, 0.85f);
-        public static readonly Color LightColor = new Color(1f, 0.94f, 0.85f);
+        public static readonly Color LightColor = new Color(1f, 0.86f, 0.70f);   // warm (stage 3: 1, 0.94, 0.85)
     }
 }
 #endif

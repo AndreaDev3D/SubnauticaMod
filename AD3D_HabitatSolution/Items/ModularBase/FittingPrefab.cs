@@ -16,6 +16,17 @@ namespace AD3D_HabitatSolution.ModularBase
     //     Model                   the parts (and, for the Ladder Hatch, the LadderUse trigger)
     public static class FittingPrefab
     {
+        // the Ladder Hatch's square frame and its edge pivots (FittingController.ShowEdge finds them by these names)
+        public const string LadderSquare = "LadderSquare", LadderTurn = "LadderTurn";
+
+        private static Transform Pivot(Transform parent, Vector3 at)
+        {
+            var pivot = new GameObject(LadderTurn).transform;
+            pivot.SetParent(parent, false);
+            pivot.localPosition = at;
+            return pivot;
+        }
+
         public static GameObject Build(string classId, TechType techType, FittingKind kind)
         {
             var root = new GameObject(classId);
@@ -89,27 +100,37 @@ namespace AD3D_HabitatSolution.ModularBase
                 }
                 case FittingKind.Ladder:
                 {
+                    // Everything under the square frame: the piece's rotation carries the ladder's edge as a small extra
+                    // angle, which the frame turns back (FittingController.ShowEdge), so what is inside stands square in
+                    // the quadrant frame. The ladder and its use trigger are under pivots at the opening's centre, turned
+                    // by the edge's quarter turns.
+                    var square = new GameObject(LadderSquare).transform;
+                    square.SetParent(model, false);
+                    var c = D.HatchCentre0;
                     // the art, hidden while the upper module is left floating (FittingController.ApplyDerived)
                     var art = new GameObject("Art").transform;
-                    art.SetParent(model, false);
+                    art.SetParent(square, false);
                     controller.Art = art.gameObject;
                     ModuleParts.Create(ModuleParts.FloorHatch, art, -1, out _);
-                    var ladder = ModuleParts.Create(ModuleParts.Ladder, art, -1, out _);
+                    var ladderTurn = Pivot(art, c);
+                    var ladder = ModuleParts.Create(ModuleParts.Ladder, ladderTurn, -1, out _);
+                    ladder.transform.localPosition = -c;
                     var lower = new GameObject("LowerModule").transform;
                     lower.SetParent(art, false);
                     lower.localPosition = new Vector3(0f, -D.Storey, 0f);
                     ModuleParts.Create(ModuleParts.RoofHatch, lower, -1, out _);
                     // the ladder to click (and to aim the builder at): a thin box round the ladder itself, on the opening's
                     // edge, from the lower floor to 1.2 m over the upper one; the rest of the shaft stays clear
+                    var useTurn = Pivot(square, c);
                     var use = new GameObject("LadderUse");
-                    use.transform.SetParent(model, false);
+                    use.transform.SetParent(useTurn, false);
                     use.layer = LayerID.Useable;
                     var box = use.AddComponent<BoxCollider>();
                     box.isTrigger = true;
                     float y0 = D.FloorTop - D.Storey, y1 = D.FloorTop + 1.2f;
-                    var c = D.HatchCentre0;
-                    Vector3 centre = new Vector3(c.x + D.HatchHalf - 0.05f, 0f, c.z), size = new Vector3(0.12f, 0f, 0.6f);
-                    if (ModuleParts.MeshBounds(ladder.transform, model.worldToLocalMatrix, out var lb))
+                    // in the pivot's space (the opening's centre)
+                    Vector3 centre = new Vector3(D.HatchHalf - 0.05f, 0f, 0f), size = new Vector3(0.12f, 0f, 0.6f);
+                    if (ModuleParts.MeshBounds(ladder.transform, ladderTurn.worldToLocalMatrix, out var lb))
                     {
                         centre = new Vector3(lb.center.x, 0f, lb.center.z);
                         size = new Vector3(Mathf.Max(lb.size.x, 0.08f) + 0.06f, 0f, Mathf.Max(lb.size.z, 0.08f) + 0.06f);
@@ -119,7 +140,7 @@ namespace AD3D_HabitatSolution.ModularBase
                     use.AddComponent<LadderUse>().Fitting = controller;
                     // while floating the hatch is closed and the ladder hidden: aim at the closed hatch on the floor instead
                     var closed = new GameObject("ClosedAim").transform;
-                    closed.SetParent(model, false);
+                    closed.SetParent(square, false);
                     Aim(closed, Quaternion.identity, new Vector3(c.x, D.FloorTop + 0.01f, c.z), new Vector3(2f * D.HatchHalf, 0.04f, 2f * D.HatchHalf));
                     controller.ClosedAim = closed.gameObject;
                     closed.gameObject.SetActive(false);

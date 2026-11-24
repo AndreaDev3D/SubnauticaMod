@@ -38,6 +38,7 @@ namespace AD3D_HabitatSolution.ModularBase
         // read back from where it stands
         [NonSerialized] public ModuleController Module;
         [NonSerialized] public int Side = -1;          // Arch: the owner's side; Ladder: the quadrant
+        [NonSerialized] public int Edge;               // Ladder: the opening's edge the ladder stands on (see LadderRotation)
         [NonSerialized] public int LineSide = -1;      // divider on a module line: the owner's side it lies on
         [NonSerialized] public int FarSide = -1;       // divider on a half line: the owner's side whose middle it ends at
         [NonSerialized] public Vector3 NodeLocal;      // divider: the node in the owner's space
@@ -93,6 +94,42 @@ namespace AD3D_HabitatSolution.ModularBase
         public Vector3 NodeWorld => transform.position;
         public Vector3 FarWorld => transform.position + transform.rotation * D.SegmentDir * D.Half;
 
+        // ---------------------------------------------------------------- the ladder's edge (stage 4)
+        // A Ladder Hatch's ladder stands on one of the opening's four edges: edge 0 is the one towards the module's
+        // middle (as MB_Ladder is modelled), edge e the ladder turned by e quarter turns (D.SideRotation(e)) about the
+        // opening's centre. Nothing but the transform is saved, so the edge is kept in the piece's rotation: the piece
+        // is turned to the quadrant and then a further EdgeStep degrees per edge (0, 4, 8 or 12). The quadrant (the
+        // nearest quarter turn) reads back as before and a hatch saved before stage 4 reads back as edge 0, as it was.
+        // Everything inside is drawn and measured in the clean quadrant frame (Frame): the piece's model is turned back
+        // by the small angle (ShowEdge).
+        public const float EdgeStep = 4f;
+
+        public static Quaternion LadderRotation(Quaternion upper, int quadrant, int edge) =>
+            upper * D.SideRotation(quadrant) * Quaternion.Euler(0f, EdgeStep * edge, 0f);
+
+        // the edge kept in a rotation relative to the module, read against its quadrant
+        public static int EdgeOf(Quaternion relative, int quadrant) =>
+            Mathf.Clamp(Mathf.RoundToInt(Mathf.DeltaAngle(90f * quadrant, relative.eulerAngles.y) / EdgeStep), 0, 3);
+
+        // the quadrant frame (module turned to the quadrant): what ExitLocal, the ladder art and the opening are in
+        public Quaternion Frame => Kind == FittingKind.Ladder && Module != null && Side >= 0
+            ? Module.transform.rotation * D.SideRotation(Side) : transform.rotation;
+
+        // A Ladder Hatch's model (or the builder's ghost copy of it) drawn for this edge: the model turned back by the
+        // small angle, the ladder and its use trigger turned about the opening's centre
+        public static void ShowEdge(Transform model, int edge)
+        {
+            if (model == null)
+                return;
+            var square = model.Find(FittingPrefab.LadderSquare);
+            if (square == null)
+                return;
+            square.localRotation = Quaternion.Euler(0f, -EdgeStep * edge, 0f);
+            foreach (var pivot in square.GetComponentsInChildren<Transform>(true))
+                if (pivot.name == FittingPrefab.LadderTurn)
+                    pivot.localRotation = D.SideRotation(edge);
+        }
+
         public string Slot
         {
             get
@@ -102,7 +139,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 switch (Kind)
                 {
                     case FittingKind.Arch: return $"module {Module.Id} side {Side}";
-                    case FittingKind.Ladder: return $"upper module {Module.Id} quadrant {Side}";
+                    case FittingKind.Ladder: return $"upper module {Module.Id} quadrant {Side}, ladder edge {Edge}";
                     case FittingKind.OpenFloor: return $"upper module {Module.Id}";
                     default:
                         return $"module {Module.Id} " + (OnModuleLine ? $"module line on side {LineSide}" : $"half line to side {FarSide}") +
@@ -136,7 +173,7 @@ namespace AD3D_HabitatSolution.ModularBase
         public bool Resolve(string when)
         {
             ModuleController found = null;
-            int side = -1, lineSide = -1, farSide = -1, dir = -1;
+            int side = -1, lineSide = -1, farSide = -1, dir = -1, edge = 0;
             Vector3 node = Vector3.zero;
             if (IsDivider)
             {
@@ -175,6 +212,8 @@ namespace AD3D_HabitatSolution.ModularBase
                 {
                     var relative = Quaternion.Inverse(found.transform.rotation) * transform.rotation;
                     side = ((Mathf.RoundToInt(relative.eulerAngles.y / 90f) % 4) + 4) % 4;
+                    if (Kind == FittingKind.Ladder)
+                        edge = EdgeOf(relative, side);
                 }
             }
             if (found == null)
@@ -185,10 +224,13 @@ namespace AD3D_HabitatSolution.ModularBase
                 Side = LineSide = FarSide = Dir = -1;
                 return false;
             }
-            if (found != Module || side != Side || lineSide != LineSide || farSide != FarSide || dir != Dir || node != NodeLocal)
+            if (Kind == FittingKind.Ladder && (edge != Edge || when == "start"))
+                ShowEdge(Model, edge);
+            if (found != Module || side != Side || lineSide != LineSide || farSide != FarSide || dir != Dir || node != NodeLocal || edge != Edge)
             {
                 Module = found;
                 Side = side;
+                Edge = edge;
                 LineSide = lineSide;
                 FarSide = farSide;
                 Dir = dir;
@@ -328,7 +370,7 @@ namespace AD3D_HabitatSolution.ModularBase
             var player = Player.main;
             if (player == null)
                 return null;
-            var local = transform.InverseTransformPoint(player.transform.position);
+            var local = Quaternion.Inverse(Frame) * (player.transform.position - transform.position);
             if (Kind == FittingKind.Ladder)
             {
                 var c = D.HatchCentre0;
@@ -519,18 +561,31 @@ namespace AD3D_HabitatSolution.ModularBase
 
         private float _nextMessage;
 
-        // where a climb lets the player off, in piece space (quadrant 0): beside the opening, on its edge towards the
-        // module's middle, 1.65 m over the floor of the storey he climbs to
-        public static Vector3 ExitLocal(bool up)
+        // where a climb lets the player off, in the quadrant frame (quadrant 0), 1.65 m over the floor of the storey he
+        // climbs to: beside the opening on the ladder's side when the ladder stands on an edge towards the module's
+        // middle (edge 0: +X, as before stage 4; edge 3: +Z). On an edge towards the walls (1: -Z, 2: -X) there are only
+        // 0.45 m between the opening and the wall: then beside the opening's middle-side edge next to the ladder, 0.30 m
+        // along it towards the ladder.
+        public static Vector3 ExitLocal(bool up, int edge)
         {
-            var c = D.HatchCentre0 + new Vector3(D.HatchHalf + 0.35f, 0f, 0f);
+            float a = D.HatchHalf + 0.35f, s = 0.30f;
+            Vector3 offset;
+            switch (edge)
+            {
+                case 1: offset = new Vector3(a, 0f, -s); break;
+                case 2: offset = new Vector3(-s, 0f, a); break;
+                case 3: offset = new Vector3(0f, 0f, a); break;
+                default: offset = new Vector3(a, 0f, 0f); break;
+            }
+            var c = D.HatchCentre0 + offset;
             return new Vector3(c.x, (up ? D.FloorTop : D.FloorTop - D.Storey) + 1.65f, c.z);
         }
 
-        // what stands within 0.4 m of that spot (from 0.05 m over the floor to the player's origin), or null
-        public static string ExitBlocked(Vector3 origin, Quaternion rotation, bool up, bool ignorePlayer)
+        // what stands within 0.4 m of that spot (from 0.05 m over the floor to the player's origin), or null; origin and
+        // rotation: the piece's origin and its quadrant frame
+        public static string ExitBlocked(Vector3 origin, Quaternion rotation, bool up, int edge, bool ignorePlayer)
         {
-            var e = ExitLocal(up);
+            var e = ExitLocal(up, edge);
             float floor = up ? D.FloorTop : D.FloorTop - D.Storey;
             var a = origin + rotation * new Vector3(e.x, floor + 0.45f, e.z);
             var b = origin + rotation * e;
@@ -542,7 +597,7 @@ namespace AD3D_HabitatSolution.ModularBase
             var player = Player.main;
             var t = Fitting.transform;
             bool below = player != null && t.InverseTransformPoint(player.transform.position).y < 0f;
-            exit = t.TransformPoint(ExitLocal(below));
+            exit = t.position + Fitting.Frame * ExitLocal(below, Fitting.Edge);
             return below;
         }
 
@@ -565,7 +620,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 return;
             bool below = Below(out var exit);
             // something built on the spot since (furniture is not refused there): say so rather than put him into it
-            string blocked = ExitBlocked(Fitting.transform.position, Fitting.transform.rotation, below, true);
+            string blocked = ExitBlocked(Fitting.transform.position, Fitting.Frame, below, Fitting.Edge, true);
             if (blocked != null)
             {
                 if (Time.time >= _nextMessage)

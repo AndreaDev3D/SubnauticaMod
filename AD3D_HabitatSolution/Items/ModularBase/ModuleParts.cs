@@ -44,6 +44,9 @@ namespace AD3D_HabitatSolution.ModularBase
         };
         // the revision 3 table's one-piece joint and stub: used only by a kit that has no halves
         public static readonly string[] Legacy = { PostStub, SideJoint };
+        // optional parts (stage 4): used when the kit has them, never reported missing
+        public const string PostUpper = "MB_PostUpper";   // MB_Post without its swelling foot, for a post standing on a post
+        public static readonly string[] Optional = { PostUpper };
 
         public static readonly Vector3 MembranePivot = new Vector3(0f, (D.DoorBottom + D.DoorTop) / 2f, D.Membrane);
 
@@ -52,6 +55,7 @@ namespace AD3D_HabitatSolution.ModularBase
         private static Quaternion _fix = Quaternion.identity;
         private static readonly Dictionary<string, GameObject> _parts = new Dictionary<string, GameObject>();
         public static string KitState { get; private set; } = "not looked for yet";
+        public static readonly List<Material> KitMaterials = new List<Material>();   // the kit's own material copies
 
         // the direction the divider parts run in from their node, in module space (the table: Blender +X = Unity -X);
         // measured from MB_InnerWall when the kit has it
@@ -109,6 +113,23 @@ namespace AD3D_HabitatSolution.ModularBase
             MaterialUtils.ApplySNShaders(_kit, 4f, 1f, 1f, new Runtime.GlassModifier());
             foreach (var collider in _kit.GetComponentsInChildren<Collider>(true))
                 Object.DestroyImmediate(collider);
+            // the kit's own copies of its materials: the light strips' glow (HabitatLighting) is set on these, never on a
+            // material another piece of the mod might share (the trim sheet)
+            var copies = new Dictionary<Material, Material>();
+            foreach (var renderer in _kit.GetComponentsInChildren<Renderer>(true))
+            {
+                var materials = renderer.sharedMaterials;
+                for (int i = 0; i < materials.Length; i++)
+                {
+                    if (materials[i] == null)
+                        continue;
+                    if (!copies.TryGetValue(materials[i], out var copy))
+                        copies[materials[i]] = copy = new Material(materials[i]) { name = materials[i].name + " (habitat kit)" };
+                    materials[i] = copy;
+                }
+                renderer.sharedMaterials = materials;
+            }
+            KitMaterials.AddRange(copies.Values);
 
             var missing = new List<string>();
             var proposed = new List<string>();
@@ -127,6 +148,16 @@ namespace AD3D_HabitatSolution.ModularBase
                 {
                     _parts[name] = part.gameObject;
                     proposed.Add(name);
+                }
+            }
+            var optional = new List<string>();
+            foreach (var name in Optional)
+            {
+                var part = FindDeep(_kit.transform, name);
+                if (part != null)
+                {
+                    _parts[name] = part.gameObject;
+                    optional.Add(name);
                 }
             }
             // the one-piece parts stand in only for missing halves: not missing themselves when the halves are there
@@ -190,9 +221,16 @@ namespace AD3D_HabitatSolution.ModularBase
             ExpectBounds(StoreyCollar, new Vector3(1.80f, 3.24f, 1.80f), new Vector3(2.50f, 3.50f, 2.50f), ref fix);
             ExpectBounds(PostStubLow, new Vector3(1.80f, 0f, 1.80f), new Vector3(2.50f, 0.30f, 2.50f), ref fix);
             ExpectBounds(PostStubHigh, new Vector3(1.80f, 3.20f, 1.80f), new Vector3(2.50f, 3.50f, 2.50f), ref fix);
+            if (_parts.TryGetValue(PostUpper, out var postUpper) && TryBounds(postUpper, out var upperBounds))
+            {
+                var c = _fix * upperBounds.center;
+                if (c.x < 1.5f || c.z < 1.5f || Mathf.Abs(upperBounds.size.y - D.Storey) > 0.15f)
+                    fix += $"; MB_PostUpper at {c}, {upperBounds.size.y:0.00} high -- WARNING: expected in MB_Post's corner and box (+2.15, 1.75, +2.15), 3.5 high";
+            }
             KitState = $"{KitName} (revision 3 cut) found: {Table.Length - missing.Count} of {Table.Length} table parts" +
                 (missing.Count > 0 ? $"; MISSING (plain boxes, or nothing for the parts drawn from the kit only): {string.Join(", ", missing.ToArray())}" : "") +
-                (proposed.Count > 0 ? $"; one-piece parts present: {string.Join(", ", proposed.ToArray())}" : "") + $". {fix}";
+                (proposed.Count > 0 ? $"; one-piece parts present: {string.Join(", ", proposed.ToArray())}" : "") +
+                $"; optional parts present: {(optional.Count > 0 ? string.Join(", ", optional.ToArray()) : "none")}" + $". {fix}";
             ModularBaseSystem.Log("kit: " + KitState);
         }
 

@@ -33,6 +33,7 @@ namespace AD3D_HabitatSolution.ModularBase
         public GameObject[] EdgeEndL, EdgeEndR;                  // per side, the cap's ends over a stub corner (kit 3.1 only; L at corner s, R at s-1)
         public GameObject[] Seals;                               // per side, MB_StoreySeal: a walled side under a stacked module (kit 3.1 only)
         public GameObject[] Collars;                             // per corner, MB_StoreyCollar: a cap under a stacked post (kit 3.1 only)
+        public GameObject[] PostsUpper;                          // per corner, MB_PostUpper: a post on the post below (optional, kit only)
         public GameObject FloorArt, RoofArt;
         public GameObject PlateCorner, PlateCeiling;
         public GameObject[] PlatesOutside;
@@ -403,6 +404,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 if (!IsFinished)
                     return;
                 HabitatSystem.Tick();
+                HabitatLighting.Tick();
                 // SubRoot.OnPlayerEntered sets live.invincible = false; SubRoot.OnTakeDamage needs a Cyclops voice
                 if (Live != null)
                 {
@@ -429,6 +431,7 @@ namespace AD3D_HabitatSolution.ModularBase
         {
             if (Lights != null && Relay != null)
                 Lights.SetActive(Relay.GetPowerStatus() != PowerSystem.Status.Offline);
+            HabitatLighting.ApplyTo(this);
             if (BuildTarget != null && BuildTarget.activeSelf)
                 BuildTarget.SetActive(false);
             if (Shell == null)
@@ -497,7 +500,11 @@ namespace AD3D_HabitatSolution.ModularBase
             for (int k = 0; k < 4; k++)
             {
                 bool post = !finished || CornerPost[k];
-                Show(Posts?[k], post);
+                // stage 4: a post standing on the post of the module below is MB_PostUpper (no swelling foot) when the
+                // kit has it
+                bool onPost = post && PostsUpper != null && PostsUpper[k] != null && Below != null && CornerIsPost(Below, k);
+                Show(Posts?[k], post && !onPost);
+                Show(PostsUpper?[k], onPost);
                 // the post of the module on top standing on this corner's cap (any corner: the two may be turned)
                 bool postOnTop = finished && Above != null && Above.IsFinished && UpperCornerIsPost(k);
                 // kit 3.1 edge case: a stub corner under an upper POST keeps its high half (a small ledge the post
@@ -528,17 +535,21 @@ namespace AD3D_HabitatSolution.ModularBase
 
         // Is the corner of the module on top that stands over this module's corner k a full post? Found by position,
         // so the two modules may differ by quarter turns.
-        private bool UpperCornerIsPost(int k)
+        private bool UpperCornerIsPost(int k) => CornerIsPost(Above, k);
+
+        // Is the corner of the stacked module "other" (on top or below) over or under this module's corner k a full
+        // post? Found by position, so the two modules may differ by quarter turns.
+        private bool CornerIsPost(ModuleController other, int k)
         {
-            if (Above == null)
+            if (other == null)
                 return false;
             var world = transform.TransformPoint(D.SideRotation(k) * new Vector3(D.Half, 0f, D.Half));
-            var local = Above.LocalOf(world);
+            var local = other.LocalOf(world);
             for (int j = 0; j < 4; j++)
             {
                 var c = D.SideRotation(j) * new Vector3(D.Half, 0f, D.Half);
                 if (Mathf.Abs(c.x - local.x) < 0.5f && Mathf.Abs(c.z - local.z) < 0.5f)
-                    return Above.CornerPost[j];
+                    return other.CornerPost[j];
             }
             return false;
         }
@@ -698,6 +709,10 @@ namespace AD3D_HabitatSolution.ModularBase
                 return;
             }
             var glass = MarmoSkies.main.GetSky(Skies.BaseGlass);
+            // the habitats' own copy of the base-interior sky, dimmed by the room light setting (HabitatLighting)
+            var own = HabitatLighting.InteriorSky(interior);
+            if (own != null)
+                interior = own;
             Sub.interiorSky = interior;
             Sub.glassSky = glass != null ? glass : interior;
             SkyState = $"set: interior '{interior.name}'";

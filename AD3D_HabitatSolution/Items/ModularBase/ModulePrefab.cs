@@ -55,8 +55,15 @@ namespace AD3D_HabitatSolution.ModularBase
             var edgeEndR = new GameObject[4];
             var seals = new GameObject[4];
             var collars = new GameObject[4];
+            // stage 4, optional: the post without its swelling foot, for a post standing on the post below
+            var postsUpper = ModuleParts.HasArt(ModuleParts.PostUpper) ? new GameObject[4] : null;
             for (int i = 0; i < 4; i++)
             {
+                if (postsUpper != null)
+                {
+                    postsUpper[i] = ModuleParts.Create(ModuleParts.PostUpper, model, i, out _);
+                    postsUpper[i].SetActive(false);
+                }
                 edgeEndL[i] = ModuleParts.HasArt(ModuleParts.OpenFloorEdgeEndL) ? ModuleParts.Create(ModuleParts.OpenFloorEdgeEndL, model, i, out _) : null;
                 edgeEndR[i] = ModuleParts.HasArt(ModuleParts.OpenFloorEdgeEndR) ? ModuleParts.Create(ModuleParts.OpenFloorEdgeEndR, model, i, out _) : null;
                 seals[i] = ModuleParts.HasArt(ModuleParts.StoreySeal) ? ModuleParts.Create(ModuleParts.StoreySeal, model, i, out _) : null;
@@ -118,8 +125,8 @@ namespace AD3D_HabitatSolution.ModularBase
                 var light = Child(lights, "Light").gameObject.AddComponent<Light>();
                 light.transform.localPosition = new Vector3(x, D.Ceiling - 0.30f, 0f);
                 light.type = LightType.Point;
-                light.range = 4.5f;
-                light.intensity = 1.1f;
+                light.range = HabitatLighting.LightRange;
+                light.intensity = HabitatLighting.StageThreeLight * HabitatLighting.RoomFactor;   // set live by HabitatLighting
                 light.color = D.LightColor;
                 light.shadows = LightShadows.None;
             }
@@ -188,6 +195,7 @@ namespace AD3D_HabitatSolution.ModularBase
             controller.EdgeEndR = edgeEndR;
             controller.Seals = seals;
             controller.Collars = collars;
+            controller.PostsUpper = postsUpper;
             controller.FloorArt = floor;
             controller.RoofArt = roof;
             controller.PlateCorner = plateCorner.gameObject;

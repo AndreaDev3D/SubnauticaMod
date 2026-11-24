@@ -658,6 +658,9 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             if (kind == FittingKind.Ladder)
             {
+                // the ladder's edge: the builder's rotate keys (the game's own quarter-turn count for rotatable base
+                // pieces, Builder.UpdateRotation, read once a frame), kept by the game while the same piece is built again
+                int edge = LadderEdgeInput();
                 // the quadrant aimed at, or, when it cannot take the opening, the next nearest one that can
                 var quadrants = new List<int> { 0, 1, 2, 3 };
                 quadrants.Sort((a, b) => QuadrantDistance(local, a).CompareTo(QuadrantDistance(local, b)));
@@ -665,7 +668,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 int pick = -1;
                 foreach (int qi in quadrants)
                 {
-                    string why = LadderProblem(upper, lower, qi);
+                    string why = LadderProblem(upper, lower, qi, edge);
                     if (why == null)
                     {
                         pick = qi;
@@ -675,8 +678,11 @@ namespace AD3D_HabitatSolution.ModularBase
                         first = why;
                 }
                 int q = pick >= 0 ? pick : quadrants[0];
-                PlaceRotation = upper.transform.rotation * D.SideRotation(q);
-                LastResult = $"ladder: upper module {upper.Id} quadrant {q}" + (pick >= 0 && pick != quadrants[0] ? $" (aimed at {quadrants[0]}: {first})" : "");
+                PlaceRotation = FittingController.LadderRotation(upper.transform.rotation, q, edge);
+                var ghost = Builder.GetGhostModel();
+                if (ghost != null)
+                    FittingController.ShowEdge(ghost.transform, edge);
+                LastResult = $"ladder: upper module {upper.Id} quadrant {q} edge {edge}" + (pick >= 0 && pick != quadrants[0] ? $" (aimed at {quadrants[0]}: {first})" : "");
                 if (pick < 0)
                     return Refuse(first + " (no other quarter of this floor can take the opening either)", out reason);
             }
@@ -707,8 +713,30 @@ namespace AD3D_HabitatSolution.ModularBase
             return new Vector2(local.x - c.x, local.z - c.z).sqrMagnitude;
         }
 
-        // why quadrant q of upper cannot take a Ladder Hatch's opening, or null
-        private static string LadderProblem(ModuleController upper, ModuleController lower, int q)
+        private static int _edgeFrame = -1;
+        private static GameObject _edgeHintGhost;
+
+        // the rotate keys' quarter-turn count (CycleNext / CyclePrev: the mouse wheel by default), once a frame; the
+        // game's rotate hint shown once per ghost
+        private static int LadderEdgeInput()
+        {
+            if (Time.frameCount != _edgeFrame)
+            {
+                _edgeFrame = Time.frameCount;
+                Builder.ClampRotation(4);
+                Builder.UpdateRotation(4);
+                var ghost = Builder.GetGhostModel();
+                if (ghost != null && ghost != _edgeHintGhost)
+                {
+                    _edgeHintGhost = ghost;
+                    Builder.ShowRotationControlsHint();
+                }
+            }
+            return ((Builder.lastRotation % 4) + 4) % 4;
+        }
+
+        // why quadrant q of upper cannot take a Ladder Hatch's opening with its ladder on that edge, or null
+        private static string LadderProblem(ModuleController upper, ModuleController lower, int q, int edge)
         {
             var c = D.HatchCentre(q);
             foreach (var p in upper.Pieces())
@@ -735,7 +763,7 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             foreach (bool up in new[] { true, false })
             {
-                string blocked = LadderUse.ExitBlocked(upper.transform.position, turn, up, true);
+                string blocked = LadderUse.ExitBlocked(upper.transform.position, turn, up, edge, true);
                 if (blocked != null)
                     return $"{blocked} stands where the ladder lets you off {(up ? "upstairs" : "downstairs")}, beside the opening: move it first";
             }
