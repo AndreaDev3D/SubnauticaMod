@@ -233,6 +233,8 @@ namespace AD3D_HabitatSolution.ModularBase
                 var facing = anchor.Panels[side];
                 if (facing != null)
                     return Refuse($"This wall holds a {facing.Name}: remove it first to build a module behind it", out reason);
+                if (StairsAgainst(anchor, side))
+                    return Refuse("Stairs stand against this wall: remove them first to build a module behind it", out reason);
             }
             foreach (var n in ModuleController.All)
             {
@@ -243,6 +245,8 @@ namespace AD3D_HabitatSolution.ModularBase
                 var p = n.Panels[n.SideToward(position)];
                 if (p != null)
                     return Refuse($"The module beside that spot has a {p.Name} on the wall facing it", out reason);
+                if (StairsAgainst(n, n.SideToward(position)))
+                    return Refuse("The module beside that spot has Stairs against the wall facing it", out reason);
             }
             var obstacles = Obstacles(position, rotation, anchor);
             if (obstacles.Count > 0)
@@ -456,6 +460,9 @@ namespace AD3D_HabitatSolution.ModularBase
             // an inner wall from the middle of the module ends at this wall's middle: the opening would cut it
             if (m.Dividers.Any(f => f != null && f.Module == m && !f.OnModuleLine && f.FarSide == s))
                 return Refuse($"An inner wall ends at the middle of this wall: a {what} cannot go there", out reason);
+            // Stairs stand against this wall (either storey): a door would open onto the flights or the well
+            if (kind == PanelKind.Door && StairsAgainst(m, s))
+                return Refuse("Stairs stand against this wall: a Bubble Door cannot go there", out reason);
             return true;
         }
 
@@ -510,6 +517,8 @@ namespace AD3D_HabitatSolution.ModularBase
                 case FittingKind.Ladder:
                 case FittingKind.OpenFloor:
                     return SnapSlab(kind, m, piece, point, out reason);
+                case FittingKind.Stairs:
+                    return SnapStairs(m, piece, point, out reason);
                 default:
                     return SnapDivider(kind, m, local, out reason);
             }
@@ -523,6 +532,8 @@ namespace AD3D_HabitatSolution.ModularBase
                 case FittingKind.InnerWall: return "Inner Wall";
                 case FittingKind.InnerDoor: return "Inner Door";
                 case FittingKind.Ladder: return "Ladder Hatch";
+                case FittingKind.Railing: return "Railing";
+                case FittingKind.Stairs: return "Stairs";
                 default: return "Open Floor";
             }
         }
@@ -533,7 +544,9 @@ namespace AD3D_HabitatSolution.ModularBase
             {
                 case FittingKind.Arch: return "Aim at the floor or the ceiling where two joined modules meet";
                 case FittingKind.Ladder: return "Aim at the floor of a module stacked on another, or at the ceiling of the one below";
-                case FittingKind.OpenFloor: return "Aim at the floor of a module stacked on another, or at the ceiling of the one below";
+                case FittingKind.OpenFloor: return "Aim at the quarter of the floor of a module stacked on another, or at the ceiling of the one below";
+                case FittingKind.Stairs: return "Aim at the half of the floor where the stairs go, in a module with another stacked on it";
+                case FittingKind.Railing: return "Aim at the floor of a habitat module where the railing goes";
                 default: return "Aim at the floor of a habitat module where the wall goes";
             }
         }
@@ -651,16 +664,22 @@ namespace AD3D_HabitatSolution.ModularBase
             PlacePosition = upper.transform.position;
             PlacementTarget = upper.gameObject;
             PlaceRotation = upper.transform.rotation;
+            // stage 4: a Ladder Hatch has the floor to itself; Open Floors and Stairs share it quarter by quarter
             if (upper.FloorFitting != null)
             {
-                LastResult = $"{what}: upper module {upper.Id} already has a {upper.FloorFitting.Name}";
-                return Refuse($"This floor already has a {upper.FloorFitting.Name}", out reason);
+                LastResult = $"{what}: upper module {upper.Id} already has a Ladder Hatch";
+                return Refuse(kind == FittingKind.Ladder ? "This floor already has a Ladder Hatch" : $"This floor has a Ladder Hatch: an {what} cannot share it", out reason);
+            }
+            if (kind == FittingKind.Ladder && upper.FloorFittings.Count > 0)
+            {
+                LastResult = $"{what}: upper module {upper.Id} has {upper.FloorFittings.Count} Open Floor or Stairs piece(s)";
+                return Refuse($"This floor has a {upper.FloorFittings[0].Name}: a Ladder Hatch cannot share it", out reason);
             }
             if (kind == FittingKind.Ladder)
             {
                 // the ladder's edge: the builder's rotate keys (the game's own quarter-turn count for rotatable base
                 // pieces, Builder.UpdateRotation, read once a frame), kept by the game while the same piece is built again
-                int edge = LadderEdgeInput();
+                int edge = RotateInput();
                 // the quadrant aimed at, or, when it cannot take the opening, the next nearest one that can
                 var quadrants = new List<int> { 0, 1, 2, 3 };
                 quadrants.Sort((a, b) => QuadrantDistance(local, a).CompareTo(QuadrantDistance(local, b)));
@@ -668,7 +687,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 int pick = -1;
                 foreach (int qi in quadrants)
                 {
-                    string why = LadderProblem(upper, lower, qi, edge);
+                    string why = LadderProblem(upper, lower, qi, edge) ?? StairsStandOn(upper, qi);
                     if (why == null)
                     {
                         pick = qi;
@@ -688,18 +707,33 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             else
             {
-                LastResult = $"open floor: upper module {upper.Id}";
-                if (upper.Dividers.Count > 0)
-                    return Refuse("Inner walls stand on this floor: remove them first", out reason);
-                foreach (var p in upper.Pieces())
+                // stage 4: the quarter aimed at, or, when it cannot be opened, the next nearest one that can
+                if (upper.FloorFittings.Any(f => f != null && f.Kind == FittingKind.OpenFloor && f.Side < 0))
                 {
-                    if (p.GetComponent<FittingController>() != null || p.GetComponent<PanelController>() != null)
-                        continue;
-                    if (upper.LocalOf(p.position).y < 0.8f)
-                        return Refuse($"'{p.name.Replace("(Clone)", "")}' stands on this floor: move it first", out reason);
+                    LastResult = $"open floor: upper module {upper.Id} has a whole Open Floor (saved before stage 4)";
+                    return Refuse("This floor is open already", out reason);
                 }
-                if (upper.PlayerInCell(0.1f))
-                    return Refuse("Step off this floor first (build it from the storey below)", out reason);
+                var quadrants = new List<int> { 0, 1, 2, 3 };
+                quadrants.Sort((a, b) => QuadrantDistance(local, a).CompareTo(QuadrantDistance(local, b)));
+                string first = null;
+                int pick = -1;
+                foreach (int qi in quadrants)
+                {
+                    string why = QuarterProblem(upper, qi);
+                    if (why == null)
+                    {
+                        pick = qi;
+                        break;
+                    }
+                    if (first == null)
+                        first = why;
+                }
+                int q = pick >= 0 ? pick : quadrants[0];
+                PlacePosition = upper.transform.TransformPoint(D.HatchCentre(q));
+                PlaceRotation = upper.transform.rotation * D.SideRotation(q);
+                LastResult = $"open floor: upper module {upper.Id} quarter {q}" + (pick >= 0 && pick != quadrants[0] ? $" (aimed at {quadrants[0]}: {first})" : "");
+                if (pick < 0)
+                    return Refuse(first + " (and no other quarter of this floor can be opened)", out reason);
             }
             if (lower == null || !lower.IsFinished)
                 return Refuse("Finish the module below first", out reason);
@@ -713,12 +747,239 @@ namespace AD3D_HabitatSolution.ModularBase
             return new Vector2(local.x - c.x, local.z - c.z).sqrMagnitude;
         }
 
+        // ---------------------------------------------------------------- stage 4: quarters, stairs, railings
+
+        // the quarter q of "upper" (module space) holds this module-space point (with a margin round it)
+        private static bool InQuarter(Vector3 local, int q, float margin)
+        {
+            var c = D.HatchCentre(q);
+            return Mathf.Abs(local.x - c.x) < D.HatchOffset + margin && Mathf.Abs(local.z - c.z) < D.HatchOffset + margin;
+        }
+
+        // the floor on the two sides of a segment piece (or of a segment of module m), as two world points 0.6 m off
+        // the segment's middle, just over the floor
+        private static void SegmentSides(Vector3 nodeWorld, Vector3 farWorld, Vector3 up, out Vector3 a, out Vector3 b)
+        {
+            var mid = (nodeWorld + farWorld) / 2f + up * (D.FloorTop + 0.05f);
+            var across = Vector3.Cross(up, (farWorld - nodeWorld).normalized) * 0.6f;
+            a = mid + across;
+            b = mid - across;
+        }
+
+        // why quarter q of upper cannot be opened by an Open Floor, or null
+        private static string QuarterProblem(ModuleController upper, int q)
+        {
+            if (upper.FloorFittings.Any(f => f != null && System.Array.IndexOf(f.OpenQuarters, q) >= 0))
+                return "This quarter is open already";
+            string stairs = StairsStandOn(upper, q);
+            if (stairs != null)
+                return stairs;
+            foreach (var f in upper.Dividers)
+            {
+                if (f == null)
+                    continue;
+                SegmentSides(f.NodeWorld, f.FarWorld, upper.transform.up, out var a, out var b);
+                bool onA = upper.Contains(a, 0f) && InQuarter(upper.LocalOf(a), q, -0.1f);
+                bool onB = upper.Contains(b, 0f) && InQuarter(upper.LocalOf(b), q, -0.1f);
+                if (!onA && !onB)
+                    continue;
+                if (f.Kind != FittingKind.Railing)
+                    return $"An {f.Name} stands on this quarter's edge: remove it first";
+                if (HabitatSystem.FloorOpenAt(onA ? b : a))
+                    return "A railing stands on this quarter's edge with no floor on its other side: remove it first";
+            }
+            foreach (var p in upper.Pieces())
+            {
+                if (p.GetComponent<FittingController>() != null || p.GetComponent<PanelController>() != null)
+                    continue;
+                var pl = upper.LocalOf(p.position);
+                if (pl.y < 0.8f && InQuarter(pl, q, 0.1f))
+                    return $"'{p.name.Replace("(Clone)", "")}' stands on this quarter: move it first";
+            }
+            var player = Player.main;
+            if (player != null)
+            {
+                var pl = upper.LocalOf(player.transform.position);
+                if (InQuarter(pl, q, 0.3f) && pl.y > -0.6f && pl.y < 2.0f)
+                    return "Step off this quarter first (build it from the storey below)";
+            }
+            return null;
+        }
+
+        // Stairs (stage 4): from the module aimed into (its floor, ceiling or anything in it) up to the one stacked on
+        // it, or from the upper module's floor aimed at from above. Half h from the aim (the half nearest the aim point,
+        // or the next nearest that can take them), the direction from the rotate keys: 4 x 2 = 8 placements.
+        private static bool SnapStairs(ModuleController m, ShellPiece piece, Vector3 point, out string reason)
+        {
+            ModuleController upper;
+            if (piece != null && piece.Kind == ShellKind.Floor && m.Below != null)
+                upper = m;   // the floor, aimed at from above: the stairs come up through it
+            else
+                upper = m.Above != null ? m.Above : m.Below != null ? m : null;
+            if (upper == null || upper.Below == null)
+            {
+                LastResult = $"stairs: module {m.Id}, no stacked pair";
+                return Refuse("Stairs go from a module up to the one stacked on it: this module has none above or below", out reason);
+            }
+            var lower = upper.Below;
+            int turn = RotateInput();
+            var local = upper.LocalOf(point);
+            var halves = new List<int> { 0, 1, 2, 3 };
+            halves.Sort((a, b) => -Vector3.Dot(local, D.SideDir[a]).CompareTo(Vector3.Dot(local, D.SideDir[b])));
+            PlacementTarget = upper.gameObject;
+            string first = null;
+            int pick = -1, pickDir = -1;
+            foreach (int h in halves)
+            {
+                int dir = turn % 2 == 0 ? (h + 1) % 4 : (h + 3) % 4;
+                string why = StairsProblem(upper, lower, h, dir);
+                if (why == null)
+                {
+                    pick = h;
+                    pickDir = dir;
+                    break;
+                }
+                if (first == null)
+                    first = why;
+            }
+            int half = pick >= 0 ? pick : halves[0];
+            int climb = pick >= 0 ? pickDir : (turn % 2 == 0 ? (half + 1) % 4 : (half + 3) % 4);
+            var relative = Quaternion.LookRotation(D.SideDir[climb]);
+            PlacePosition = upper.transform.TransformPoint(D.SideDir[half] * D.HalfCentre);
+            PlaceRotation = upper.transform.rotation * relative;
+            var ghost = Builder.GetGhostModel();
+            if (ghost != null)
+                FittingController.ShowStairs(ghost.transform, FittingController.StairsMirror(relative, half));
+            LastResult = $"stairs: upper module {upper.Id} half {half} climbing towards side {climb}" + (pick >= 0 && pick != halves[0] ? $" (aimed at {halves[0]}: {first})" : "");
+            if (pick < 0)
+                return Refuse(first + " (and no other half of this floor can take them)", out reason);
+            if (!lower.IsFinished)
+                return Refuse("Finish the module below first", out reason);
+            reason = null;
+            return true;
+        }
+
+        // why half h of upper cannot take Stairs climbing towards side "climb" (upper's frame), or null
+        private static string StairsProblem(ModuleController upper, ModuleController lower, int h, int climb)
+        {
+            foreach (int q in D.HalfQuadrants(h))
+                if (upper.FloorFittings.Any(f => f != null && System.Array.IndexOf(f.OpenQuarters, q) >= 0))
+                    return "Part of this half of the floor is open already: remove that Open Floor or Stairs first";
+            string hole = HoleUnder(upper, lower, h);
+            if (hole != null)
+                return hole;
+            // the walls the stairs stand against, in both storeys: the outer side (flight B runs along it) and the far
+            // end (the half landing): walled, no Bubble Door (the flights would block it, upstairs it would open onto
+            // the well)
+            foreach (var x in new[] { upper, lower })
+                foreach (int s in new[] { h, climb })
+                {
+                    int side = x.SideToward(upper.transform.TransformPoint(D.SideDir[s] * D.Half));
+                    if (x.Sides[side] == SideState.Open || x.Sides[side] == SideState.Arch || x.Neighbour[side] != null)
+                        return "Stairs stand against walls: the wall behind them is open to the next module here";
+                    if (x.Panels[side] != null && x.Panels[side].Kind == PanelKind.Door)
+                        return "A Bubble Door is on the wall the stairs would stand against";
+                }
+            // inner walls and railings in the half or on its inner edge, either storey
+            foreach (var x in new[] { upper, lower })
+                foreach (var f in x.Dividers)
+                {
+                    if (f == null)
+                        continue;
+                    var mid = upper.LocalOf((f.NodeWorld + f.FarWorld) / 2f);
+                    float across = Vector3.Dot(mid, D.SideDir[h]), along = Vector3.Dot(mid, D.SideDir[(h + 1) % 4]);
+                    if (across > -0.05f && across < D.Half - 0.05f && Mathf.Abs(along) < D.Half - 0.05f)
+                        return $"{(f.Kind == FittingKind.Railing ? "A" : "An")} {f.Name} stands where the stairs go: remove it first";
+                }
+            // the room below: nothing built in the half, and not the player
+            var frame = upper.transform.rotation * Quaternion.LookRotation(D.SideDir[(h + 1) % 4]);
+            float low = D.FloorTop - D.Storey + 0.05f, high = -0.35f;
+            var centre = upper.transform.TransformPoint(D.SideDir[h] * D.HalfCentre + Vector3.up * ((low + high) / 2f));
+            var extent = new Vector3(D.HalfCentre - 0.02f, (high - low) / 2f, D.WallInner - 0.02f);
+            string under = InTheWay(Physics.OverlapBox(centre, extent, frame, ~0, QueryTriggerInteraction.Ignore), false);
+            if (under == null && PlayerInBox(centre, extent, frame))
+                under = "you";
+            if (under != null)
+                return under == "you" ? "Step out of this half of the room: the stairs go where you stand" : $"{under} stands where the stairs go: move it first";
+            // the floor above: nothing standing on the half, and not the player
+            foreach (int q in D.HalfQuadrants(h))
+            {
+                foreach (var p in upper.Pieces())
+                {
+                    if (p.GetComponent<FittingController>() != null || p.GetComponent<PanelController>() != null)
+                        continue;
+                    var pl = upper.LocalOf(p.position);
+                    if (pl.y < 0.8f && pl.y > -0.5f && InQuarter(pl, q, 0.1f))
+                        return $"'{p.name.Replace("(Clone)", "")}' stands on the floor where the stairs come up: move it first";
+                }
+                var player = Player.main;
+                if (player != null)
+                {
+                    var pl = upper.LocalOf(player.transform.position);
+                    if (InQuarter(pl, q, 0.3f) && pl.y > -0.6f && pl.y < 2.0f)
+                        return "Step off this half of the floor first (build the stairs from the storey below)";
+                }
+            }
+            return null;
+        }
+
+        // Stairs of the storey above stand on quarter q of module m's floor (their foot and their flights): why it cannot
+        // be opened, or null
+        private static string StairsStandOn(ModuleController m, int q)
+        {
+            var centre = m.transform.TransformPoint(D.HatchCentre(q));
+            foreach (var f in FittingController.All)
+            {
+                if (f == null || f.Kind != FittingKind.Stairs || f.Module == null || f.Side < 0 || f.Module.Below != m)
+                    continue;
+                int above = D.QuadrantOf(f.Module.LocalOf(centre));
+                if (System.Array.IndexOf(f.OpenQuarters, above) >= 0)
+                    return "Stairs stand on this part of the floor: remove them first";
+            }
+            return null;
+        }
+
+        // the lower floor under half h of upper has an opening (a Ladder Hatch or an Open Floor quarter of its own)
+        private static string HoleUnder(ModuleController upper, ModuleController lower, int h)
+        {
+            foreach (int q in D.HalfQuadrants(h))
+            {
+                int lq = D.QuadrantOf(lower.LocalOf(upper.transform.TransformPoint(D.HatchCentre(q))));
+                foreach (var f in lower.FloorFittings)
+                    if (f != null && (System.Array.IndexOf(f.OpenQuarters, lq) >= 0 || (f.Kind == FittingKind.Ladder && f.Side == lq)))
+                        return $"The floor under this half has a {f.Name} opening: the stairs need a solid floor to stand on";
+                if (lower.FloorFitting != null && lower.FloorFitting.Side == lq)
+                    return "The floor under this half has a Ladder Hatch opening: the stairs need a solid floor to stand on";
+            }
+            return null;
+        }
+
+        // a segment whose middle is this world point lies in a Stairs' half or on its inner edge (either storey)
+        private static bool StairsOnSegment(Vector3 midWorld) => HabitatSystem.StairsAt(midWorld, 0.05f) != null;
+
+        // Stairs stand against side s of module m (their outer wall or far end, in either storey): that wall must stay
+        // a wall, without a Bubble Door
+        internal static bool StairsAgainst(ModuleController m, int s)
+        {
+            foreach (var f in FittingController.All)
+            {
+                if (f == null || f.Kind != FittingKind.Stairs || f.Module == null || f.Side < 0 || f.StairsDir < 0)
+                    continue;
+                if (f.Module != m && f.Module.Below != m)
+                    continue;
+                foreach (int t in new[] { f.Side, f.StairsDir })
+                    if (m.SideToward(f.Module.transform.TransformPoint(D.SideDir[t] * D.Half)) == s)
+                        return true;
+            }
+            return false;
+        }
+
         private static int _edgeFrame = -1;
         private static GameObject _edgeHintGhost;
 
         // the rotate keys' quarter-turn count (CycleNext / CyclePrev: the mouse wheel by default), once a frame; the
-        // game's rotate hint shown once per ghost
-        private static int LadderEdgeInput()
+        // game's rotate hint shown once per ghost (the Ladder Hatch's edge, the Stairs' direction)
+        private static int RotateInput()
         {
             if (Time.frameCount != _edgeFrame)
             {
@@ -807,7 +1068,7 @@ namespace AD3D_HabitatSolution.ModularBase
         {
             foreach (var f in FittingController.All)
             {
-                if (f == null || !f.IsDivider)
+                if (f == null || !f.IsSegment)
                     continue;
                 var a = f.NodeWorld;
                 var b = f.FarWorld;
@@ -820,8 +1081,8 @@ namespace AD3D_HabitatSolution.ModularBase
         private static bool SnapDivider(FittingKind kind, ModuleController m, Vector3 local, out string reason)
         {
             string what = FittingName(kind);
-            if (m.FloorState == SlabState.Open || (m.FloorFitting != null && m.FloorFitting.Kind == FittingKind.OpenFloor))
-                return Refuse("This module's floor is open: there is nothing for an inner wall to stand on", out reason);
+            if (kind != FittingKind.Railing && m.FloorState == SlabState.Open)
+                return Refuse($"This module's floor is open: there is nothing for an {what} to stand on", out reason);
             // the free segments within 3 m of the aim point, nearest first; the first one the rules allow is taken, so a
             // segment blocked by an arch, a window, furniture or the player hands the ghost to the next one (kit 3.1
             // pass). Refused only when none can, with the nearest one's reason and its red ghost.
@@ -873,9 +1134,9 @@ namespace AD3D_HabitatSolution.ModularBase
                 if (n != null)
                     owner = HabitatSystem.Owner(m, n);
                 if (m.Sides[s] == SideState.Arch || m.ArchOn[s] != null)
-                    return "This side holds a Module Arch: no inner wall on it";
-                if (n == null || n.FloorState == SlabState.Open)
-                    return "The module beside has an open floor: there is nothing for the wall to stand on";
+                    return $"This side holds a Module Arch: no {what} on it";
+                if (n == null)
+                    return $"There is no module beside: no {what} on this side";
             }
             else
             {
@@ -883,15 +1144,31 @@ namespace AD3D_HabitatSolution.ModularBase
                 if (m.Sides[s] == SideState.Window || m.Sides[s] == SideState.Door || m.Panels[s] != null)
                     return $"An inner wall cannot end in the middle of a {(m.Panels[s] != null ? m.Panels[s].Name : "window or door")}";
                 if (m.Sides[s] == SideState.Arch || m.ArchOn[s] != null)
-                    return "An inner wall cannot end in the middle of a Module Arch";
+                    return $"An {what} cannot end in the middle of a Module Arch";
             }
-            // room for the wall: nothing built in the modules (furniture, lockers, items standing there) and not the
-            // player in its slice, InnerStart .. InnerEnd, 0.16 thick, floor to ceiling (fix pass, minor 3)
+            // the floor on its two sides (stage 4: quarter Open Floors, the stairs' well): a wall needs floor on both,
+            // a railing on at least one; and nothing where Stairs stand (their own guard is on their inner edge)
             var nodeWorld = m.transform.TransformPoint(sg0.Node);
             var dirWorld = m.transform.TransformDirection(D.SideDir[sg0.Dir]);
+            var farWorld = nodeWorld + dirWorld * D.Half;
+            if (StairsOnSegment((nodeWorld + farWorld) / 2f))
+                return kind == FittingKind.Railing ? "The Stairs have their own guard here" : $"Stairs stand here: no {what} on this line";
+            SegmentSides(nodeWorld, farWorld, m.transform.up, out var sideA, out var sideB);
+            bool openA = HabitatSystem.FloorOpenAt(sideA), openB = HabitatSystem.FloorOpenAt(sideB);
+            if (kind == FittingKind.Railing)
+            {
+                if (openA && openB)
+                    return "The floor is open on both sides here: there is nothing for the Railing to stand on";
+            }
+            else if (openA || openB)
+                return $"The floor is open beside this line: there is nothing for the {what} to stand on";
+            // room for the wall: nothing built in the modules (furniture, lockers, items standing there) and not the
+            // player in its slice, InnerStart .. InnerEnd, 0.16 thick, floor to ceiling (fix pass, minor 3); a railing
+            // only to its height
+            float top = kind == FittingKind.Railing ? D.FloorTop + D.RailingHeight : D.Ceiling;
             var turn = Quaternion.LookRotation(dirWorld, m.transform.up);
-            var centre = nodeWorld + dirWorld * ((D.InnerStart + D.InnerEnd) / 2f) + m.transform.up * ((D.FloorTop + D.Ceiling) / 2f);
-            var half = new Vector3(D.InnerHalfThick, (D.Ceiling - D.FloorTop) / 2f - 0.02f, (D.InnerEnd - D.InnerStart) / 2f);
+            var centre = nodeWorld + dirWorld * ((D.InnerStart + D.InnerEnd) / 2f) + m.transform.up * ((D.FloorTop + top) / 2f);
+            var half = new Vector3(D.InnerHalfThick, (top - D.FloorTop) / 2f - 0.02f, (D.InnerEnd - D.InnerStart) / 2f);
             string inTheWay = InTheWay(Physics.OverlapBox(centre, half, turn, ~0, QueryTriggerInteraction.Ignore), false);
             if (inTheWay == null && PlayerInBox(centre, half, turn))
                 inTheWay = "you";

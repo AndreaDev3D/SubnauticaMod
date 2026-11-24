@@ -31,6 +31,8 @@ namespace AD3D_HabitatSolution.ModularBase
         public const string InnerDoorClassId = "Habitat_ModuleInnerDoor";
         public const string LadderClassId = "Habitat_ModuleLadder";
         public const string OpenFloorClassId = "Habitat_ModuleOpenFloor";
+        public const string RailingClassId = "Habitat_ModuleRailing";
+        public const string StairsClassId = "Habitat_ModuleStairs";
 
         public static TechType ModuleType { get; private set; }
         public static TechType WindowType { get; private set; }
@@ -40,6 +42,8 @@ namespace AD3D_HabitatSolution.ModularBase
         public static TechType InnerDoorType { get; private set; }
         public static TechType LadderType { get; private set; }
         public static TechType OpenFloorType { get; private set; }
+        public static TechType RailingType { get; private set; }
+        public static TechType StairsType { get; private set; }
 
         public static void Register()
         {
@@ -72,13 +76,22 @@ namespace AD3D_HabitatSolution.ModularBase
                 new List<Ingredient> { new Ingredient(TechType.Titanium, 1) }, TechType.BaseLadder,
                 (id, type) => FittingPrefab.Build(id, type, FittingKind.Ladder));
             OpenFloorType = RegisterPiece(OpenFloorClassId, "Open Floor",
-                "Takes out the floor between a module and the one stacked on it: one tall room. Remove it with the builder to put the floor back.",
+                "Takes out a quarter (2.5 x 2.5 m) of the floor between a module and the one stacked on it: a gallery over the room below. Aim at the quarter; build it in up to four quarters for one tall room. Remove it with the builder to put that quarter back.",
                 new List<Ingredient> { new Ingredient(TechType.Titanium, 1) }, TechType.BaseFoundation,
                 (id, type) => FittingPrefab.Build(id, type, FittingKind.OpenFloor));
+            RailingType = RegisterPiece(RailingClassId, "Railing",
+                "A 2.5 m railing, 1.1 m high, on the same lines as an inner wall: along the edge of an Open Floor, or anywhere on a floor. Aim at the floor where it goes.",
+                new List<Ingredient> { new Ingredient(TechType.Titanium, 1) }, TechType.BasePartition,
+                (id, type) => FittingPrefab.Build(id, type, FittingKind.Railing));
+            StairsType = RegisterPiece(StairsClassId, "Stairs",
+                "Stairs from a module up to the one stacked on it, in half of the room (2.5 x 5 m), with a guard upstairs. Aim at the half of the floor where they go; the rotate keys turn which end they start from.",
+                new List<Ingredient> { new Ingredient(TechType.Titanium, 2) }, TechType.BaseLadder,
+                (id, type) => FittingPrefab.Build(id, type, FittingKind.Stairs));
             TestBoxStub.Register();
             BuilderSnap.Apply();
             Log($"registered {ModuleClassId} ({ModuleType}), {WindowClassId} ({WindowType}), {DoorClassId} ({DoorType}), {ArchClassId} ({ArchType}), " +
-                $"{InnerWallClassId} ({InnerWallType}), {InnerDoorClassId} ({InnerDoorType}), {LadderClassId} ({LadderType}), {OpenFloorClassId} ({OpenFloorType}) " +
+                $"{InnerWallClassId} ({InnerWallType}), {InnerDoorClassId} ({InnerDoorType}), {LadderClassId} ({LadderType}), {OpenFloorClassId} ({OpenFloorType}), " +
+                $"{RailingClassId} ({RailingType}), {StairsClassId} ({StairsType}) " +
                 $"in the Habitat Builder > Exterior modules; the stage 1 test box ({TestBoxStub.ClassId}) is a stub that removes itself from old saves");
         }
 
@@ -92,6 +105,8 @@ namespace AD3D_HabitatSolution.ModularBase
             else if (type == InnerDoorType) kind = FittingKind.InnerDoor;
             else if (type == LadderType) kind = FittingKind.Ladder;
             else if (type == OpenFloorType) kind = FittingKind.OpenFloor;
+            else if (type == RailingType) kind = FittingKind.Railing;
+            else if (type == StairsType) kind = FittingKind.Stairs;
             else return false;
             return true;
         }
@@ -218,14 +233,17 @@ namespace AD3D_HabitatSolution.ModularBase
     public enum PanelKind { Window, Door }
 
     // The pieces placed inside a habitat (FittingController): saved as children of the module they belong to.
-    public enum FittingKind { Arch, InnerWall, InnerDoor, Ladder, OpenFloor }
+    public enum FittingKind { Arch, InnerWall, InnerDoor, Ladder, OpenFloor, Railing, Stairs }
 
     // What a module's side holds. Derived every time from the grid, the panels and the arches, never saved.
     // Open: shared with a finished neighbour, no wall (revision 3); Arch: shared, with a Module Arch on it.
     public enum SideState { Solid, Open, Arch, Window, Door }
 
-    // The slab under a module (its floor) or over it (its roof): derived from the upper module's Ladder Hatch or Open Floor.
-    public enum SlabState { Solid, Hatch, Open }
+    // The slab under a module (its floor) or over it (its roof): derived from the upper module's Ladder Hatch, Open
+    // Floors and Stairs. Partial (stage 4): one to three quarters open (ModuleController.FloorOpenQ / RoofOpenQ), each
+    // only inside the field (the 0.3 m lips at the shared faces and the post corners stay); Open: all four quarters, the
+    // slab gone to the cell face as before stage 4.
+    public enum SlabState { Solid, Hatch, Open, Partial }
 
     // The kit's sizes (docs/modular-base.md, "The module kit: dimensions" and "Revision 3"), in Unity metres. Module
     // space: origin at the centre of the cell's footprint at the cell's bottom, +Y up (the table's z). A wall slot is
@@ -264,6 +282,32 @@ namespace AD3D_HabitatSolution.ModularBase
         public const float HatchHalf = 0.5f, HatchOffset = 1.25f, ShaftBottom = -0.30f;
         public static readonly Vector3 HatchCentre0 = new Vector3(-HatchOffset, 0f, -HatchOffset);   // quadrant 0, module space
         public static Vector3 HatchCentre(int quadrant) => SideRotation(quadrant) * HatchCentre0;
+
+        // stage 4: the quarters (quadrant q, centred at HatchCentre(q) on the 2.5 m grid). Quadrant q touches the
+        // module's sides q + 2 and q + 3 and its corner q + 2; across the half line at x = 0 of its own frame lies
+        // quadrant q + 3, across z = 0 quadrant q + 1. Half h (the two quarters along side h) is quadrants h + 1, h + 2.
+        public static int QuadrantOf(Vector3 local)
+        {
+            int best = 0;
+            float bestDistance = float.MaxValue;
+            for (int q = 0; q < 4; q++)
+            {
+                var c = HatchCentre(q);
+                float d = new Vector2(local.x - c.x, local.z - c.z).sqrMagnitude;
+                if (d < bestDistance)
+                {
+                    bestDistance = d;
+                    best = q;
+                }
+            }
+            return best;
+        }
+
+        public static int QuadrantCorner(int q) => (q + 2) % 4;
+        public static int[] HalfQuadrants(int h) => new[] { (h + 1) % 4, (h + 2) % 4 };
+        // the Stairs' origin: the middle of the half's field (from the half line to the wall's inner face), upper module
+        public const float HalfCentre = WallInner / 2f;
+        public const float RailingHeight = 1.10f, RailingHalfThick = 0.04f;
         public const float FeetBottom = -0.15f;
         public const float GroundLift = 0.15f;       // a module on the ground stands with its origin this far up
 

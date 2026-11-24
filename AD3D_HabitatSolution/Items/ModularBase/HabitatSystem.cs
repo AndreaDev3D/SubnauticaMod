@@ -200,6 +200,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 }
                 module.Above = module.Below = null;
                 module.FloorFitting = module.RoofFitting = null;
+                module.FloorFittings.Clear();
                 module.Dividers.Clear();
                 module.ShellDividers.Clear();
                 module.SharedFittings.Clear();
@@ -282,11 +283,15 @@ namespace AD3D_HabitatSolution.ModularBase
                         break;
                     }
                     case FittingKind.Ladder:
-                    case FittingKind.OpenFloor:
                         if (m.FloorFitting != null && m.FloorFitting != f)
-                            ModularBaseSystem.Warn($"module {m.Id} has two floor fittings: {m.FloorFitting.Name} {m.FloorFitting.Id} and {f.Name} {f.Id}");
+                            ModularBaseSystem.Warn($"module {m.Id} has two Ladder Hatches: {m.FloorFitting.Id} and {f.Id}");
                         if (m.FloorFitting == null || f.IsFinished)
                             m.FloorFitting = f;
+                        m.FloorFittings.Add(f);
+                        break;
+                    case FittingKind.OpenFloor:
+                    case FittingKind.Stairs:
+                        m.FloorFittings.Add(f);
                         break;
                     default:
                     {
@@ -379,27 +384,47 @@ namespace AD3D_HabitatSolution.ModularBase
                     m.CornerPost[k] = !m.IsFinished || KeepsPost(m, k);
                 m.FloorState = SlabState.Solid;
                 m.FloorQuadrant = -1;
+                for (int q = 0; q < 4; q++)
+                    m.FloorOpenQ[q] = false;
                 // a floor fitting opens the slab only while a module stands below: an upper module left floating (the
-                // module under it taken down) keeps its fitting, drawn and collided as a closed floor (fix pass, minor 4)
-                var f = m.FloorFitting;
-                if (m.IsFinished && f != null && f.IsFinished && m.Below != null)
+                // module under it taken down) keeps its fitting, drawn and collided as a closed floor (fix pass, minor 4).
+                // Stage 4: a Ladder Hatch has the floor to itself; else every finished Open Floor and Stairs opens its
+                // quarters, and all four open is the whole floor gone, as before.
+                if (!m.IsFinished || m.Below == null)
+                    continue;
+                var ladder = m.FloorFitting;
+                if (ladder != null && ladder.IsFinished)
                 {
-                    if (f.Kind == FittingKind.Ladder)
-                    {
-                        m.FloorState = SlabState.Hatch;
-                        m.FloorQuadrant = f.Side;
-                    }
-                    else
-                        m.FloorState = SlabState.Open;
+                    m.FloorState = SlabState.Hatch;
+                    m.FloorQuadrant = ladder.Side;
+                    if (m.FloorFittings.Any(o => o != ladder && o.IsFinished))
+                        ModularBaseSystem.WarnLimited("slab.mixed." + m.Id, $"module {m.Id}: a Ladder Hatch and an Open Floor or Stairs in one floor: the hatch is kept, the others do nothing");
+                    continue;
                 }
+                int open = 0;
+                foreach (var o in m.FloorFittings)
+                    if (o != null && o.IsFinished && o.Kind != FittingKind.Ladder)
+                        foreach (int q in o.OpenQuarters)
+                            if (q >= 0 && q < 4 && !m.FloorOpenQ[q])
+                            {
+                                m.FloorOpenQ[q] = true;
+                                open++;
+                            }
+                m.FloorState = open == 4 ? SlabState.Open : open > 0 ? SlabState.Partial : SlabState.Solid;
             }
             foreach (var m in modules)
             {
                 m.RoofState = SlabState.Solid;
                 m.RoofQuadrant = -1;
+                for (int q = 0; q < 4; q++)
+                    m.RoofOpenQ[q] = false;
                 if (m.IsFinished && m.Above != null && m.Above.FloorState != SlabState.Solid)
                 {
                     m.RoofState = m.Above.FloorState;
+                    // the open quarters in this module's own frame (the two may differ by quarter turns)
+                    for (int q = 0; q < 4; q++)
+                        if (m.Above.FloorOpenQ[q])
+                            m.RoofOpenQ[D.QuadrantOf(m.LocalOf(m.Above.transform.TransformPoint(D.HatchCentre(q))))] = true;
                     // the opening in this module's own frame (the two may differ by quarter turns)
                     if (m.Above.FloorQuadrant >= 0)
                     {
@@ -444,15 +469,16 @@ namespace AD3D_HabitatSolution.ModularBase
             foreach (var m in modules)
             {
                 bool had = _lastBelow.TryGetValue(m, out var before) && before != null;
+                string pieces = string.Join(", ", m.FloorFittings.Where(f => f != null).Select(f => $"{f.Name} {f.Id}").ToArray());
                 if (had && m.Below == null && m.IsFinished)
                 {
-                    string fitting = m.FloorFitting != null
-                        ? $"; its {m.FloorFitting.Name} {m.FloorFitting.Id} is kept and drawn and collided as a closed floor until a module stands below again"
+                    string fitting = pieces.Length > 0
+                        ? $"; its {pieces} kept and drawn and collided as a closed floor until a module stands below again"
                         : "";
                     ModularBaseSystem.Warn($"module {m.Id}: the module under it is gone, the stack is floating{fitting}");
                 }
-                else if (!had && m.Below != null && _lastBelow.ContainsKey(m) && m.FloorFitting != null && !Loading)
-                    ModularBaseSystem.Log($"module {m.Id}: module {m.Below.Id} stands below again; its {m.FloorFitting.Name} opens the floor again");
+                else if (!had && m.Below != null && _lastBelow.ContainsKey(m) && pieces.Length > 0 && !Loading)
+                    ModularBaseSystem.Log($"module {m.Id}: module {m.Below.Id} stands below again; its {pieces} open the floor again");
                 _lastBelow[m] = m.Below;
             }
             foreach (var gone in _lastBelow.Keys.Where(k => k == null).ToList())
@@ -522,7 +548,9 @@ namespace AD3D_HabitatSolution.ModularBase
         {
             var claimed = new Dictionary<Vector3Int, FittingController>();
             Vector3Int Key(Vector3 w) => new Vector3Int(Mathf.RoundToInt(w.x * 10f), Mathf.RoundToInt(w.y * 10f), Mathf.RoundToInt(w.z * 10f));
-            var dividers = FittingController.All.Where(f => f.IsDivider).OrderBy(f => f.FullId, StringComparer.Ordinal).ToList();
+            // the walls first (their full-height node posts win a node), then the railings (stage 4: a short railing
+            // post at each end that is not a corner post or a wall, one per node)
+            var dividers = FittingController.All.Where(f => f.IsSegment).OrderBy(f => f.IsDivider ? 0 : 1).ThenBy(f => f.FullId, StringComparer.Ordinal).ToList();
             foreach (var f in dividers)
             {
                 f.ShowTail = f.ShowNearPost = f.ShowFarPost = false;
@@ -533,7 +561,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 bool nearPost = NeedsPost(m, f.NodeLocal);
                 var farLocal = f.NodeLocal + D.SideDir[f.Dir] * D.Half;
                 bool farPost = NeedsPost(m, farLocal);
-                f.ShowTail = farPost;
+                f.ShowTail = farPost && f.IsDivider;
                 if (nearPost)
                 {
                     var key = Key(f.NodeWorld);
@@ -553,6 +581,42 @@ namespace AD3D_HabitatSolution.ModularBase
                     }
                 }
             }
+        }
+
+        // Stage 4: is there no floor at this world point, in the finished module whose cell holds it at floor level (an
+        // open quarter, or the whole floor open)? Nothing there at all is not "open" (no module: no question).
+        public static bool FloorOpenAt(Vector3 world)
+        {
+            foreach (var m in ModuleController.All)
+            {
+                if (m == null || !m.IsFinished)
+                    continue;
+                var local = m.LocalOf(world);
+                if (Mathf.Abs(local.x) >= D.Half || Mathf.Abs(local.z) >= D.Half || local.y < -0.5f || local.y > 1.5f)
+                    continue;
+                if (m.FloorState == SlabState.Open)
+                    return true;
+                return m.FloorState == SlabState.Partial && m.FloorOpenQ[D.QuadrantOf(local)];
+            }
+            return false;
+        }
+
+        // The Stairs that stand at this world point, in either storey: inside their half, or on its inner edge (the half
+        // line, where the upstairs guard stands), within "margin" across it; the module lines round the half (the cell
+        // face, "margin" inside it) are not part of it.
+        public static FittingController StairsAt(Vector3 world, float margin)
+        {
+            foreach (var f in FittingController.All)
+            {
+                if (f == null || f.Kind != FittingKind.Stairs || f.Module == null || f.Side < 0)
+                    continue;
+                var local = f.Module.LocalOf(world);
+                float across = Vector3.Dot(local, D.SideDir[f.Side]);
+                float along = Vector3.Dot(local, D.SideDir[(f.Side + 1) % 4]);
+                if (across > -margin && across < D.Half - margin && Mathf.Abs(along) < D.Half - margin && local.y > -D.Storey - 0.5f && local.y < 1.5f)
+                    return f;
+            }
+            return null;
         }
 
         private static bool NeedsPost(ModuleController m, Vector3 local)
@@ -701,8 +765,10 @@ namespace AD3D_HabitatSolution.ModularBase
         {
             if (start == null || !start.IsFinished || start == removed)
                 return false;
-            bool Passable(FittingController f, bool up) =>
-                f != null && f != closed && f.IsFinished && (f.Kind == FittingKind.Ladder || (!up && f.Kind == FittingKind.OpenFloor));
+            // up by a Ladder Hatch or Stairs; down by those or by dropping through an Open Floor
+            bool Passable(ModuleController upper, bool up) =>
+                upper.FloorFittings.Any(f => f != null && f != closed && f.IsFinished &&
+                    (f.Kind == FittingKind.Ladder || f.Kind == FittingKind.Stairs || (!up && f.Kind == FittingKind.OpenFloor)));
             var reached = new HashSet<ModuleController> { start };
             var queue = new Queue<ModuleController>();
             queue.Enqueue(start);
@@ -717,9 +783,9 @@ namespace AD3D_HabitatSolution.ModularBase
                     if (n != null && n != removed && reached.Add(n))
                         queue.Enqueue(n);
                 }
-                if (m.Above != null && m.Above != removed && Passable(m.Above.FloorFitting, true) && reached.Add(m.Above))
+                if (m.Above != null && m.Above != removed && Passable(m.Above, true) && reached.Add(m.Above))
                     queue.Enqueue(m.Above);
-                if (m.Below != null && m.Below != removed && Passable(m.FloorFitting, false) && reached.Add(m.Below))
+                if (m.Below != null && m.Below != removed && Passable(m, false) && reached.Add(m.Below))
                     queue.Enqueue(m.Below);
             }
             return false;

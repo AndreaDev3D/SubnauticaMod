@@ -42,10 +42,26 @@ namespace AD3D_HabitatSolution.ModularBase
             for (int k = 0; k < 4; k++)
                 sb.Append(m.CornerPost[k] ? 'P' : 's');
             sb.Append($"|{m.FloorState}{m.FloorQuadrant}|{m.RoofState}{m.RoofQuadrant}|");
+            for (int q = 0; q < 4; q++)
+                sb.Append(m.FloorOpenQ[q] ? 'o' : '-').Append(m.RoofOpenQ[q] ? 'o' : '-');
             foreach (var f in m.ShellDividers)
                 if (f != null)
                     sb.Append($"{f.Id}:{f.Kind}:{(f.ShowTail ? 1 : 0)}{(f.ShowNearPost ? 1 : 0)}{(f.ShowFarPost ? 1 : 0)}:{f.transform.position.GetHashCode()};");
+            foreach (var f in ShellStairs(m))
+                sb.Append($"stairs {f.Id}:{f.transform.position.GetHashCode()}:{f.transform.rotation.GetHashCode()};");
             return sb.ToString();
+        }
+
+        // the module's finished Stairs while a module stands below (their colliders are in this, the upper module's, shell)
+        private static List<FittingController> ShellStairs(ModuleController m)
+        {
+            var list = new List<FittingController>();
+            if (m.Below == null)
+                return list;
+            foreach (var f in m.FloorFittings)
+                if (f != null && f.Kind == FittingKind.Stairs && f.IsFinished && f.Side >= 0)
+                    list.Add(f);
+            return list;
         }
 
         public void Rebuild(bool force = false)
@@ -71,9 +87,11 @@ namespace AD3D_HabitatSolution.ModularBase
             for (int s = 0; s < 4; s++)
                 e[s] = m.Sides[s] == SideState.Open || m.Sides[s] == SideState.Arch ? D.Half : D.ShellOuter;
             if (!floorOpen)
-                Slab("Floor", ShellKind.Floor, e, 0f, D.FloorTop, m.FloorState == SlabState.Hatch ? m.FloorQuadrant : -1);
+                Slab("Floor", ShellKind.Floor, e, 0f, D.FloorTop, m.FloorState == SlabState.Hatch ? m.FloorQuadrant : -1,
+                    m.FloorState == SlabState.Partial ? m.FloorOpenQ : null);
             if (!roofOpen)
-                Slab("Roof", ShellKind.Roof, e, D.Ceiling, D.RoofTop, m.RoofState == SlabState.Hatch ? m.RoofQuadrant : -1);
+                Slab("Roof", ShellKind.Roof, e, D.Ceiling, D.RoofTop, m.RoofState == SlabState.Hatch ? m.RoofQuadrant : -1,
+                    m.RoofState == SlabState.Partial ? m.RoofOpenQ : null);
 
             // the corner posts (the post 1.8 .. 2.46 and the room's 0.4 x 0.4 corner column inside it, solid); a stub
             // corner (four modules round it) has nothing in the room
@@ -114,10 +132,14 @@ namespace AD3D_HabitatSolution.ModularBase
             foreach (var f in m.ShellDividers)
                 if (f != null)
                     Divider(f);
+            foreach (var f in ShellStairs(m))
+                Stairs(f);
         }
 
-        // a slab from y0 to y1 over the module (extents per side), less a ladder opening in quadrant q (-1: none)
-        private void Slab(string name, ShellKind kind, float[] e, float y0, float y1, int q)
+        // a slab from y0 to y1 over the module (extents per side), less a ladder opening in quadrant q (-1: none), or
+        // (stage 4) less the open quarters: each opens only its field (to the half lines and the walls' inner faces),
+        // keeping the lips out to the extents and, where the corner keeps its post, the corner column's square
+        private void Slab(string name, ShellKind kind, float[] e, float y0, float y1, int q, bool[] openQ)
         {
             float x0 = -e[3], x1 = e[1], z0 = -e[2], z1 = e[0];
             float yc = (y0 + y1) / 2f, ys = y1 - y0;
@@ -125,6 +147,32 @@ namespace AD3D_HabitatSolution.ModularBase
             {
                 if (a1 - a0 > 0.001f && b1 - b0 > 0.001f)
                     Piece(_content, name, -1, kind, null, new Vector3((a0 + a1) / 2f, yc, (b0 + b1) / 2f), new Vector3(a1 - a0, ys, b1 - b0));
+            }
+            if (openQ != null)
+            {
+                for (int qi = 0; qi < 4; qi++)
+                {
+                    // in quadrant 0's frame the quarter is x -ex .. 0, z -ez .. 0; turned to quadrant qi (whole quarter
+                    // turns keep rectangles rectangles)
+                    var rq = D.SideRotation(qi);
+                    float ex = e[(3 + qi) % 4], ez = e[(2 + qi) % 4], w = D.WallInner;
+                    void QRect(float a0, float a1, float b0, float b1)
+                    {
+                        var p = rq * new Vector3(a0, 0f, b0);
+                        var r = rq * new Vector3(a1, 0f, b1);
+                        Rect(Mathf.Min(p.x, r.x), Mathf.Max(p.x, r.x), Mathf.Min(p.z, r.z), Mathf.Max(p.z, r.z));
+                    }
+                    if (!openQ[qi])
+                    {
+                        QRect(-ex, 0f, -ez, 0f);
+                        continue;
+                    }
+                    QRect(-ex, -w, -ez, 0f);   // the lip (or the wall's foot) on the quadrant's -X side
+                    QRect(-w, 0f, -ez, -w);    // and on its -Z side
+                    if (Module.CornerPost[D.QuadrantCorner(qi)])
+                        QRect(-w, -D.Post, -w, -D.Post);
+                }
+                return;
             }
             if (q < 0)
             {
@@ -194,6 +242,13 @@ namespace AD3D_HabitatSolution.ModularBase
             float h = 2f * D.InnerHalfThick, y0 = D.FloorTop, y1 = D.Ceiling, yc = (y0 + y1) / 2f;
             void Along(string name, float a, float b, float lo, float hi) =>
                 Piece(holder, name, -1, ShellKind.Divider, f, new Vector3(0f, (lo + hi) / 2f, (a + b) / 2f), new Vector3(h, hi - lo, b - a));
+            if (f.Kind == FittingKind.Railing)
+            {
+                // stage 4: one rail from end to end (its posts inside it), 1.1 m high
+                Piece(holder, "Railing", -1, ShellKind.Divider, f, new Vector3(0f, y0 + D.RailingHeight / 2f, D.Half / 2f),
+                    new Vector3(2f * D.RailingHalfThick, D.RailingHeight, D.Half));
+                return;
+            }
             if (f.Kind == FittingKind.InnerDoor)
             {
                 Along("Jamb", D.InnerStart, D.InnerDoorFrom, y0, y1);
@@ -209,6 +264,26 @@ namespace AD3D_HabitatSolution.ModularBase
                 Piece(holder, "NodePost", -1, ShellKind.Divider, f, new Vector3(0f, yc, 0f), new Vector3(p, y1 - y0, p));
             if (f.ShowFarPost)
                 Piece(holder, "NodePost", -1, ShellKind.Divider, f, new Vector3(0f, yc, D.Half), new Vector3(p, y1 - y0, p));
+        }
+
+        // Stage 4: the Stairs' ramps, landings, side walls and upstairs guard (StairsLayout, in the stairs frame at the
+        // piece; mirrored in X for the other hand: worked out mirrored, never with a negative scale)
+        private static StairsLayout _stairs;
+
+        private void Stairs(FittingController f)
+        {
+            if (_stairs == null)
+                _stairs = StairsLayout.Interior();
+            var holder = new GameObject($"Stairs {f.Id}").transform;
+            holder.SetParent(_content, false);
+            holder.SetPositionAndRotation(f.transform.position, f.transform.rotation);
+            float sx = f.Mirror ? -1f : 1f;
+            foreach (var box in _stairs.Boxes)
+            {
+                // a mirror in X keeps a turn about X (the ramps) as it is
+                var centre = new Vector3(sx * box.Centre.x, box.Centre.y, box.Centre.z);
+                Piece(holder, box.Name, -1, ShellKind.Stairs, f, centre, box.Size, box.Rotation);
+            }
         }
 
         private void Piece(Transform parent, string name, int side, ShellKind kind, FittingController fitting, Vector3 center, Vector3 size) =>
@@ -231,7 +306,7 @@ namespace AD3D_HabitatSolution.ModularBase
         }
     }
 
-    public enum ShellKind { Side, Floor, Roof, Post, Divider }
+    public enum ShellKind { Side, Floor, Roof, Post, Divider, Stairs }
 
     // On every shell collider: which module, which side (-1: not a side) and what it is. It is an IObstacle so that
     // the game's base pieces cannot be built through module walls: Builder.FindObstacle (used by the base ghosts'

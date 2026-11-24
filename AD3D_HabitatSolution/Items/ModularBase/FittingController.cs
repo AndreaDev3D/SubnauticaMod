@@ -11,7 +11,12 @@ namespace AD3D_HabitatSolution.ModularBase
     // a child of that module.
     //   Arch        origin at the owner's origin, turned to the owner's side (shown on both modules of that side)
     //   Ladder      origin at the UPPER module's origin, turned to the quadrant of the opening
-    //   Open Floor  origin at the UPPER module's origin
+    //   Open Floor  stage 4: origin at the centre of the UPPER module's quarter (Dims.HatchCentre(q)), turned to it;
+    //               one saved before stage 4 stands at the module's origin: it is read back as all four quarters (Side -1)
+    //   Stairs      origin at the middle of the half's field (Dims.HalfCentre towards side h) in the UPPER module, at its
+    //               slab bottom, +Z the way the first flight climbs (along the half); the stairs' hand (which side the
+    //               player gets on) follows from the half, so the art is mirrored for one of the two directions
+    //   Railing     a divider (below) that is 1.1 m high
     //   dividers    origin at the segment's NODE (the line's midpoint: the module's centre or a side's middle), at
     //               floor level, turned so the fixed piece axis Dims.SegmentDir (Unity -X) runs along the segment
     //               (the art under it is turned from the kit's own measured axis onto that one).
@@ -31,13 +36,17 @@ namespace AD3D_HabitatSolution.ModularBase
         public GameObject Tail, NearPost, FarPost;   // dividers
         public Transform[] Leaves;                    // inner door: the movers, each with a kinematic Rigidbody
         public Vector3[] LeafOpen;                    // each leaf's open offset, in its parent's (the art holder's) space
-        public GameObject[] Edges;                    // open floor: the slab-edge trim per side
         public GameObject Art;                        // ladder hatch: its art (hatch frame, ladder, the roof hatch below)
         public GameObject ClosedAim;                  // ladder hatch: the aim target over the closed hatch while floating
+        public GameObject AimWhole, AimQuarter;       // open floor: the aim targets of a whole (pre stage 4) or a quarter piece
+        public GameObject GhostOnly;                  // drawn on the builder's ghost only (an Open Floor has no art of its own)
 
         // read back from where it stands
         [NonSerialized] public ModuleController Module;
-        [NonSerialized] public int Side = -1;          // Arch: the owner's side; Ladder: the quadrant
+        [NonSerialized] public int Side = -1;          // Arch: the owner's side; Ladder, Open Floor: the quadrant (Open
+                                                       // Floor -1: all four, a piece from before stage 4); Stairs: the half
+        [NonSerialized] public int StairsDir = -1;     // Stairs: the module side the first flight climbs towards
+        [NonSerialized] public bool Mirror;            // Stairs: the art mirrored (the player's side is the frame's -X)
         [NonSerialized] public int Edge;               // Ladder: the opening's edge the ladder stands on (see LadderRotation)
         [NonSerialized] public int LineSide = -1;      // divider on a module line: the owner's side it lies on
         [NonSerialized] public int FarSide = -1;       // divider on a half line: the owner's side whose middle it ends at
@@ -55,6 +64,13 @@ namespace AD3D_HabitatSolution.ModularBase
 
         public bool IsFinished => !_destroyed && Constructable != null && Constructable.constructed;
         public bool IsDivider => Kind == FittingKind.InnerWall || Kind == FittingKind.InnerDoor;
+        // a piece on a 2.5 m segment of the line grid: the dividers and the railing
+        public bool IsSegment => IsDivider || Kind == FittingKind.Railing;
+        // a piece in the slab between a module and the one under it
+        public bool IsFloorPiece => Kind == FittingKind.Ladder || Kind == FittingKind.OpenFloor || Kind == FittingKind.Stairs;
+        // the upper module's quarters this piece opens (module space)
+        public int[] OpenQuarters => Kind == FittingKind.OpenFloor ? (Side >= 0 ? new[] { Side } : new[] { 0, 1, 2, 3 })
+            : Kind == FittingKind.Stairs && Side >= 0 ? D.HalfQuadrants(Side) : new int[0];
         public bool OnModuleLine => LineSide >= 0;
 
         public string FullId
@@ -85,6 +101,8 @@ namespace AD3D_HabitatSolution.ModularBase
                     case FittingKind.InnerWall: return "Inner Wall";
                     case FittingKind.InnerDoor: return "Inner Door";
                     case FittingKind.Ladder: return "Ladder Hatch";
+                    case FittingKind.Railing: return "Railing";
+                    case FittingKind.Stairs: return "Stairs";
                     default: return "Open Floor";
                 }
             }
@@ -140,7 +158,8 @@ namespace AD3D_HabitatSolution.ModularBase
                 {
                     case FittingKind.Arch: return $"module {Module.Id} side {Side}";
                     case FittingKind.Ladder: return $"upper module {Module.Id} quadrant {Side}, ladder edge {Edge}";
-                    case FittingKind.OpenFloor: return $"upper module {Module.Id}";
+                    case FittingKind.OpenFloor: return Side >= 0 ? $"upper module {Module.Id} quarter {Side}" : $"upper module {Module.Id}, the whole floor (saved before stage 4)";
+                    case FittingKind.Stairs: return $"upper module {Module.Id} half {Side}, climbing towards side {StairsDir}{(Mirror ? ", mirrored" : "")}";
                     default:
                         return $"module {Module.Id} " + (OnModuleLine ? $"module line on side {LineSide}" : $"half line to side {FarSide}") +
                             $", node ({NodeLocal.x:0.0}, {NodeLocal.z:0.0}) dir {Dir}";
@@ -154,8 +173,26 @@ namespace AD3D_HabitatSolution.ModularBase
             HabitatSystem.MarkDirty();
         }
 
+        // The Stairs' art (or the builder's ghost copy of it) for this hand: the frame's +X is the side the player gets
+        // on and off; mirrored, the art is turned over in X (the colliders are worked out mirrored, never scaled)
+        public static void ShowStairs(Transform model, bool mirror)
+        {
+            if (model == null)
+                return;
+            var art = model.Find(FittingPrefab.StairsArt);
+            if (art != null)
+                art.localScale = new Vector3(mirror ? -1f : 1f, 1f, 1f);
+        }
+
+        // the Stairs' hand: is the side the player gets on (the module's middle, away from side h) the frame's -X?
+        public static bool StairsMirror(Quaternion relative, int half) =>
+            Vector3.Dot(relative * Vector3.right, -D.SideDir[half]) < 0f;
+
         private void Start()
         {
+            // the outline an Open Floor's ghost shows: never on the piece itself
+            if (GhostOnly != null)
+                GhostOnly.SetActive(false);
             Resolve("start");
             ApplyDerived();
             ModularBaseSystem.Log($"{Name} {Id} started at {transform.position}: {Slot}, finished {IsFinished}");
@@ -173,9 +210,10 @@ namespace AD3D_HabitatSolution.ModularBase
         public bool Resolve(string when)
         {
             ModuleController found = null;
-            int side = -1, lineSide = -1, farSide = -1, dir = -1, edge = 0;
+            int side = -1, lineSide = -1, farSide = -1, dir = -1, edge = 0, stairsDir = -1;
+            bool mirror = false;
             Vector3 node = Vector3.zero;
-            if (IsDivider)
+            if (IsSegment)
             {
                 // the stable owner among the modules whose segment this is (two on a module line): a finished one
                 // before an unfinished one, then the smaller identifier. Checked again every second, so a piece read
@@ -214,6 +252,39 @@ namespace AD3D_HabitatSolution.ModularBase
                     side = ((Mathf.RoundToInt(relative.eulerAngles.y / 90f) % 4) + 4) % 4;
                     if (Kind == FittingKind.Ladder)
                         edge = EdgeOf(relative, side);
+                    else if (Kind == FittingKind.OpenFloor || Kind == FittingKind.Stairs)
+                        side = -1;   // at the module's origin: an Open Floor saved before stage 4, the whole floor
+                }
+                else if (Kind == FittingKind.OpenFloor || Kind == FittingKind.Stairs)
+                {
+                    // stage 4: at a quarter's centre (Open Floor) or a half's middle (Stairs), at the slab bottom
+                    foreach (var m in ModuleController.All)
+                    {
+                        if (m == null)
+                            continue;
+                        var local = m.LocalOf(transform.position);
+                        if (Mathf.Abs(local.y) > 0.1f)
+                            continue;
+                        for (int i = 0; i < 4 && found == null; i++)
+                        {
+                            var at = Kind == FittingKind.OpenFloor ? D.HatchCentre(i) : D.SideDir[i] * D.HalfCentre;
+                            if (new Vector2(local.x - at.x, local.z - at.z).sqrMagnitude < 0.01f)
+                            {
+                                found = m;
+                                side = i;
+                            }
+                        }
+                        if (found != null)
+                            break;
+                    }
+                    if (found != null && Kind == FittingKind.Stairs)
+                    {
+                        var relative = Quaternion.Inverse(found.transform.rotation) * transform.rotation;
+                        stairsDir = D.SideOf(relative * Vector3.forward);
+                        mirror = StairsMirror(relative, side);
+                        if (stairsDir == side || stairsDir == D.Opposite(side))
+                            ModularBaseSystem.WarnLimited("stairs.dir", $"Stairs {Id}: turned across its half (climbing towards side {stairsDir} in half {side})");
+                    }
                 }
             }
             if (found == null)
@@ -221,16 +292,28 @@ namespace AD3D_HabitatSolution.ModularBase
                 if (Module != null)
                     ModularBaseSystem.Warn($"{Name} {Id} ({when}): its module is gone");
                 Module = null;
-                Side = LineSide = FarSide = Dir = -1;
+                Side = LineSide = FarSide = Dir = StairsDir = -1;
                 return false;
             }
             if (Kind == FittingKind.Ladder && (edge != Edge || when == "start"))
                 ShowEdge(Model, edge);
-            if (found != Module || side != Side || lineSide != LineSide || farSide != FarSide || dir != Dir || node != NodeLocal || edge != Edge)
+            if (Kind == FittingKind.Stairs && (mirror != Mirror || when == "start"))
+                ShowStairs(Model, mirror);
+            if (Kind == FittingKind.OpenFloor)
+            {
+                if (AimWhole != null && AimWhole.activeSelf != (side < 0))
+                    AimWhole.SetActive(side < 0);
+                if (AimQuarter != null && AimQuarter.activeSelf != (side >= 0))
+                    AimQuarter.SetActive(side >= 0);
+            }
+            if (found != Module || side != Side || lineSide != LineSide || farSide != FarSide || dir != Dir || node != NodeLocal || edge != Edge
+                || stairsDir != StairsDir || mirror != Mirror)
             {
                 Module = found;
                 Side = side;
                 Edge = edge;
+                StairsDir = stairsDir;
+                Mirror = mirror;
                 LineSide = lineSide;
                 FarSide = farSide;
                 Dir = dir;
@@ -387,17 +470,42 @@ namespace AD3D_HabitatSolution.ModularBase
                 if (!HabitatSystem.PlayerKeepsAWayOut(this))
                     return "Putting the floor back would leave you with no way out: build a Bubble Door on this storey first";
             }
+            else if (Kind == FittingKind.Stairs)
+            {
+                // anywhere on the flights or the landings, or beside them in the half, either storey
+                var p = Quaternion.Inverse(transform.rotation) * (player.transform.position - transform.position);
+                if (Mathf.Abs(p.x) < D.HalfCentre + 0.4f && Mathf.Abs(p.z) < D.WallInner + 0.3f && p.y > D.FloorTop - D.Storey - 0.5f && p.y < 2.2f)
+                    return "Step off the stairs first";
+                string inside = SomethingInTheSlab();
+                if (inside != null)
+                    return inside;
+                if (!HabitatSystem.PlayerKeepsAWayOut(this))
+                    return "Removing the stairs would leave you with no way out: build a Bubble Door on this storey first";
+            }
             return null;
         }
 
-        // the floor comes back from -0.30 to 0.30 (upper module space): nothing may stand in that slice
+        // the upper module's quarters (module space) are inside this horizontal point's reach (margin round the field)
+        private bool InQuarters(Vector3 local, float margin)
+        {
+            foreach (int q in OpenQuarters)
+            {
+                var c = D.HatchCentre(q);
+                if (Mathf.Abs(local.x - c.x) < D.HatchOffset + margin && Mathf.Abs(local.z - c.z) < D.HatchOffset + margin)
+                    return true;
+            }
+            return false;
+        }
+
+        // the floor comes back from -0.30 to 0.30 (upper module space) over the quarters this piece opens: nothing may
+        // stand in that slice there
         private string SomethingInTheSlab()
         {
             var player = Player.main;
             if (player != null)
             {
                 var p = Module.transform.InverseTransformPoint(player.transform.position);
-                if (Mathf.Abs(p.x) < D.Half && Mathf.Abs(p.z) < D.Half && p.y > -0.6f && p.y < 2.0f)
+                if (InQuarters(p, 0.3f) && p.y > -0.6f && p.y < 2.0f)
                     return "Move out of the floor's height first: it would close on you";
             }
             float bottom = Module.transform.TransformPoint(new Vector3(0f, D.ShaftBottom + 0.02f, 0f)).y;
@@ -411,8 +519,14 @@ namespace AD3D_HabitatSolution.ModularBase
                     if (piece.GetComponent<FittingController>() != null || piece.GetComponent<PanelController>() != null)
                         continue;
                     foreach (var renderer in piece.GetComponentsInChildren<Renderer>())
-                        if (renderer.bounds.min.y < top && renderer.bounds.max.y > bottom)
+                    {
+                        var b = renderer.bounds;
+                        if (b.min.y >= top || b.max.y <= bottom)
+                            continue;
+                        float reach = Mathf.Max(b.extents.x, b.extents.z);
+                        if (InQuarters(Module.LocalOf(b.center), reach))
                             return $"'{piece.name.Replace("(Clone)", "")}' reaches into the floor's slab: move it first";
+                    }
                 }
             return null;
         }
@@ -428,7 +542,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 if (Time.time >= _nextSecond)
                 {
                     _nextSecond = Time.time + 1f;
-                    if (Module == null || transform.parent != Module.transform || IsDivider)
+                    if (Module == null || transform.parent != Module.transform || IsSegment)
                         Resolve("check");
                     KeepLayers();
                     SetLeafColliders(true);
@@ -527,17 +641,14 @@ namespace AD3D_HabitatSolution.ModularBase
                 NearPost.SetActive(finished && ShowNearPost);
             if (FarPost != null)
                 FarPost.SetActive(finished && ShowFarPost);
-            // a Ladder Hatch or Open Floor whose upper module is left floating (no module below): kept, but drawn as
-            // the closed floor the module now draws itself (no art; the ladder's aim target moves onto the floor)
+            // a Ladder Hatch, Open Floor or Stairs whose upper module is left floating (no module below): kept, but drawn
+            // as the closed floor the module now draws itself (no art; the ladder's aim target moves onto the floor). An
+            // Open Floor has no art of its own (stage 4: the upper module draws the slab's trims and caps).
             bool floating = Module != null && Module.Below == null;
             if (Art != null && Art.activeSelf == floating)
                 Art.SetActive(!floating);
             if (ClosedAim != null && ClosedAim.activeSelf != (floating && finished))
                 ClosedAim.SetActive(floating && finished);
-            if (Edges != null && Module != null)
-                for (int s = 0; s < 4 && s < Edges.Length; s++)
-                    if (Edges[s] != null)
-                        Edges[s].SetActive(!floating && Module.Sides[s] != SideState.Open);
         }
 
         public void SetSky(mset.Sky sky)

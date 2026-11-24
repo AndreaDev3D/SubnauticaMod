@@ -24,6 +24,10 @@ namespace AD3D_HabitatSolution.ModularBase
     // Furniture built inside lands under the root (SubRoot.modulesRoot), panels too.
     public static class ModulePrefab
     {
+        // the ceiling plate in quadrant 2 (ModuleController.PlaceCeilingPlate turns it onto a closed ceiling quarter)
+        public static readonly Vector3 CeilingPlatePosition = new Vector3(0.40f, D.Ceiling - 0.015f, 0.40f);
+        public static readonly Quaternion CeilingPlateRotation = Quaternion.LookRotation(Vector3.down, Vector3.forward);
+
         private static GameObject _subDamageSoundsTemplate;
         private static GameObject _powerPreviewTemplate;
         private static LiveMixinData _liveData;
@@ -87,6 +91,7 @@ namespace AD3D_HabitatSolution.ModularBase
                         go.SetActive(false);
             }
             bool art = ModuleParts.KitInUse;
+            Quarters(model, out var floorQuarters, out var roofQuarters, out var floorCuts, out var trimHalves, out var openTrims);
 
             // Control plates, each a little proud of what it sits on (no ray tie with the shell, no z-fighting).
             // Inside: on the ceiling, in the +X +Z quarter clear of the half lines' inner walls, their node post and any
@@ -97,8 +102,7 @@ namespace AD3D_HabitatSolution.ModularBase
             const float thick = 0.02f, proud = 0.03f;
             var plateCorner = Plate(model, "PlateInside", new Vector3(-D.Post + proud - thick / 2f, 1.40f, -(D.Post + D.WallInner) / 2f),
                 Quaternion.LookRotation(Vector3.right), new Vector3(0.26f, 0.45f, thick));
-            var plateCeiling = Plate(model, "PlateCeiling", new Vector3(0.40f, D.Ceiling - 0.015f, 0.40f),
-                Quaternion.LookRotation(Vector3.down, Vector3.forward), new Vector3(0.40f, 0.25f, thick));
+            var plateCeiling = Plate(model, "PlateCeiling", CeilingPlatePosition, CeilingPlateRotation, new Vector3(0.40f, 0.25f, thick));
             var plates = new List<ControlPlate> { plateCorner, plateCeiling };
             var outside = new GameObject[4];
             float beamMiddle = (D.BeamBottom + 3.38f) / 2f;
@@ -196,6 +200,11 @@ namespace AD3D_HabitatSolution.ModularBase
             controller.Seals = seals;
             controller.Collars = collars;
             controller.PostsUpper = postsUpper;
+            controller.FloorQuarters = floorQuarters;
+            controller.RoofQuarters = roofQuarters;
+            controller.FloorCuts = floorCuts;
+            controller.TrimHalves = trimHalves;
+            controller.OpenTrims = openTrims;
             controller.FloorArt = floor;
             controller.RoofArt = roof;
             controller.PlateCorner = plateCorner.gameObject;
@@ -214,6 +223,65 @@ namespace AD3D_HabitatSolution.ModularBase
             ModularBaseSystem.Log($"module prefab built ({(art ? "kit art" : "plain boxes")}; joint {(splitJoint ? "in two halves" : "one part")}, " +
                 $"stub {(splitStub ? "in two halves" : "one part")}; {ModuleParts.KitState})");
             return root;
+        }
+
+        // Stage 4: the parts of a partly open floor (ModuleController.ApplyQuarters), all hidden at first. Each part is
+        // modelled once (quadrant 0, side 0 or the cut edge at quadrant 0's +X) and placed by a holder.
+        private static void Quarters(Transform model, out GameObject[] floorQuarters, out GameObject[] roofQuarters, out GameObject[] floorCuts,
+            out GameObject[] trimHalves, out GameObject[] openTrims)
+        {
+            floorQuarters = new GameObject[4];
+            roofQuarters = new GameObject[4];
+            floorCuts = new GameObject[16];
+            trimHalves = new GameObject[8];
+            openTrims = new GameObject[4];
+            // MB_FloorCut as modelled: on quadrant 0's +X edge (x 0, z -2.2 .. 0), facing -X; each edge as (centre in
+            // quadrant 0's frame, turn of the cap's facing)
+            var cutBase = new Vector3(0f, 0f, -D.WallInner / 2f);
+            var edges = new[]
+            {
+                (cutBase, Quaternion.identity),                                                 // half line x = 0, facing -X
+                (new Vector3(-D.WallInner / 2f, 0f, 0f), Quaternion.Euler(0f, -90f, 0f)),       // half line z = 0, facing -Z
+                (new Vector3(-D.WallInner, 0f, -D.WallInner / 2f), Quaternion.Euler(0f, 180f, 0f)),   // lip on the -X side, facing +X
+                (new Vector3(-D.WallInner / 2f, 0f, -D.WallInner), Quaternion.Euler(0f, 90f, 0f)),    // lip on the -Z side, facing +Z
+            };
+            for (int q = 0; q < 4; q++)
+            {
+                var rq = D.SideRotation(q);
+                floorQuarters[q] = Hidden(ModuleParts.Create(ModuleParts.FloorQuarter, model, q, out _));
+                roofQuarters[q] = Hidden(ModuleParts.Create(ModuleParts.RoofQuarter, model, q, out _));
+                for (int j = 0; j < 4; j++)
+                {
+                    var holder = Child(model, $"FloorCut_{q}_{j}");
+                    var turn = rq * edges[j].Item2;
+                    holder.localRotation = turn;
+                    holder.localPosition = rq * edges[j].Item1 - turn * cutBase;
+                    ModuleParts.Create(ModuleParts.FloorCut, holder, -1, out _);
+                    floorCuts[4 * q + j] = Hidden(holder.gameObject);
+                }
+                // the trims on the quadrant's two outer sides: MB_OpenFloorTrimHalf is the +x half of side 0; the -x half
+                // is the same part 1.8 m along
+                int[] outer = { (q + 3) % 4, (q + 2) % 4 };
+                for (int j = 0; j < 2; j++)
+                {
+                    int s = outer[j];
+                    var holder = Child(model, $"TrimHalf_{q}_{s}");
+                    var rs = D.SideRotation(s);
+                    holder.localRotation = rs;
+                    float x = (Quaternion.Inverse(rs) * D.HatchCentre(q)).x;
+                    holder.localPosition = x >= 0f ? Vector3.zero : rs * new Vector3(-D.Post, 0f, 0f);
+                    ModuleParts.Create(ModuleParts.OpenFloorTrimHalf, holder, -1, out _);
+                    trimHalves[2 * q + j] = Hidden(holder.gameObject);
+                }
+            }
+            for (int s = 0; s < 4; s++)
+                openTrims[s] = Hidden(ModuleParts.Create(ModuleParts.OpenFloorTrim, model, s, out _));
+        }
+
+        private static GameObject Hidden(GameObject go)
+        {
+            go.SetActive(false);
+            return go;
         }
 
         private static ControlPlate Plate(Transform parent, string name, Vector3 position, Quaternion rotation, Vector3 size)

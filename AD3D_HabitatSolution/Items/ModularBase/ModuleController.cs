@@ -2,6 +2,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.ResourceManagement.AsyncOperations;
 using D = AD3D_HabitatSolution.ModularBase.Dims;
@@ -34,6 +35,12 @@ namespace AD3D_HabitatSolution.ModularBase
         public GameObject[] Seals;                               // per side, MB_StoreySeal: a walled side under a stacked module (kit 3.1 only)
         public GameObject[] Collars;                             // per corner, MB_StoreyCollar: a cap under a stacked post (kit 3.1 only)
         public GameObject[] PostsUpper;                          // per corner, MB_PostUpper: a post on the post below (optional, kit only)
+        // stage 4, a partly open floor (SlabState.Partial): per quadrant the floor and the ceiling of a closed quarter,
+        // the caps on an open quarter's cut edges (4 per quadrant: its +X and +Z half-line edges in quadrant 0's frame,
+        // then the lips on its two outer sides where they are shared), the trims on its walled outer sides (2 per
+        // quadrant: side q + 3, side q + 2); and the full trims of a wholly open floor (per side, as the pre stage 4
+        // Open Floor drew them)
+        public GameObject[] FloorQuarters, RoofQuarters, FloorCuts, TrimHalves, OpenTrims;
         public GameObject FloorArt, RoofArt;
         public GameObject PlateCorner, PlateCeiling;
         public GameObject[] PlatesOutside;
@@ -49,8 +56,10 @@ namespace AD3D_HabitatSolution.ModularBase
         [NonSerialized] public ModuleController Above, Below;
         [NonSerialized] public readonly PanelController[] Panels = new PanelController[4];
         [NonSerialized] public readonly FittingController[] ArchOn = new FittingController[4];   // any state
-        [NonSerialized] public FittingController FloorFitting;   // this module's Ladder Hatch or Open Floor (any state)
+        [NonSerialized] public FittingController FloorFitting;   // this module's Ladder Hatch (any state)
         [NonSerialized] public FittingController RoofFitting;    // the one of the module above
+        [NonSerialized] public readonly List<FittingController> FloorFittings = new List<FittingController>();   // Ladder Hatch, Open Floors, Stairs (any state)
+        [NonSerialized] public readonly bool[] FloorOpenQ = new bool[4], RoofOpenQ = new bool[4];                // per quadrant, this module's frame
         [NonSerialized] public readonly List<FittingController> Dividers = new List<FittingController>();       // on this module (own and shared), any state
         [NonSerialized] public readonly List<FittingController> ShellDividers = new List<FittingController>();  // owned and finished: in this shell
         [NonSerialized] public readonly List<FittingController> SharedFittings = new List<FittingController>(); // another module's, standing on this one
@@ -307,7 +316,7 @@ namespace AD3D_HabitatSolution.ModularBase
         // A floating module's own Ladder Hatch or Open Floor (no module below: drawn closed, its aim targets inside the
         // closed shell, out of reach from outside) is not a thing to remove first: it goes with the module, refunded.
         private bool GoesWithModule(FittingController f) =>
-            f != null && f.Module == this && Below == null && (f.Kind == FittingKind.Ladder || f.Kind == FittingKind.OpenFloor);
+            f != null && f.Module == this && Below == null && f.IsFloorPiece;
 
         // Called when the module turns unfinished after it was finished (the builder starts taking it down): a floating
         // floor fitting is taken away at once and its materials are given back (dropped at the module if they do not fit).
@@ -518,19 +527,70 @@ namespace AD3D_HabitatSolution.ModularBase
                 // kit 3.1: the collar round the cap where a stacked post stands on it (this corner's post, or its high stub)
                 Show(Collars?[k], postOnTop && (post || high || (!split && !post && !floorOpen)));
             }
-            // the floor and the roof: drawn by the Ladder Hatch (with its opening) while one exists, gone with an Open
-            // Floor; with no module below (left floating) the module draws its own closed floor and the fitting hides its art
-            bool floorFitting = finished && FloorFitting != null && Below != null && (FloorFitting.Kind == FittingKind.Ladder || FloorFitting.IsFinished);
-            bool roofFitting = finished && RoofFitting != null && (RoofFitting.Kind == FittingKind.Ladder || RoofFitting.IsFinished);
-            Show(FloorArt, !floorFitting);
-            Show(RoofArt, !roofFitting);
+            // the floor and the roof: drawn by the Ladder Hatch (with its opening) while one exists, gone where Open
+            // Floors and Stairs open them (per quarter, stage 4); with no module below (left floating) the module draws
+            // its own closed floor and the fittings hide their art
+            bool floorLadder = finished && FloorFitting != null && Below != null;
+            bool roofLadder = finished && RoofFitting != null;
+            bool floorPartial = finished && FloorState == SlabState.Partial, roofPartial = finished && RoofState == SlabState.Partial;
+            Show(FloorArt, !floorLadder && !floorOpen && !floorPartial);
+            Show(RoofArt, !roofLadder && !roofOpen && !roofPartial);
+            ApplyQuarters(floorPartial, roofPartial, floorOpen);
             Show(PlateCorner, !finished || CornerPost[2]);
             Show(PlateCeiling, !roofOpen);
+            PlaceCeilingPlate(roofPartial);
             Show(Feet, _onGround && Below == null);
             if (Shell != null)
                 Shell.Rebuild();
             FitClip();
             PlaceSpawn();
+        }
+
+        // Stage 4, a partly open floor or roof: the closed quarters' floor and ceiling, and round each open quarter of
+        // the floor its cut edges (a cap where the quarter beside it is closed or on a shared side's lip, a trim on a
+        // walled side). This module draws the caps and trims of its own floor over both slabs' depth; the module below
+        // draws only its ceiling quarters. A wholly open floor gets the full trims on its walled sides.
+        private void ApplyQuarters(bool floorPartial, bool roofPartial, bool floorOpen)
+        {
+            for (int q = 0; q < 4; q++)
+            {
+                Show(FloorQuarters?[q], floorPartial && !FloorOpenQ[q]);
+                Show(RoofQuarters?[q], roofPartial && !RoofOpenQ[q]);
+                bool open = floorPartial && FloorOpenQ[q];
+                int sideA = (q + 3) % 4, sideB = (q + 2) % 4;   // the quadrant's outer sides: its frame's -X and -Z
+                bool sharedA = Sides[sideA] == SideState.Open || Sides[sideA] == SideState.Arch;
+                bool sharedB = Sides[sideB] == SideState.Open || Sides[sideB] == SideState.Arch;
+                Show(FloorCuts?[4 * q], open && !FloorOpenQ[(q + 3) % 4]);
+                Show(FloorCuts?[4 * q + 1], open && !FloorOpenQ[(q + 1) % 4]);
+                Show(FloorCuts?[4 * q + 2], open && sharedA);
+                Show(FloorCuts?[4 * q + 3], open && sharedB);
+                Show(TrimHalves?[2 * q], open && !sharedA);
+                Show(TrimHalves?[2 * q + 1], open && !sharedB);
+            }
+            for (int s = 0; s < 4; s++)
+                Show(OpenTrims?[s], floorOpen && Sides[s] != SideState.Open);
+        }
+
+        // the ceiling's control plate stays on a closed ceiling quarter (quadrant 2 unless that one is open)
+        private void PlaceCeilingPlate(bool roofPartial)
+        {
+            if (PlateCeiling == null)
+                return;
+            int pick = 2;
+            if (roofPartial)
+                foreach (int q in new[] { 2, 3, 1, 0 })
+                    if (!RoofOpenQ[q])
+                    {
+                        pick = q;
+                        break;
+                    }
+            var turn = D.SideRotation((pick + 2) % 4);
+            var position = turn * ModulePrefab.CeilingPlatePosition;
+            if ((PlateCeiling.transform.localPosition - position).sqrMagnitude > 0.0001f)
+            {
+                PlateCeiling.transform.localPosition = position;
+                PlateCeiling.transform.localRotation = turn * ModulePrefab.CeilingPlateRotation;
+            }
         }
 
         // Is the corner of the module on top that stands over this module's corner k a full post? Found by position,
@@ -568,6 +628,17 @@ namespace AD3D_HabitatSolution.ModularBase
             var spot = new Vector3(off, 0f, off);
             if (m.FloorState == SlabState.Hatch && m.FloorQuadrant >= 0)
                 spot = -D.HatchCentre(m.FloorQuadrant) * (off / D.HatchOffset);
+            else if (m.FloorState == SlabState.Partial || m.RoofState == SlabState.Partial)
+            {
+                // stage 4: on a closed quarter, best one with a closed ceiling too (not under Stairs or a gallery's edge)
+                int pick = -1;
+                foreach (bool roofToo in new[] { true, false })
+                    foreach (int q in new[] { 2, 3, 1, 0 })
+                        if (pick < 0 && !(m.FloorState == SlabState.Partial && m.FloorOpenQ[q]) && (!roofToo || !(m.RoofState == SlabState.Partial && m.RoofOpenQ[q])))
+                            pick = q;
+                if (pick >= 0)
+                    spot = D.HatchCentre(pick) * (off / D.HatchOffset);
+            }
             var world = m.transform.TransformPoint(new Vector3(spot.x, D.FloorTop + 1.7f, spot.z));
             if ((Spawn.position - world).sqrMagnitude > 0.0001f)
             {
@@ -782,7 +853,11 @@ namespace AD3D_HabitatSolution.ModularBase
             if (Clip == null)
                 return;
             float zp = Reach(0), xp = Reach(1), zn = Reach(2), xn = Reach(3);
-            float y0 = FloorState == SlabState.Open ? 0f : D.FloorTop, y1 = RoofState == SlabState.Open ? D.RoofTop : D.Ceiling;
+            // a partly open slab: the clip goes through it everywhere (inside the closed quarters' slab it clips nothing
+            // that shows), so the open quarters have no unclipped band between the two modules' clips
+            bool floorThrough = FloorState == SlabState.Open || FloorState == SlabState.Partial;
+            bool roofThrough = RoofState == SlabState.Open || RoofState == SlabState.Partial;
+            float y0 = floorThrough ? 0f : D.FloorTop, y1 = roofThrough ? D.RoofTop : D.Ceiling;
             var t = Clip.transform;
             var position = new Vector3((xp - xn) / 2f, (y0 + y1) / 2f, (zp - zn) / 2f);
             var scale = new Vector3(xp + xn, y1 - y0, zp + zn);
@@ -860,8 +935,9 @@ namespace AD3D_HabitatSolution.ModularBase
             var corners = new string[4];
             for (int k = 0; k < 4; k++)
                 corners[k] = $"{k}:{(CornerPost[k] ? "post" : "stub")}";
-            return $"corners {string.Join(" ", corners)}; floor {FloorState}{(FloorState == SlabState.Hatch ? " q" + FloorQuadrant : "")}, " +
-                $"roof {RoofState}{(RoofState == SlabState.Hatch ? " q" + RoofQuadrant : "")}; below {(Below != null ? Below.Id : "none")}, above {(Above != null ? Above.Id : "none")}; " +
+            string Quarters(bool[] open) => " open quarters " + string.Join("", Enumerable.Range(0, 4).Where(q => open[q]).Select(q => q.ToString()).ToArray());
+            return $"corners {string.Join(" ", corners)}; floor {FloorState}{(FloorState == SlabState.Hatch ? " q" + FloorQuadrant : FloorState == SlabState.Partial ? Quarters(FloorOpenQ) : "")}, " +
+                $"roof {RoofState}{(RoofState == SlabState.Hatch ? " q" + RoofQuadrant : RoofState == SlabState.Partial ? Quarters(RoofOpenQ) : "")}; below {(Below != null ? Below.Id : "none")}, above {(Above != null ? Above.Id : "none")}; " +
                 $"dividers {Dividers.Count} ({ShellDividers.Count} in this shell)";
         }
     }

@@ -18,6 +18,7 @@ namespace AD3D_HabitatSolution.ModularBase
     {
         // the Ladder Hatch's square frame and its edge pivots (FittingController.ShowEdge finds them by these names)
         public const string LadderSquare = "LadderSquare", LadderTurn = "LadderTurn";
+        public const string StairsArt = "StairsArt";   // the Stairs' art, mirrored in X for one hand (FittingController.ShowStairs)
 
         private static Transform Pivot(Transform parent, Vector3 at)
         {
@@ -148,18 +149,90 @@ namespace AD3D_HabitatSolution.ModularBase
                 }
                 case FittingKind.OpenFloor:
                 {
-                    // the edge of the opened slab on each walled side (MB_OpenFloorTrim, proposed in the stage 3 report;
-                    // a plain box until the kit has it); hidden on Open sides
-                    controller.Edges = new GameObject[4];
+                    // Stage 4: no art of its own (the upper module draws the slab's trims and cut caps from what is
+                    // open). What the builder aims at to put the floor back, 5 cm over the floor level and the slab's
+                    // depth, so it is still aimed at while the floor is drawn closed; nothing over the opening.
+                    // A whole Open Floor (saved before stage 4, origin at the module's origin): at each wall's foot.
+                    var whole = new GameObject("AimWhole").transform;
+                    whole.SetParent(model, false);
                     for (int s = 0; s < 4; s++)
-                    {
-                        controller.Edges[s] = ModuleParts.Create(ModuleParts.OpenFloorTrim, model, s, out _);
-                        // what the builder aims at to put the floor back: the trim itself (z 2.14 .. 2.20 against the wall,
-                        // the slab's height) and 5 cm over the floor level, at the wall's foot, so it is still aimed at
-                        // while the floor is drawn closed; nothing over the opening, no sight line through it is blocked
-                        Aim(model, D.SideRotation(s), new Vector3(0f, (D.ShaftBottom + D.FloorTop + 0.05f) / 2f, D.WallInner - 0.03f),
+                        Aim(whole, D.SideRotation(s), new Vector3(0f, (D.ShaftBottom + D.FloorTop + 0.05f) / 2f, D.WallInner - 0.03f),
                             new Vector3(2f * D.WallInner, D.FloorTop + 0.05f - D.ShaftBottom, 0.06f));
+                    whole.gameObject.SetActive(false);
+                    controller.AimWhole = whole.gameObject;
+                    // a quarter (origin at its centre, quadrant 0's frame): round the opening's field, -0.95 .. 1.25 on
+                    // both axes (the module's -2.20 .. 0)
+                    var quarter = new GameObject("AimQuarter").transform;
+                    quarter.SetParent(model, false);
+                    controller.AimQuarter = quarter.gameObject;
+                    // and the outline the ghost shows (hidden on the piece itself)
+                    var ghost = new GameObject("GhostOnly").transform;
+                    ghost.SetParent(model, false);
+                    controller.GhostOnly = ghost.gameObject;
+                    var outline = new KitMesh();
+                    float lo = D.HatchOffset - D.WallInner, hi = D.HatchOffset, mid = (lo + hi) / 2f, span = hi - lo;
+                    float aimY = (D.ShaftBottom + D.FloorTop + 0.05f) / 2f, aimH = D.FloorTop + 0.05f - D.ShaftBottom;
+                    for (int e = 0; e < 4; e++)
+                    {
+                        var r = D.SideRotation(e);
+                        // edge e: the side of the field the quarter frame's side e faces (+Z, +X, -Z, -X)
+                        var c = r * new Vector3(0f, 0f, 1f);
+                        var centre = new Vector3(mid, 0f, mid) + new Vector3(c.x * span / 2f, 0f, c.z * span / 2f);
+                        Aim(quarter, r, Quaternion.Inverse(r) * new Vector3(centre.x, aimY, centre.z), new Vector3(span, aimH, 0.10f));
+                        outline.Box(ModuleParts.Navy(), Quaternion.Inverse(r) * new Vector3(centre.x, D.FloorTop + 0.03f, centre.z), new Vector3(span, 0.06f, 0.06f), r);
                     }
+                    outline.Build(ghost, "Outline");
+                    break;
+                }
+                case FittingKind.Railing:
+                {
+                    // as an inner wall: the art turned from the kit's own axis onto the fixed one; posts at the node and
+                    // at the far end, shown where HabitatSystem decides
+                    var art = new GameObject("Art").transform;
+                    art.SetParent(model, false);
+                    art.localRotation = Quaternion.Euler(0f, Vector3.SignedAngle(ModuleParts.SegmentAxis, D.SegmentDir, Vector3.up), 0f);
+                    ModuleParts.Create(ModuleParts.Railing, art, -1, out _);
+                    controller.NearPost = ModuleParts.Create(ModuleParts.RailingPost, art, -1, out _);
+                    var farHolder = new GameObject("Far").transform;
+                    farHolder.SetParent(model, false);
+                    farHolder.localPosition = D.SegmentDir * D.Half;
+                    farHolder.localRotation = art.localRotation;
+                    ModuleParts.Create(ModuleParts.RailingPost, farHolder, -1, out _);
+                    controller.FarPost = farHolder.gameObject;
+                    controller.NearPost.SetActive(false);
+                    controller.FarPost.SetActive(false);
+                    Aim(model, axisTurn, new Vector3(0f, D.FloorTop + D.RailingHeight / 2f, D.Half / 2f),
+                        new Vector3(0.14f, D.RailingHeight, D.Half - 0.1f));
+                    break;
+                }
+                case FittingKind.Stairs:
+                {
+                    // the stairs frame (StairsLayout): origin at the half's middle at the upper module's slab bottom, +Z
+                    // the first flight's climb, +X the player's side; mirrored in X for the other direction (ShowStairs)
+                    var layout = StairsLayout.Interior();
+                    var art = new GameObject(StairsArt).transform;
+                    art.SetParent(model, false);
+                    controller.Art = art.gameObject;
+                    foreach (var (part, plainPart) in new[] { (ModuleParts.Stairs, StairsLayout.PartStairs), (ModuleParts.StairsGuard, StairsLayout.PartGuard) })
+                    {
+                        if (ModuleParts.HasArt(part))
+                        {
+                            // the kit models them in the LOWER module's space, as the stairs in side 0's half climbing
+                            // towards +X (stage4-report.md): that frame is the stairs frame at (0, 3.5, 1.1) turned to +X
+                            var holder = new GameObject(part + "_Frame").transform;
+                            holder.SetParent(art, false);
+                            var kitFrame = Quaternion.LookRotation(Vector3.right);
+                            holder.localRotation = Quaternion.Inverse(kitFrame);
+                            holder.localPosition = Quaternion.Inverse(kitFrame) * -new Vector3(0f, D.Storey, D.HalfCentre);
+                            ModuleParts.Create(part, holder, -1, out _);
+                        }
+                        else
+                            ModuleParts.PlainStairs(layout, plainPart, art);
+                    }
+                    // the builder's aim: the whole flight's box (the same either hand), the lower floor to the upper one
+                    float low = D.FloorTop - D.Storey + 0.05f, high = D.FloorTop + 0.05f;
+                    Aim(model, Quaternion.identity, new Vector3(0f, (low + high) / 2f, 0f),
+                        new Vector3(2f * StairsLayout.LaneWidth, high - low, 2f * StairsLayout.HalfLength));
                     break;
                 }
             }

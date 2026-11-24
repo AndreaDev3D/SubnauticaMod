@@ -47,6 +47,12 @@ namespace AD3D_HabitatSolution.ModularBase
         // optional parts (stage 4): used when the kit has them, never reported missing
         public const string PostUpper = "MB_PostUpper";   // MB_Post without its swelling foot, for a post standing on a post
         public static readonly string[] Optional = { PostUpper };
+        // stage 4, proposed (stage4-report.md): drawn from the kit when it has them, else plain boxes; not counted as
+        // missing table parts until the kit that brings them makes them table parts
+        public const string FloorQuarter = "MB_FloorQuarter", RoofQuarter = "MB_RoofQuarter", FloorCut = "MB_FloorCut";
+        public const string OpenFloorTrimHalf = "MB_OpenFloorTrimHalf", Railing = "MB_Railing", RailingPost = "MB_RailingPost";
+        public const string Stairs = "MB_Stairs", StairsGuard = "MB_StairsGuard";
+        public static readonly string[] Proposed4 = { FloorQuarter, RoofQuarter, FloorCut, OpenFloorTrimHalf, Railing, RailingPost, Stairs, StairsGuard };
 
         public static readonly Vector3 MembranePivot = new Vector3(0f, (D.DoorBottom + D.DoorTop) / 2f, D.Membrane);
 
@@ -151,6 +157,18 @@ namespace AD3D_HabitatSolution.ModularBase
                 }
             }
             var optional = new List<string>();
+            var plain4 = new List<string>();
+            foreach (var name in Proposed4)
+            {
+                var part = FindDeep(_kit.transform, name);
+                if (part != null)
+                {
+                    _parts[name] = part.gameObject;
+                    optional.Add(name);
+                }
+                else
+                    plain4.Add(name);
+            }
             foreach (var name in Optional)
             {
                 var part = FindDeep(_kit.transform, name);
@@ -221,6 +239,10 @@ namespace AD3D_HabitatSolution.ModularBase
             ExpectBounds(StoreyCollar, new Vector3(1.80f, 3.24f, 1.80f), new Vector3(2.50f, 3.50f, 2.50f), ref fix);
             ExpectBounds(PostStubLow, new Vector3(1.80f, 0f, 1.80f), new Vector3(2.50f, 0.30f, 2.50f), ref fix);
             ExpectBounds(PostStubHigh, new Vector3(1.80f, 3.20f, 1.80f), new Vector3(2.50f, 3.50f, 2.50f), ref fix);
+            // stage 4 proposals (stage4-report.md), when the kit brings them
+            ExpectBounds(FloorQuarter, new Vector3(-2.20f, 0f, -2.20f), new Vector3(0f, 0.30f, 0f), ref fix);
+            ExpectBounds(RoofQuarter, new Vector3(-2.20f, 3.20f, -2.20f), new Vector3(0f, 3.50f, 0f), ref fix);
+            ExpectBounds(OpenFloorTrimHalf, new Vector3(0f, -0.29f, 2.16f), new Vector3(1.80f, 0.30f, 2.20f), ref fix);
             if (_parts.TryGetValue(PostUpper, out var postUpper) && TryBounds(postUpper, out var upperBounds))
             {
                 var c = _fix * upperBounds.center;
@@ -230,7 +252,8 @@ namespace AD3D_HabitatSolution.ModularBase
             KitState = $"{KitName} (revision 3 cut) found: {Table.Length - missing.Count} of {Table.Length} table parts" +
                 (missing.Count > 0 ? $"; MISSING (plain boxes, or nothing for the parts drawn from the kit only): {string.Join(", ", missing.ToArray())}" : "") +
                 (proposed.Count > 0 ? $"; one-piece parts present: {string.Join(", ", proposed.ToArray())}" : "") +
-                $"; optional parts present: {(optional.Count > 0 ? string.Join(", ", optional.ToArray()) : "none")}" + $". {fix}";
+                $"; optional and stage 4 parts present: {(optional.Count > 0 ? string.Join(", ", optional.ToArray()) : "none")}" +
+                (plain4.Count > 0 ? $"; stage 4 parts drawn as plain boxes: {string.Join(", ", plain4.ToArray())}" : "") + $". {fix}";
             ModularBaseSystem.Log("kit: " + KitState);
         }
 
@@ -342,6 +365,22 @@ namespace AD3D_HabitatSolution.ModularBase
                 Placeholder(part, content);
             }
             return holder;
+        }
+
+        // The plain model of a stairs layout's boxes of one part (StairsLayout.PartStairs or PartGuard), in the stairs
+        // frame, under "into".
+        public static void PlainStairs(StairsLayout layout, string part, Transform into)
+        {
+            var mesh = new KitMesh();
+            foreach (var box in layout.Boxes)
+            {
+                if (box.Part != part)
+                    continue;
+                var material = box.Colour == D.Navy ? Navy() : box.Colour == D.OffWhite ? White() : Walkway();
+                // KitMesh turns about the origin: the centre is given turned back
+                mesh.Box(material, Quaternion.Inverse(box.Rotation) * box.Centre, box.Size, box.Rotation);
+            }
+            mesh.Build(into, part == StairsLayout.PartGuard ? StairsGuard : Stairs);
         }
 
         // the plain models, in the part's own frame (Unity axes; the table's -y side is +Z here)
@@ -480,6 +519,36 @@ namespace AD3D_HabitatSolution.ModularBase
                     // the opened slab's edge on a walled side, 4 cm inside the inner wall face, -0.29 .. 0.30 (upper
                     // module; kit 3.1: it stands on the lower wall's cove ledge at 3.21 instead of crossing it)
                     mesh.Box(Navy(), new Vector3(0f, (D.ShaftBottom + 0.01f + D.FloorTop) / 2f, D.WallInner - 0.02f), new Vector3(2f * D.Post, D.FloorTop - D.ShaftBottom - 0.01f, 0.04f));
+                    break;
+                // stage 4 (stage4-report.md): quadrant 0 / side 0 / the segment frame, as the kit is to model them
+                case FloorQuarter:
+                    mesh.Box(Walkway(), new Vector3(-D.WallInner / 2f, D.FloorTop / 2f, -D.WallInner / 2f), new Vector3(D.WallInner, D.FloorTop, D.WallInner));
+                    break;
+                case RoofQuarter:
+                    CeilingBox(mesh, -D.WallInner, 0f, -D.WallInner, 0f);
+                    break;
+                case FloorCut:
+                    // the cap on a cut slab edge: quadrant 0's +X edge (x 0, z -2.2 .. 0), both slabs' depth, facing -X
+                    mesh.Box(Navy(), new Vector3(-0.015f, 0f, -D.WallInner / 2f), new Vector3(0.03f, 2f * D.FloorTop, D.WallInner));
+                    break;
+                case OpenFloorTrimHalf:
+                    mesh.Box(Navy(), new Vector3(D.Post / 2f, (D.ShaftBottom + 0.01f + D.FloorTop) / 2f, D.WallInner - 0.02f), new Vector3(D.Post, D.FloorTop - D.ShaftBottom - 0.01f, 0.04f));
+                    break;
+                case Railing:
+                {
+                    // top rail, a middle rail and a kick plate between the posts, along the segment
+                    float y = D.FloorTop, h = D.RailingHeight, a = 0.06f, b = D.Half - 0.06f;
+                    SegmentBox(mesh, Navy(), a, b, y + h - 0.06f, y + h, 0.035f);
+                    SegmentBox(mesh, White(), a, b, y + h / 2f - 0.03f, y + h / 2f + 0.03f, 0.02f);
+                    SegmentBox(mesh, Navy(), a, b, y + 0.02f, y + 0.14f, 0.015f);
+                    break;
+                }
+                case RailingPost:
+                    mesh.Box(Navy(), new Vector3(0f, D.FloorTop + (D.RailingHeight + 0.04f) / 2f, 0f), new Vector3(0.10f, D.RailingHeight + 0.04f, 0.10f));
+                    break;
+                case Stairs:
+                case StairsGuard:
+                    // drawn in the stairs frame from StairsLayout (FittingPrefab), never as a module-space part
                     break;
                 case StoreySeal:
                 case StoreyCollar:
