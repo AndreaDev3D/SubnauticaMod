@@ -1,0 +1,102 @@
+#if SN
+using UnityEngine;
+using D = AD3D_HabitatSolution.ModularBase.Dims;
+
+namespace AD3D_HabitatSolution.ModularBase
+{
+    // Every collider of a finished module that the player walks on or bumps into: floor, roof, corner posts and the wall
+    // slots (solid, or the wall round a window, a doorway or a connection). It is deliberately NOT under the module:
+    // Builder.CheckAsSubModule refuses a piece without allowedOnConstructables on anything under a Constructable
+    // ("HasComponent<Constructable>" is GetComponentInParent), and BuilderTool aims at the Constructable above what it
+    // hits. With the shell apart, the game's own interior items stand on the floor and hang on the walls, and aiming at a
+    // wall from inside does not select the whole module. Made and destroyed by its ModuleController, never saved.
+    public class HabitatShell : MonoBehaviour
+    {
+        public ModuleController Module;
+        private readonly GameObject[] _sides = new GameObject[4];
+        private readonly SideState[] _states = new SideState[4];
+
+        public static HabitatShell Create(ModuleController module)
+        {
+            var go = new GameObject($"HabitatShell {module.Id}");
+            go.transform.SetPositionAndRotation(module.transform.position, module.transform.rotation);
+            var shell = go.AddComponent<HabitatShell>();
+            shell.Module = module;
+            var fixedPart = new GameObject("Fixed").transform;
+            fixedPart.SetParent(go.transform, false);
+            shell.Piece(fixedPart, "Floor", -1, new Vector3(0f, D.FloorTop / 2f, 0f), new Vector3(D.Cell, D.FloorTop, D.Cell));
+            shell.Piece(fixedPart, "Roof", -1, new Vector3(0f, (D.Ceiling + D.RoofTop) / 2f, 0f), new Vector3(D.Cell, D.RoofTop - D.Ceiling, D.Cell));
+            for (int sx = -1; sx <= 1; sx += 2)
+                for (int sz = -1; sz <= 1; sz += 2)
+                    shell.Piece(fixedPart, "Post", -1, new Vector3(sx * 2.25f, (D.FloorTop + D.Ceiling) / 2f, sz * 2.25f), new Vector3(0.5f, D.Ceiling - D.FloorTop, 0.5f));
+            return shell;
+        }
+
+        public SideState Get(int side) => _states[side];
+
+        public void SetSide(int side, SideState state)
+        {
+            if (_sides[side] != null && _states[side] == state)
+                return;
+            if (_sides[side] != null)
+                Destroy(_sides[side]);
+            _states[side] = state;
+            var holder = new GameObject($"Side{side}_{state}").transform;
+            holder.SetParent(transform, false);
+            holder.localRotation = D.SideRotation(side);
+            _sides[side] = holder.gameObject;
+            switch (state)
+            {
+                case SideState.Solid:
+                    Wall(holder, side, -D.Post, D.Post, D.FloorTop, D.Ceiling);
+                    break;
+                case SideState.Window:
+                    Around(holder, side, D.WindowHalfWidth, D.WindowBottom, D.WindowTop);
+                    break;
+                case SideState.Door:
+                    Around(holder, side, D.DoorHalfWidth, D.DoorBottom, D.DoorTop);
+                    break;
+                case SideState.Connection:
+                    Around(holder, side, D.ConnectionHalfWidth, D.FloorTop, D.ConnectionTop);
+                    break;
+            }
+        }
+
+        private void Around(Transform holder, int side, float hw, float y0, float y1)
+        {
+            Wall(holder, side, -D.Post, -hw, D.FloorTop, D.Ceiling);
+            Wall(holder, side, hw, D.Post, D.FloorTop, D.Ceiling);
+            Wall(holder, side, -hw, hw, D.FloorTop, y0);
+            Wall(holder, side, -hw, hw, y1, D.Ceiling);
+        }
+
+        // the whole slot thickness, from the inner face to the cell face
+        private void Wall(Transform holder, int side, float x0, float x1, float y0, float y1)
+        {
+            if (x1 - x0 < 0.001f || y1 - y0 < 0.001f)
+                return;
+            Piece(holder, "Wall", side, new Vector3((x0 + x1) / 2f, (y0 + y1) / 2f, (D.WallInner + D.Half) / 2f),
+                new Vector3(x1 - x0, y1 - y0, D.Half - D.WallInner));
+        }
+
+        private void Piece(Transform parent, string name, int side, Vector3 center, Vector3 size)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            var collider = go.AddComponent<BoxCollider>();
+            collider.center = center;
+            collider.size = size;
+            var piece = go.AddComponent<ShellPiece>();
+            piece.Module = Module;
+            piece.Side = side;
+        }
+    }
+
+    // On every shell collider: which module and which side (-1: floor, roof or post).
+    public class ShellPiece : MonoBehaviour
+    {
+        public ModuleController Module;
+        public int Side;
+    }
+}
+#endif

@@ -1,0 +1,297 @@
+#if SN
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using D = AD3D_HabitatSolution.ModularBase.Dims;
+
+namespace AD3D_HabitatSolution.ModularBase
+{
+    // A Module Window or Bubble Door. Its slot is never saved: the panel's origin is its module's origin and its turn is
+    // the side (BuilderSnap places it so), so the module is the one whose origin it stands on and the side is the
+    // panel's yaw relative to the module, in quarter turns.
+    //
+    // The door's membrane is a look and a blocker, never a push: whether the player is inside is decided by
+    // HabitatSystem from his position (inside up to the membrane plane). The MembraneBlocker is a collider in the
+    // doorway that everything hits except the player's own colliders (Physics.IgnoreCollision), so fish, items and
+    // vehicles stay out while the player swims or walks through.
+    public class PanelController : MonoBehaviour, IConstructable
+    {
+        public static readonly List<PanelController> All = new List<PanelController>();
+
+        // set by PanelPrefab
+        public PanelKind Kind;
+        public Constructable Constructable;
+        public SkyApplier Sky;
+        public Transform Membrane;
+
+        [NonSerialized] public ModuleController Module;
+        [NonSerialized] public int Side = -1;
+
+        public Collider Blocker { get; private set; }
+        public int IgnoredPlayerColliders { get; private set; }
+
+        private bool _destroyed;
+        private float _nextSecond;
+        private string _lastRefusal;
+        private float _nextRefusalLog;
+        private readonly List<Material> _membraneMaterials = new List<Material>();
+        private float _baseAlpha = -1f;
+        private Vector3 _membraneScale = Vector3.one;
+
+        public bool IsFinished => !_destroyed && Constructable != null && Constructable.constructed;
+
+        public string Id
+        {
+            get
+            {
+                var identifier = GetComponent<PrefabIdentifier>();
+                return identifier != null && !string.IsNullOrEmpty(identifier.Id) ? identifier.Id.Substring(0, Math.Min(8, identifier.Id.Length)) : "(no id)";
+            }
+        }
+
+        public string Name => Kind == PanelKind.Door ? "Bubble Door" : "Module Window";
+
+        private void Awake()
+        {
+            All.Add(this);
+            HabitatSystem.MarkDirty();
+        }
+
+        private void Start()
+        {
+            Resolve("start");
+            if (IsFinished)
+                EnsureBlocker();
+            if (Membrane != null)
+                _membraneScale = Membrane.localScale;
+            ModularBaseSystem.Log($"{Name} {Id} started at {transform.position}: module {(Module != null ? Module.Id : "NONE")}, side {Side}, finished {IsFinished}");
+        }
+
+        private void OnDestroy()
+        {
+            _destroyed = true;
+            All.Remove(this);
+            if (Blocker != null)
+                Destroy(Blocker.gameObject);
+            foreach (var material in _membraneMaterials)
+                if (material != null)
+                    Destroy(material);
+            HabitatSystem.MarkDirty();
+        }
+
+        // Find the module and side from where the panel stands; reparent to the module if needed (a panel placed from
+        // outside has no sub to land in; from inside it lands in the module the player stands in, maybe a neighbour).
+        public bool Resolve(string when)
+        {
+            ModuleController found = null;
+            float best = 0.1f;
+            foreach (var module in ModuleController.All)
+            {
+                if (module == null)
+                    continue;
+                float d = Vector3.Distance(module.transform.position, transform.position);
+                if (d < best)
+                {
+                    best = d;
+                    found = module;
+                }
+            }
+            if (found == null)
+            {
+                if (Module != null)
+                    ModularBaseSystem.Warn($"{Name} {Id} ({when}): its module is gone");
+                Module = null;
+                Side = -1;
+                return false;
+            }
+            var relative = Quaternion.Inverse(found.transform.rotation) * transform.rotation;
+            int side = ((Mathf.RoundToInt(relative.eulerAngles.y / 90f) % 4) + 4) % 4;
+            if (found != Module || side != Side)
+            {
+                Module = found;
+                Side = side;
+                HabitatSystem.MarkDirty();
+            }
+            if (transform.parent != found.transform)
+            {
+                string from = transform.parent != null ? transform.parent.name : "nothing";
+                transform.SetParent(found.transform, true);
+                ModularBaseSystem.Log($"{Name} {Id} ({when}): moved from '{from}' under module {found.Id} (side {side}); it is saved with it");
+            }
+            var constructable = Constructable;
+            if (constructable != null && !constructable.IsInside())
+                constructable.SetIsInside(true);
+            return true;
+        }
+
+        // ---------------------------------------------------------------- IConstructable
+
+        public void OnConstructedChanged(bool constructed)
+        {
+            ModularBaseSystem.Log($"{Name} {Id}: {(constructed ? "FINISHED" : "unfinished")} (module {(Module != null ? Module.Id : "?")}, side {Side})");
+            Resolve(constructed ? "finished" : "placed");
+            if (constructed)
+                EnsureBlocker();
+            else if (Blocker != null)
+            {
+                Destroy(Blocker.gameObject);
+                Blocker = null;
+            }
+            HabitatSystem.MarkDirty();
+        }
+
+        public bool IsDeconstructionObstacle() => true;
+
+        public bool CanDeconstruct(out string reason)
+        {
+            reason = null;
+            try
+            {
+                reason = WhyNotRemovable();
+            }
+            catch (Exception ex)
+            {
+                reason = $"{Name}: the removal check failed (see the log)";
+                ModularBaseSystem.Warn($"{Name} {Id} CanDeconstruct: {ex}");
+            }
+            if (reason != _lastRefusal || (reason != null && Time.time >= _nextRefusalLog))
+            {
+                if (reason != null)
+                    ModularBaseSystem.Log($"{Name} {Id}: removal refused: {reason}");
+                _lastRefusal = reason;
+                _nextRefusalLog = Time.time + 10f;
+            }
+            return reason == null;
+        }
+
+        private string WhyNotRemovable()
+        {
+            if (Kind != PanelKind.Door || !IsFinished || Module == null)
+                return null;
+            var player = Player.main;
+            if (player == null)
+                return null;
+            if (InDoorway(player.transform.position))
+                return "Step out of the doorway first";
+            var habitat = Module.Habitat;
+            if (habitat != null && HabitatSystem.PlayerHabitat == habitat && habitat.FinishedDoors() <= 1)
+                return "This is the only way out of this habitat: build another Bubble Door first, or remove it from outside";
+            return null;
+        }
+
+        // the doorway's own volume, a little either side of the wall
+        public bool InDoorway(Vector3 world)
+        {
+            if (Module == null)
+                return false;
+            var local = Quaternion.Inverse(D.SideRotation(Side)) * Module.transform.InverseTransformPoint(world);
+            return Mathf.Abs(local.x) < D.DoorHalfWidth + 0.3f && local.z > D.WallInner - 0.6f && local.z < D.Half + 0.6f && local.y > -0.5f && local.y < D.DoorTop + 0.3f;
+        }
+
+        // the point on the membrane plane at the doorway's middle, in world space
+        public Vector3 DoorwayCentre => transform.TransformPoint(ModuleParts.MembranePivot);
+
+        // ---------------------------------------------------------------- the membrane
+
+        private void EnsureBlocker()
+        {
+            if (Kind != PanelKind.Door || Blocker != null)
+                return;
+            // NOT under the panel: Constructable.SetupRenderers puts everything under a SubRoot on the Viewmodel layer
+            // (every second), and the blocker must stay on Default, the layer creatures, items and vehicles collide with
+            // (as the HabitatShell); never saved, made and destroyed here
+            var go = new GameObject($"MembraneBlocker {Id}");
+            go.layer = LayerID.Default;
+            go.transform.SetPositionAndRotation(transform.TransformPoint(new Vector3(0f, (D.DoorBottom + D.DoorTop) / 2f, D.Membrane + 0.05f)), transform.rotation);
+            var box = go.AddComponent<BoxCollider>();
+            box.size = new Vector3(2f * D.DoorHalfWidth, D.DoorTop - D.DoorBottom, 0.10f);
+            Blocker = box;
+            IgnoredPlayerColliders = 0;
+            IgnorePlayer();
+            ModularBaseSystem.Log($"{Name} {Id}: membrane blocker made (ignores {IgnoredPlayerColliders} player collider(s))");
+        }
+
+        // the player's colliders change with the motor (the CharacterController of walking, the capsule of swimming),
+        // so this runs again every second; IgnoreCollision is cheap to repeat
+        private void IgnorePlayer()
+        {
+            var player = Player.main;
+            if (Blocker == null || player == null)
+                return;
+            int count = 0;
+            foreach (var collider in player.GetComponentsInChildren<Collider>(true))
+            {
+                if (collider == null)
+                    continue;
+                Physics.IgnoreCollision(Blocker, collider, true);
+                count++;
+            }
+            if (count != IgnoredPlayerColliders)
+            {
+                if (IgnoredPlayerColliders != 0)
+                    ModularBaseSystem.Log($"{Name} {Id}: the player now has {count} collider(s) (was {IgnoredPlayerColliders}): all ignored by the membrane");
+                IgnoredPlayerColliders = count;
+            }
+        }
+
+        private void Update()
+        {
+            try
+            {
+                if (!IsFinished)
+                    return;
+                if (Kind == PanelKind.Door)
+                    Pulse();
+                if (Time.time >= _nextSecond)
+                {
+                    _nextSecond = Time.time + 1f;
+                    if (Module == null || transform.parent != Module.transform)
+                        Resolve("check");
+                    EnsureBlocker();
+                    IgnorePlayer();
+                }
+            }
+            catch (Exception ex)
+            {
+                ModularBaseSystem.Warn($"{Name} {Id} Update failed: {ex}");
+                _nextSecond = Time.time + 1f;
+            }
+        }
+
+        // a slow breath: the dome bulges a little more and less, and its colour comes and goes a little
+        private void Pulse()
+        {
+            if (Membrane == null)
+                return;
+            if (_baseAlpha < 0f)
+            {
+                foreach (var renderer in Membrane.GetComponentsInChildren<Renderer>(true))
+                {
+                    var material = renderer.material;   // this door's own copy
+                    _membraneMaterials.Add(material);
+                    if (_baseAlpha < 0f && material.HasProperty("_Color"))
+                        _baseAlpha = material.color.a;
+                }
+                if (_baseAlpha < 0f)
+                    _baseAlpha = 0f;
+            }
+            float wave = Mathf.Sin(Time.time * 2f * Mathf.PI / 4f);   // one breath in 4 s
+            Membrane.localScale = new Vector3(_membraneScale.x, _membraneScale.y, _membraneScale.z * (1f + 0.35f * wave));
+            if (_baseAlpha > 0f)
+                foreach (var material in _membraneMaterials)
+                    if (material != null && material.HasProperty("_Color"))
+                    {
+                        var c = material.color;
+                        c.a = _baseAlpha * (1f + 0.25f * wave);
+                        material.color = c;
+                    }
+        }
+
+        public void SetSky(mset.Sky sky)
+        {
+            if (Sky != null && sky != null)
+                Sky.SetCustomSky(sky);
+        }
+    }
+}
+#endif

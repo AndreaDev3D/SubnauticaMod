@@ -48,25 +48,26 @@ namespace AD3D_HabitatSolution
 
             InitializePrefabs();
 
-            // ---- Modular base experiments E1-E3 (docs/modular-base.md), DEVELOPMENT ONLY: false for a release.
-            //      All code is in Items/Experiments/ (namespace AD3D_HabitatSolution.Experiments); no Harmony patch.
+            // ---- Modular base, stage 2 (docs/modular-base.md), DEVELOPMENT ONLY: false for a release.
+            //      All code is in Items/ModularBase/ (namespace AD3D_HabitatSolution.ModularBase); its one Harmony
+            //      patch (Builder.UpdateAllowed, snapping) is applied there by hand, so false removes it too.
             const bool ModularBaseExperiments = true;
             if (ModularBaseExperiments)
             {
 #if SN
                 try
                 {
-                    Experiments.ModularBaseExperiment.Register();
+                    ModularBase.ModularBaseSystem.Register();
                 }
                 catch (System.Exception ex)
                 {
-                    Logger.LogError($"[ModularBase] registering the test box failed: {ex}");
+                    Logger.LogError($"[ModularBase] registering the modular base failed: {ex}");
                 }
 #else
-                Logger.LogInfo("[ModularBase] the modular base experiments are Subnautica only");
+                Logger.LogInfo("[ModularBase] the modular base is Subnautica only");
 #endif
             }
-            // ---- end of modular base experiments
+            // ---- end of modular base
 
             Harmony.CreateAndPatchAll(Assembly, $"{PluginInfo.PLUGIN_GUID}");
             Logger.LogInfo($"Plugin {PluginInfo.PLUGIN_GUID} is loaded!");
