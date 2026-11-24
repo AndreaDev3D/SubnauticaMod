@@ -23,6 +23,13 @@ namespace AD3D_HabitatSolution.Runtime
         public float ButtonDip = 0.010f;    // metres
         public float ButtonSeconds = 0.6f;  // down and back up
 
+        // The point the player is put at after getting up (made in BathroomSet). The game sets the player's own
+        // position there, which is the HEAD: the feet are the game's standing height below it. A little more, so the
+        // player settles onto the floor and never starts inside it.
+        public const string StandPointName = "StandUpPoint";
+        public const float StandHeight = 1.5f + StandMargin;
+        public const float StandMargin = 0.05f;
+
         private static readonly AccessTools.FieldRef<Bench, bool> Sitting =
             AccessTools.FieldRefAccess<Bench, bool>("isSitting");
 
@@ -32,9 +39,12 @@ namespace AD3D_HabitatSolution.Runtime
         private Vector3 _buttonRest;
         private float _buttonLeft;
         private bool _wasSitting;
+        private Transform _standPoint;
+        private bool _standSet;
 
         private void Start()
         {
+            _standPoint = transform.Find(StandPointName);
             _bench = GetComponentInChildren<Bench>(true);
             var lid = PartTools.Find(Model, LidName);
             if (lid != null)
@@ -66,6 +76,18 @@ namespace AD3D_HabitatSolution.Runtime
                 }
                 _lid.Open = sitting || near;
                 _lid.Update(LidSpeed);
+            }
+
+            // the game's own standing height, once the player exists
+            if (!_standSet && _standPoint != null && Player.main != null && Player.main.playerController != null)
+            {
+                _standSet = true;
+                var height = Player.main.playerController.standheight;
+                if (height > 0.5f && height < 3f)
+                {
+                    var at = _standPoint.localPosition;
+                    _standPoint.localPosition = new Vector3(at.x, height + StandMargin, at.z);
+                }
             }
 
             if (_wasSitting && !sitting)

@@ -251,11 +251,7 @@ namespace AD3D_HabitatSolution
                         }
                     })
                 {
-                    Configure = machine =>
-                    {
-                        JukeboxStation.ConfigureJukebox(machine);
-                        Runtime.SizeTest.Add(machine, "Jukebox");   // temporary, until the size is chosen in game
-                    },
+                    Configure = JukeboxStation.ConfigureJukebox,
                 }.Register();
             }
             else
@@ -276,11 +272,7 @@ namespace AD3D_HabitatSolution
                         }
                     })
                 {
-                    Configure = speaker =>
-                    {
-                        JukeboxStation.ConfigureSpeaker(speaker);
-                        Runtime.SizeTest.Add(speaker, "Speaker");   // temporary, until the size is chosen in game
-                    },
+                    Configure = JukeboxStation.ConfigureSpeaker,
                 }.Register();
             }
             else
@@ -308,7 +300,7 @@ namespace AD3D_HabitatSolution
                 lab.Configure = prefab =>
                 {
                     LaboratoryStation.Configure(prefab, labTree);
-                    Runtime.SizeTest.Add(prefab, "Laboratory");   // temporary, until the size is chosen in game
+                    Runtime.BuiltSize.Add(prefab, Runtime.BuiltSize.Laboratory);
                 };
                 lab.ConfigureAsync = LaboratoryStation.ConfigureAsync;
                 lab.Register();

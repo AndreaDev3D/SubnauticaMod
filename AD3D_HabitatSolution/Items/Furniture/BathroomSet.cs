@@ -32,7 +32,6 @@ namespace AD3D_HabitatSolution.Items.Furniture
             var sit = PartTools.Find(model, controller.SitName);
             var front = PartTools.Find(model, controller.FrontName);
             Transform rig = null;
-            GameObject standPoint = null;
             var sitLocal = Vector3.zero;
             if (bench == null)
                 Plugin.Logger.LogWarning("Toilet: the game's chair has no Bench: it cannot be sat on");
@@ -68,33 +67,31 @@ namespace AD3D_HabitatSolution.Items.Furniture
                 bench.backObstacleCheck = bench.frontObstacleCheck;
             }
 
-            // where the player stands after getting up: HT_Front, facing away from the toilet
+            // The built size: model and collider grow about the floor point, and the seat moves with the model.
+            BuiltSize.Add(chair, BuiltSize.Toilet, model, collider);
+            if (rig != null)
+            {
+                var seat = rig.parent != null ? rig.parent.InverseTransformVector(root.TransformVector(sitLocal)) : sitLocal;
+                rig.localPosition += seat * (BuiltSize.Toilet - 1f);
+            }
+
+            // Where the player is put after getting up: in front of the toilet (HT_Front), facing away from it. The
+            // game sets the player's own position there, and that position is the player's HEAD: the feet are
+            // PlayerController.standheight (1.5 m) below it. A point on the floor puts the whole body under the floor
+            // (the player then falls through the base), so the point is a standing player's height above the floor;
+            // ToiletController sets the exact height from the game's value.
             if (bench != null && bench.standUpCinematicController != null && front != null)
             {
-                standPoint = new GameObject("StandUpPoint");
+                var standPoint = new GameObject(ToiletController.StandPointName);
                 standPoint.transform.SetParent(root, false);
-                var at = PartTools.LocalOf(root, front);
-                standPoint.transform.localPosition = new Vector3(at.x, 0f, at.z);
+                var at = PartTools.LocalOf(root, front);   // measured after the model took its size
+                standPoint.transform.localPosition = new Vector3(at.x, ToiletController.StandHeight, at.z);
                 standPoint.transform.localRotation = Quaternion.identity;
                 bench.standUpCinematicController.endTransform = standPoint.transform;
                 bench.standUpCinematicController.onlyUseEndTransformInVr = false;
             }
             else if (front == null)
                 Plugin.Logger.LogWarning($"Toilet: '{controller.FrontName}' is not in the model: the player stands up where the game's chair puts them");
-
-            // temporary size option: model, collider and stand point scale; the seat moves with the model
-            var size = chair.AddComponent<SizeTest>();
-            size.Option = "Toilet";
-            if (rig != null)
-            {
-                size.Lift = rig;
-                size.LiftShift = rig.parent != null ? rig.parent.InverseTransformVector(root.TransformVector(sitLocal)) : sitLocal;
-            }
-            var targets = new System.Collections.Generic.List<Transform> { model };
-            if (collider != null) targets.Add(collider);
-            if (standPoint != null) targets.Add(standPoint.transform);
-            size.Capture(targets.ToArray());
-            size.Apply();
         }
 
         private static void MoveIfApart(Transform what, Transform rig, Transform root, Vector3 shift)
@@ -144,14 +141,14 @@ namespace AD3D_HabitatSolution.Items.Furniture
             else
                 Plugin.Logger.LogWarning($"Wash Basin: '{controller.TapName}' is not in the model: no drinking");
 
-            SizeTest.Add(basin, "WashBasin");   // temporary, until the size is chosen in game
+            BuiltSize.Add(basin, BuiltSize.WashBasin);
         }
 
         // Shower Cabin: everything is done by its controller (door, water, light, valve); nothing to click.
         public static void ConfigureShower(GameObject shower)
         {
             shower.AddComponent<ShowerController>();
-            SizeTest.Add(shower, "Shower");   // temporary, until the size is chosen in game
+            BuiltSize.Add(shower, BuiltSize.Shower);
         }
     }
 }

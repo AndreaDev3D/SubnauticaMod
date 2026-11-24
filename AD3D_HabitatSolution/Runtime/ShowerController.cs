@@ -82,26 +82,8 @@ namespace AD3D_HabitatSolution.Runtime
             _light.enabled = false;
         }
 
-        // how much bigger than delivered the cabin is in the world (the size option, and any scale of the piece)
-        private float Scale => Mathf.Max(0.01f, transform.lossyScale.y * ModelScale());
-
-        // the model's own size factor (the temporary size option scales the model, not the root)
-        private float ModelScale()
-        {
-            var model = PartTools.ModelOf(transform);
-            return model != null ? Mathf.Max(0.01f, model.localScale.y / Mathf.Max(0.0001f, _modelBaseScale)) : 1f;
-        }
-
-        private float _modelBaseScale = -1f;
-
-        private void Awake()
-        {
-            var model = PartTools.ModelOf(transform);
-            var size = GetComponent<SizeTest>();
-            // the model's scale as delivered: what the size option multiplies
-            _modelBaseScale = size != null && size.BaseScales != null && size.BaseScales.Length > 0 ? size.BaseScales[0].y
-                : model != null ? model.localScale.y : 1f;
-        }
+        // how much bigger than delivered the cabin is in the world (its built size scales the model, not the root)
+        private float Scale => Mathf.Max(0.01f, transform.lossyScale.y * BuiltSize.Of(this));
 
         private bool PlayerInside()
         {
