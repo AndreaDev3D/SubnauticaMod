@@ -409,6 +409,9 @@ namespace AD3D_HabitatSolution.ModularBase
         // PF_Utility is drawn under a piece only with at least this much room between the deck's underside and the
         // ground under the box's footprint (its pipe reaches 1.10 m under the underside, y -1.60: 5 cm to spare)
         public const float UtilityClearance = 1.15f;
+        // ... and the ground no further than this under the underside (about 2.5 m under the deck top), else the box
+        // hangs in the water
+        public const float UtilityGroundWithin = 2.0f;
         // a leg shorter than this has no room for the collar over the foot pad (from 0.35 the pad would rise into it):
         // it is drawn as the pad on the ground and the shaft from the deck's underside down to the pad, no collar
         // (under 0.11 the pad alone); what it stands on and how it is measured do not change

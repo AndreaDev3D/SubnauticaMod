@@ -257,9 +257,10 @@ namespace AD3D_HabitatSolution.ModularBase
                 Utility.SetActive(on);
         }
 
-        // room for PF_Utility under this piece (MeasureLegs): at the box's own footprint (its four corners and middle),
-        // UtilityClearance between the deck's underside and the ground; nothing within the legs' reach counts as room
-        // (a piece over a drop). Never on a piece over a room.
+        // room for PF_Utility under this piece (MeasureLegs): at every point of the box's own footprint (its four corners
+        // and middle) the ground between UtilityClearance and UtilityGroundWithin under the deck's underside, on any
+        // deck (the art re-check: on a high deck the box hung in mid-air); nothing within reach is no room. Never on a
+        // piece over a room.
         [NonSerialized] public bool UtilityRoom;
 
         // the box's footprint in the platform frame (the kit: x -1.665 .. 1.41, z 0.35 .. 1.25)
@@ -276,8 +277,8 @@ namespace AD3D_HabitatSolution.ModularBase
             foreach (var at in UtilityFootprint)
             {
                 float length = PlatformSystem.GroundUnder(this, transform.TransformPoint(at), out _);
-                if (length != LegNone && length < D.UtilityClearance)
-                    return false;
+                if (length < D.UtilityClearance || length > D.UtilityGroundWithin)
+                    return false;   // LegNone (nothing within reach) is negative: no room
             }
             return true;
         }
@@ -500,7 +501,7 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             sb.Append($"; colliders {(Shell != null ? Shell.Pieces.ToString() : "none")}");
             if (Utility != null)
-                sb.Append($"; utility box {(Utility.activeSelf ? "shown" : Capped ? "hidden (on a room's roof)" : UtilityRoom ? "on another piece" : $"hidden (under {D.UtilityClearance:0.00} m of room under its footprint)")}");
+                sb.Append($"; utility box {(Utility.activeSelf ? "shown" : Capped ? "hidden (on a room's roof)" : UtilityRoom ? "on another piece" : $"hidden (the ground under its footprint not {D.UtilityClearance:0.00} .. {D.UtilityGroundWithin:0.00} m under the deck's underside)")}");
             return sb.ToString().TrimEnd();
         }
     }
@@ -815,9 +816,11 @@ namespace AD3D_HabitatSolution.ModularBase
         public static bool TouchesSlab(ModuleController m, float deckTop) =>
             m != null && m.transform.position.y - D.GroundLift < deckTop + D.RimProud + 0.015f && m.transform.position.y + D.Storey > deckTop + D.RimBottom;
 
-        // a Dock Bay's reserved volume reaches the slab's height
+        // a Dock Bay's structure (VolumeBottom up to its roof, BayHeight) reaches the slab's height: the rim and drum
+        // test. Not the reserved volume's top (review of 23cf90b: a deck over open water a storey over the bay's roof
+        // lost its rims); the legs keep out of the whole volume (ClearOfRooms)
         private static bool TouchesSlab(DockBayController b, float deckTop) =>
-            b != null && b.transform.position.y + DockBayController.VolumeBottom < deckTop + D.RimProud + 0.015f && b.transform.position.y + DockBayController.VolumeTop > deckTop + D.RimBottom;
+            b != null && b.transform.position.y + DockBayController.VolumeBottom < deckTop + D.RimProud + 0.015f && b.transform.position.y + D.BayHeight > deckTop + D.RimBottom;
 
         // LegsBeside: a module reaching under the deck's underside, within the legs' reach: a leg beside it runs past
         // its walls, posts and feet (a ground module wholly over the deck top does not)
