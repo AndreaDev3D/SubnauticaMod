@@ -77,6 +77,15 @@ namespace AD3D_HabitatSolution.ModularBase
         public const string DockBeams = "MB_DockBeams", DockRoof = "MB_DockRoof", DockPad = "MB_DockPad";
         public const string DockCarriage = "MB_DockCarriage", DockArm = "MB_DockArm", DockClamp = "MB_DockClamp";
         public static readonly string[] Proposed5 = { WallDock, WallDockMembrane, DockBeams, DockRoof, DockPad, DockCarriage, DockArm, DockClamp };
+        // the dock's v1 kit (habitat-solution.md, "Vehicle dock (v1, 2026-11-25)") brought five parts the table did not
+        // have, each optional (listed with the optional parts when present):
+        // - MB_DockFeet: the bulb feet under the bay's four outer posts (bay frame); else plain-box feet;
+        // - MB_DockPadNumber0/1: the "1" and "2" decal quads on the pads (slot frame); kit only;
+        // - MB_DockPost / MB_DockPostUpper: free-standing posts, navy all round (MB_Post's turn and frame); used as a
+        //   pair only, else MB_Post / MB_PostUpper as before (a mixed pair would put two kinds of column on one corner).
+        public const string DockFeet = "MB_DockFeet", DockPost = "MB_DockPost", DockPostUpper = "MB_DockPostUpper";
+        public static string DockPadNumber(int slot) => "MB_DockPadNumber" + slot;
+        public static readonly string[] OptionalDock = { DockFeet, DockPadNumber(0), DockPadNumber(1), DockPost, DockPostUpper };
         // stage 6, proposed (stage6-report.md, "Proposed kit parts"): the Base Platform, in the PLATFORM frame (Dims, "the
         // Base Platform": origin at the cell's centre at the deck top); a side part on side 0 (+Z), a corner part at corner
         // 0 (+X +Z); the leg's three parts each about their own pivot (see the table)
@@ -260,7 +269,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 else
                     plain4.Add(name);
             }
-            foreach (var name in Optional)
+            foreach (var name in Optional.Concat(OptionalDock))
             {
                 var part = FindDeep(_kit.transform, name);
                 if (part != null)
@@ -402,6 +411,28 @@ namespace AD3D_HabitatSolution.ModularBase
             ExpectBounds(PlatformUtility, new Vector3(-1.665f, -1.60f, 0.35f), new Vector3(1.41f, -0.497f, 1.25f), ref fix);
             // the cap over a room (Dims.CapBottom .. CapTop)
             ExpectBounds(PlatformCap, new Vector3(-D.Half, D.CapBottom, -D.Half), new Vector3(D.Half, D.CapTop, D.Half), ref fix);
+            // the vehicle dock (habitat-solution.md, "Vehicle dock (v1, 2026-11-25)", kit md5 940f6274, 71 meshes; the
+            // numbers re-measured from the FBX): the bay frame (beams, roof, feet), the slot frame (pad, numbers,
+            // carriage), the pivot frames (the arm and the clamp at their top centres), MB_Post's frame (the posts) and
+            // the module frame on side 0 (the wall and its membrane, both at the module origin)
+            ExpectBounds(DockBeams, new Vector3(-4.993f, 6.25f, -2.493f), new Vector3(4.993f, 6.70f, 2.493f), ref fix);
+            ExpectBounds(DockRoof, new Vector3(-4.72f, 6.54f, -2.248f), new Vector3(4.72f, 7.18f, 2.248f), ref fix);
+            ExpectBounds(DockCarriage, new Vector3(-0.60f, 6.40f, -1.792f), new Vector3(0.60f, 6.70f, 1.798f), ref fix);
+            ExpectBounds(DockArm, new Vector3(-0.15f, -1.000f, -0.15f), new Vector3(0.15f, 0f, 0.15f), ref fix);
+            ExpectBounds(DockClamp, new Vector3(-0.70f, -0.25f, -0.883f), new Vector3(0.70f, 0f, 0.883f), ref fix);
+            ExpectBounds(DockPad, new Vector3(-2.20f, -0.15f, -2.20f), new Vector3(2.20f, 0.053f, 2.20f), ref fix);
+            ExpectBounds(DockPadNumber(0), new Vector3(-0.65f, 0.056f, 0.60f), new Vector3(0.65f, 0.056f, 1.90f), ref fix);
+            ExpectBounds(DockPadNumber(1), new Vector3(-0.65f, 0.056f, 0.60f), new Vector3(0.65f, 0.056f, 1.90f), ref fix);
+            ExpectBounds(DockFeet, new Vector3(-4.9985f, -0.15f, -2.4985f), new Vector3(4.9985f, 0f, 2.4985f), ref fix);
+            ExpectBounds(DockPost, new Vector3(1.759f, 0f, 1.759f), new Vector3(2.5002f, 3.49f, 2.5002f), ref fix);
+            ExpectBounds(DockPostUpper, new Vector3(1.759f, 0f, 1.759f), new Vector3(2.5002f, 3.49f, 2.5002f), ref fix);
+            ExpectBounds(WallDock, new Vector3(-1.83f, 0.252f, 2.00f), new Vector3(1.83f, 3.21f, 2.62f), ref fix);
+            ExpectBounds(WallDockMembrane, new Vector3(-1.498f, 0.302f, 2.399f), new Vector3(1.498f, 2.698f, 2.52f), ref fix);
+            bool dockPost = _parts.ContainsKey(DockPost), dockPostUpper = _parts.ContainsKey(DockPostUpper);
+            if (dockPost != dockPostUpper)
+                fix += $"; only {(dockPost ? DockPost : DockPostUpper)} of the pair -- WARNING: the Dock Bay keeps MB_Post / MB_PostUpper at its corners until the kit has both";
+            else if (dockPost)
+                fix += "; the Dock Bay's corners: MB_DockPost / MB_DockPostUpper";
             // the Bubble Door's steps (detail pass delivery 1): side 0, from the threshold's edge (2.94 .. 2.95) out to
             // 4.20, down to the ground under the feet (-0.15), 1.40 wide; reported, as the code places its colliders by
             // those numbers
@@ -623,6 +654,9 @@ namespace AD3D_HabitatSolution.ModularBase
             LoadKit();
             return _parts.ContainsKey(part);
         }
+
+        // the Dock Bay's own corner posts, as a pair (OptionalDock)
+        public static bool DockPosts => HasArt(DockPost) && HasArt(DockPostUpper);
 
         public static bool KitInUse
         {

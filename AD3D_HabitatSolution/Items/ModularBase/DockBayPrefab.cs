@@ -34,20 +34,25 @@ namespace AD3D_HabitatSolution.ModularBase
             PrefabUtils.AddBasicComponents(root, classId, techType, LargeWorldEntity.CellLevel.Global);
 
             var model = Child(root.transform, "Model");
-            // the corner posts: each cell's two outer corners (cell 0 at -X: corners 2 and 3; cell 1 at +X: 0 and 1)
+            // the corner posts: each cell's two outer corners (cell 0 at -X: corners 2 and 3; cell 1 at +X: 0 and 1). The
+            // dock kit's own posts (navy all round, no room quarter) when it has both, with MB_Post's transforms; else
+            // MB_Post / MB_PostUpper as before. MB_StoreyCollar either way.
+            bool dockPosts = ModuleParts.DockPosts;
             bool upper = ModuleParts.HasArt(ModuleParts.PostUpper), collar = ModuleParts.HasArt(ModuleParts.StoreyCollar);
+            string lowPost = dockPosts ? ModuleParts.DockPost : ModuleParts.Post;
+            string highPost = dockPosts ? ModuleParts.DockPostUpper : upper ? ModuleParts.PostUpper : ModuleParts.Post;
             for (int i = 0; i < 2; i++)
             {
                 foreach (int k in i == 0 ? new[] { 2, 3 } : new[] { 0, 1 })
                 {
                     var low = Child(model, $"PostLow_{i}_{k}");
                     low.localPosition = new Vector3(D.SlotX[i], 0f, 0f);
-                    ModuleParts.Create(ModuleParts.Post, low, k, out _);
+                    ModuleParts.Create(lowPost, low, k, out _);
                     if (collar)
                         ModuleParts.Create(ModuleParts.StoreyCollar, low, k, out _);
                     var high = Child(model, $"PostHigh_{i}_{k}");
                     high.localPosition = new Vector3(D.SlotX[i], D.Storey, 0f);
-                    ModuleParts.Create(upper ? ModuleParts.PostUpper : ModuleParts.Post, high, k, out _);
+                    ModuleParts.Create(highPost, high, k, out _);
                 }
             }
             Feet(model);
@@ -63,6 +68,9 @@ namespace AD3D_HabitatSolution.ModularBase
                 var slotArt = Child(model, $"SlotArt{i}");
                 slotArt.localPosition = new Vector3(D.SlotX[i], 0f, 0f);
                 ModuleParts.Create(ModuleParts.DockPad, slotArt, -1, out _);
+                // the slot's number on the pad ("1" for slot 0, "2" for slot 1): a decal quad, kit only
+                if (ModuleParts.HasArt(ModuleParts.DockPadNumber(i)))
+                    ModuleParts.Create(ModuleParts.DockPadNumber(i), slotArt, -1, out _);
                 ModuleParts.Create(ModuleParts.DockCarriage, slotArt, -1, out _);
                 // the arm: pivot on the carriage's underside, its art 1 m long downwards, scaled by the controller
                 var arm = Child(slotArt, "Arm");
@@ -93,8 +101,12 @@ namespace AD3D_HabitatSolution.ModularBase
             foreach (float sx in new[] { -1f, 1f })
                 foreach (float sz in new[] { -1f, 1f })
                     Box(colliders, "Post", new Vector3(sx * px, (y0 + y1) / 2f, sz * pz), new Vector3(2f * ph, y1 - y0, 2f * ph));
+            // the roof slab: the plain box's full footprint; the kit's slab stops at +-4.72 x +-2.248 inside the posts (its
+            // corners notched round the post caps, which the post colliders hold), and its top is 7.02 either way
+            bool kitRoof = ModuleParts.HasArt(ModuleParts.DockRoof);
+            float rx = kitRoof ? D.BayKitRoofHalfLength : D.BayHalfLength + 0.02f, rz = kitRoof ? D.BayKitRoofHalfDepth : D.BayHalfDepth + 0.02f;
             Box(colliders, "Roof", new Vector3(0f, (D.BayRoofBottom + D.BayHeight + 0.02f) / 2f, 0f),
-                new Vector3(2f * D.BayHalfLength + 0.04f, D.BayHeight + 0.02f - D.BayRoofBottom, 2f * D.BayHalfDepth + 0.04f));
+                new Vector3(2f * rx, D.BayHeight + 0.02f - D.BayRoofBottom, 2f * rz));
             float bd = 0.40f, bc = (D.BayBeamBottom + D.BayRoofBottom) / 2f, bs = D.BayRoofBottom - D.BayBeamBottom;
             Box(colliders, "BeamFront", new Vector3(0f, bc, D.BayHalfDepth - bd / 2f), new Vector3(2f * D.BayPostX, bs, bd));
             Box(colliders, "BeamBack", new Vector3(0f, bc, -D.BayHalfDepth + bd / 2f), new Vector3(2f * D.BayPostX, bs, bd));
@@ -174,10 +186,16 @@ namespace AD3D_HabitatSolution.ModularBase
             return root;
         }
 
-        // a foot under each corner post, from the ground under the feet (FeetBottom) to the post (0); plain boxes (MB_Feet
-        // has a foot under all four corners of a cell, the bay's posts stand only at its outer corners)
+        // a foot under each corner post, from the ground under the feet (FeetBottom) to the post (0): the kit's
+        // MB_DockFeet (bay frame, its four bulb feet on the post axes (+-4.6475, +-2.1475)) when it has it, else plain
+        // boxes (MB_Feet has a foot under all four corners of a cell, the bay's posts stand only at its outer corners)
         private static void Feet(Transform model)
         {
+            if (ModuleParts.HasArt(ModuleParts.DockFeet))
+            {
+                ModuleParts.Create(ModuleParts.DockFeet, model, -1, out _);
+                return;
+            }
             var holder = Child(model, "DockFeet");
             var mesh = new KitMesh();
             float c = D.Half - 0.35f;

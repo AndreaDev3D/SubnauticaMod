@@ -95,13 +95,14 @@ namespace AD3D_HabitatSolution.ModularBase
                 "Stairs from a module up to the one stacked on it, in half of the room (2.5 x 5 m), with a guard upstairs. Aim at the ceiling of the lower module (or the upper floor) over the half where they go; the rotate keys turn which end they start from. For stacked Habitat Modules only.",
                 new List<Ingredient> { new Ingredient(TechType.Titanium, 2) }, TechType.BaseLadder,
                 (id, type) => FittingPrefab.Build(id, type, FittingKind.Stairs));
-            // stage 5, the vehicle dock (icons borrowed until the kit brings them)
+            // stage 5, the vehicle dock: the icons Habitat_ModuleDockBay.png and Habitat_ModuleDockMembrane.png from the
+            // bundle (the dock's v1 kit), else the moonpool's and the upgrade console's (WithIconFor)
             DockBayType = RegisterPiece(DockBayClassId, "Dock Bay",
-                "A roofed berth for two vehicles beside a habitat: build it on the sea floor against the outer walls of the ground floor (the rotate keys choose among the places that fit). Drive a Seamoth or a Prawn Suit in slowly under the roof and the clamp takes it, charges it from the habitat's power and lets you into the habitat through a Dock Membrane. Its icon is the moonpool's for now.",
+                "A roofed berth for two vehicles beside a habitat: build it on the sea floor against the outer walls of the ground floor (the rotate keys choose among the places that fit). Drive a Seamoth or a Prawn Suit in slowly under the roof and the clamp takes it, charges it from the habitat's power and lets you into the habitat through a Dock Membrane.",
                 new List<Ingredient> { new Ingredient(TechType.Titanium, 4), new Ingredient(TechType.CopperWire, 1) }, TechType.BaseMoonpool,
                 (id, type) => DockBayPrefab.Build(id, type));
             DockMembraneType = RegisterPiece(DockMembraneClassId, "Dock Membrane",
-                "A wide entrance closed by a membrane, for a solid wall of a ground-floor Habitat Module that faces a Dock Bay: where you meet your docked vehicle. Click the membrane from inside to board it. Its icon is the upgrade console's for now.",
+                "A wide entrance closed by a membrane, for a solid wall of a ground-floor Habitat Module that faces a Dock Bay: where you meet your docked vehicle. Click the membrane from inside to board it.",
                 new List<Ingredient> { new Ingredient(TechType.Titanium, 2) }, TechType.BaseUpgradeConsole,
                 (id, type) => PanelPrefab.Build(id, type, PanelKind.DockMembrane));
             // stage 6, the Base Platform (icon borrowed until the kit brings Habitat_Platform.png)
@@ -370,6 +371,8 @@ namespace AD3D_HabitatSolution.ModularBase
         public const float BayHalfLength = Cell, BayHalfDepth = Half, BayHeight = 2f * Storey;
         public const float BayRoofBottom = 6.70f, BayBeamBottom = 6.25f;
         public const float BayCarriageBottom = 6.40f;      // the arm hangs from here (the carriage, under the roof)
+        // the dock kit's roof slab (MB_DockRoof, v1): inside the posts, its top 7.02 (its rails, beacon and hood to 7.18)
+        public const float BayKitRoofHalfLength = 4.72f, BayKitRoofHalfDepth = 2.248f;
         public const float BayPadTop = 0.05f, BayPadHalf = 2.2f, BayPadThick = 0.20f;   // a pad per slot, on the ground (-0.15)
         public const float BayClearance = 0.50f;           // a parked vehicle's lowest point over the pad
         public const float BayPostX = 4.23f, BayPostZ = 1.73f;   // the corner posts take |x| 4.23 .. 5.0 and |z| 1.73 .. 2.5
