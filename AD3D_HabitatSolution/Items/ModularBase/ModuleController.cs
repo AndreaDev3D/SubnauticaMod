@@ -523,9 +523,11 @@ namespace AD3D_HabitatSolution.ModularBase
                 Show(At(EdgeEndL, s), edge && !CornerPost[s]);
                 Show(At(EdgeEndR, s), edge && !CornerPost[(s + 3) % 4]);
                 // kit detail pass (delivery 2): an Open side's ends whose corner keeps its post get the saddle that
-                // closes the reveal between the two paired posts (the same corner test and turn as the edge ends)
-                Show(At(SaddleL, s), open && CornerPost[s]);
-                Show(At(SaddleR, s), open && CornerPost[(s + 3) % 4]);
+                // closes the reveal between the two paired posts at the floor (skirting) and under the ceiling (the
+                // same corner test and turn as the edge ends); not where the slab is open there, up or down (its
+                // strips would float over an opened floor or under an opened ceiling)
+                Show(At(SaddleL, s), open && CornerPost[s] && SlabsClosedAt(s));
+                Show(At(SaddleR, s), open && CornerPost[(s + 3) % 4] && SlabsClosedAt((s + 3) % 4));
                 // kit 3.1: a walled side (it has a SideFrame) under a module on top closes the slot between the beams;
                 // kit fix pass 3: an Open side too, where the module on top is walled over it (it has no neighbour
                 // there: one module stacked on a pair or a square), else the storey void between the joint's top (3.30)
@@ -659,23 +661,62 @@ namespace AD3D_HabitatSolution.ModularBase
             }
         }
 
-        // The two point lights under two of the ceiling's four light fixtures, on a diagonal (kit detail pass delivery 1:
-        // one troffer per quarter, ModulePrefab.LightPosition): quadrants 0 and 2, or 1 and 3 when the first pair has a
-        // ladder opening (its quarter has no fixture) or an open quarter over it and the other pair has neither.
+        // Is the floor and the ceiling closed at corner k (the quarter at that corner: quadrant k + 2)?
+        private bool SlabsClosedAt(int k)
+        {
+            int q = (k + 2) % 4;
+            if (FloorState == SlabState.Open || RoofState == SlabState.Open)
+                return false;
+            return !(FloorState == SlabState.Partial && FloorOpenQ[q]) && !(RoofState == SlabState.Partial && RoofOpenQ[q]);
+        }
+
+        // The two point lights under two of the ceiling's four light fixtures (kit delivery 2: one at the middle of each
+        // edge, on the half lines, ModulePrefab.FixturePosition). A fixture is whole where the ceiling quarters on both
+        // sides of it are closed, and half where only one is (a roof quarter carries the fixture's half on its edge: the
+        // lamp then goes under that half); none under an open quarter pair. The lamps take an opposite pair (fixtures
+        // 0 and 2, or 1 and 3), the one with more fixture left; a lamp of that pair with none left goes under the best
+        // other fixture. A wholly open roof keeps the first pair (the tall room's middle height, as before).
         private void PlaceLights(bool roofPartial)
         {
             if (Lights == null)
                 return;
-            bool hatch = RoofState == SlabState.Hatch && RoofQuadrant >= 0;
-            bool Clear(int q) => !(hatch && RoofQuadrant == q) && !(roofPartial && RoofOpenQ[q]);
-            int first = Clear(0) && Clear(2) ? 0 : Clear(1) && Clear(3) ? 1 : 0;
+            var score = new int[4];
+            var at = new Vector3[4];
+            for (int f = 0; f < 4; f++)
+            {
+                at[f] = ModulePrefab.FixturePosition(f, -1);
+                if (!roofPartial)
+                    continue;
+                ModulePrefab.FixtureQuadrants(f, out int qa, out int qb);
+                bool a = !RoofOpenQ[qa], b = !RoofOpenQ[qb];
+                score[f] = (a ? 1 : 0) + (b ? 1 : 0);
+                if (a != b)
+                    at[f] = ModulePrefab.FixturePosition(f, a ? qa : qb);
+            }
+            if (!roofPartial)
+                for (int f = 0; f < 4; f++)
+                    score[f] = 2;
+            // the pair with more fixture left; on a tie the one with a fixture over both lamps (a stair's open half
+            // leaves one whole and one gone, or two halves)
+            int s02 = score[0] + score[2], s13 = score[1] + score[3];
+            int first = s13 > s02 || (s13 == s02 && Mathf.Min(score[1], score[3]) > Mathf.Min(score[0], score[2])) ? 1 : 0;
+            var pick = new[] { first, first + 2 };
+            for (int i = 0; i < 2; i++)
+                if (score[pick[i]] == 0)
+                {
+                    int best = -1;
+                    for (int f = 0; f < 4; f++)
+                        if (f != pick[0] && f != pick[1] && score[f] > 0 && (best < 0 || score[f] > score[best]))
+                            best = f;
+                    if (best >= 0)
+                        pick[i] = best;
+                }
             var t = Lights.transform;
             for (int i = 0; i < t.childCount && i < 2; i++)
             {
-                var position = ModulePrefab.LightPosition(first + 2 * i);
                 var light = t.GetChild(i);
-                if ((light.localPosition - position).sqrMagnitude > 0.0001f)
-                    light.localPosition = position;
+                if ((light.localPosition - at[pick[i]]).sqrMagnitude > 0.0001f)
+                    light.localPosition = at[pick[i]];
             }
         }
 

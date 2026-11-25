@@ -245,28 +245,28 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             // the revision 3.1 bounds the modeller states (Blender x / y / z turned into module space: x = -Bx, y = Bz,
             // z = -By); a part that is off is named, as the code places it by those numbers
-            // (detail pass delivery 1: the joint line takes the low half to 2.189, 0.3025)
-            ExpectBounds(SideJointLow, new Vector3(-2.20f, 0f, 2.189f), new Vector3(2.20f, 0.3025f, 2.50f), ref fix);
+            // (detail pass delivery 1: the joint line takes the low half to 2.189; delivery 2: the floaters to 0.3045)
+            ExpectBounds(SideJointLow, new Vector3(-2.20f, 0f, 2.189f), new Vector3(2.20f, 0.3045f, 2.50f), ref fix);
             ExpectBounds(SideJointHigh, new Vector3(-2.20f, 3.20f, 2.20f), new Vector3(2.20f, 3.30f, 2.50f), ref fix);
             // kit fix pass 3 numbers (habitat-solution.md, "Bounds moved in fix pass 3"), and those the detail pass
-            // delivery 1 moved ("Bounds moved in delivery 1": the caps' crown to 3.468, the lands to 2.500, the new
-            // collar ribs from 3.262, the new stub cap to 1.759)
+            // deliveries 1 and 2 moved ("Bounds moved in delivery 1 / 2": the lands to 2.5002, the new collar ribs from
+            // 3.262, the new stub cap to 1.759, the caps with the collar seat's low dome to 3.49)
             ExpectBounds(OpenFloorEdge, new Vector3(-2.20f, -0.30f, 2.445f), new Vector3(2.20f, 0.30f, 2.50f), ref fix);
             ExpectBounds(OpenFloorEdgeEndL, new Vector3(2.20f, -0.30f, 2.4224f), new Vector3(2.50f, 0.30f, 2.50f), ref fix);
             ExpectBounds(OpenFloorEdgeEndR, new Vector3(-2.50f, -0.30f, 2.4224f), new Vector3(-2.20f, 0.30f, 2.50f), ref fix);
             ExpectBounds(OpenFloorTrim, new Vector3(-1.825f, -0.29f, 2.16f), new Vector3(1.825f, 0.30f, 2.20f), ref fix);
             ExpectBounds(StoreySeal, new Vector3(-1.90f, 3.27f, 2.20f), new Vector3(1.90f, 3.503f, 2.29f), ref fix);
             ExpectBounds(StoreyCollar, new Vector3(1.7834f, 3.262f, 1.7834f), new Vector3(2.4991f, 3.503f, 2.4991f), ref fix);
-            ExpectBounds(PostStubLow, new Vector3(1.7805f, 0f, 1.7805f), new Vector3(2.50f, 0.299f, 2.50f), ref fix);
-            ExpectBounds(PostStubHigh, new Vector3(1.759f, 3.20f, 1.759f), new Vector3(2.50f, 3.468f, 2.50f), ref fix);
-            ExpectBounds(Post, new Vector3(1.73f, 0f, 1.73f), new Vector3(2.50f, 3.468f, 2.50f), ref fix);
-            ExpectBounds(PostUpper, new Vector3(1.73f, 0f, 1.73f), new Vector3(2.50f, 3.468f, 2.50f), ref fix);
-            // the slabs (delivery 1: the ceiling's troffers hang to 3.1658, the roof's beacon and rails reach 3.479;
-            // the hatch roof has no beacon or rails)
-            ExpectBounds(Floor, new Vector3(-2.20f, 0.05f, -2.20f), new Vector3(2.20f, 0.3025f, 2.20f), ref fix);
+            ExpectBounds(PostStubLow, new Vector3(1.7805f, 0f, 1.7805f), new Vector3(2.50f, 0.3055f, 2.50f), ref fix);
+            ExpectBounds(PostStubHigh, new Vector3(1.759f, 3.20f, 1.759f), new Vector3(2.5002f, 3.49f, 2.5002f), ref fix);
+            ExpectBounds(Post, new Vector3(1.73f, 0f, 1.73f), new Vector3(2.5002f, 3.49f, 2.5002f), ref fix);
+            ExpectBounds(PostUpper, new Vector3(1.73f, 0f, 1.73f), new Vector3(2.5002f, 3.49f, 2.5002f), ref fix);
+            // the slabs (delivery 2: the ceiling's 60 mm fixtures hang to 3.137, the roof's beacon and rails reach
+            // 3.479; the hatch roof has no beacon or rails)
+            ExpectBounds(Floor, new Vector3(-2.20f, 0.05f, -2.20f), new Vector3(2.20f, 0.3045f, 2.20f), ref fix);
             ExpectBounds(FloorHatch, new Vector3(-2.20f, -0.304f, -2.20f), new Vector3(2.20f, 0.33f, 2.20f), ref fix);
-            ExpectBounds(Roof, new Vector3(-2.20f, 3.1658f, -2.20f), new Vector3(2.20f, 3.479f, 2.20f), ref fix);
-            ExpectBounds(RoofHatch, new Vector3(-2.20f, 3.1658f, -2.20f), new Vector3(2.20f, 3.34f, 2.20f), ref fix);
+            ExpectBounds(Roof, new Vector3(-2.20f, 3.137f, -2.20f), new Vector3(2.20f, 3.479f, 2.20f), ref fix);
+            ExpectBounds(RoofHatch, new Vector3(-2.20f, 3.137f, -2.20f), new Vector3(2.20f, 3.34f, 2.20f), ref fix);
             // the dividers, modelled along Blender +X (Unity -X) from the node; their skirting reaches 0.15 across (the
             // inner door's casing bases 0.156)
             ExpectBounds(InnerWall, new Vector3(-2.20f, 0.295f, -0.15f), new Vector3(-0.08f, 3.20f, 0.15f), ref fix);
@@ -275,10 +275,24 @@ namespace AD3D_HabitatSolution.ModularBase
             ExpectBounds(InnerPost, new Vector3(-0.1785f, 0.297f, -0.1785f), new Vector3(0.1785f, 3.20f, 0.1785f), ref fix);
             // the ladder in the table's +X +Y quadrant (Unity -X -Z), on the opening's edge toward the module's middle
             ExpectBounds(Ladder, new Vector3(-0.883f, -3.20f, -1.50f), new Vector3(-0.748f, 1.337f, -1.00f), ref fix);
-            // stage 4 proposals (stage4-report.md), when the kit brings them
-            ExpectBounds(FloorQuarter, new Vector3(-2.20f, 0f, -2.20f), new Vector3(0f, 0.30f, 0f), ref fix);
-            ExpectBounds(RoofQuarter, new Vector3(-2.20f, 3.20f, -2.20f), new Vector3(0f, 3.50f, 0f), ref fix);
+            // stage 4 proposals (stage4-report.md), delivered in kit delivery 2: the quarters in quadrant 0 (Unity -X -Z,
+            // Blender +X +Y; the roof quarter with the halves of two fixtures, to 3.137), the cut cap on quadrant 0's +X
+            // edge reaching 30 mm into it, the +x half of side 0's trim (ModulePrefab mirrors it for the -x half), the
+            // railing along the divider axis from its node, its post at the node
+            ExpectBounds(FloorQuarter, new Vector3(-2.20f, 0.05f, -2.20f), new Vector3(0f, 0.3045f, 0f), ref fix);
+            ExpectBounds(RoofQuarter, new Vector3(-2.20f, 3.137f, -2.20f), new Vector3(0f, 3.34f, 0f), ref fix);
+            ExpectBounds(FloorCut, new Vector3(-0.03f, -0.30f, -2.20f), new Vector3(0f, 0.30f, 0f), ref fix);
             ExpectBounds(OpenFloorTrimHalf, new Vector3(0f, -0.29f, 2.16f), new Vector3(1.825f, 0.30f, 2.20f), ref fix);
+            ExpectBounds(Railing, new Vector3(-2.46f, 0.298f, -0.025f), new Vector3(-0.04f, 1.399f, 0.025f), ref fix);
+            ExpectBounds(RailingPost, new Vector3(-0.0483f, 0.298f, -0.0483f), new Vector3(0.0483f, 1.442f, 0.0483f), ref fix);
+            // the Stairs in the LOWER module's space, side 0's half (+Z), flight A climbing +X on the lane by the half
+            // line (FittingPrefab's kit frame: the stairs frame at (0, 3.5, 1.1) turned to +X); the guard on the upper
+            // floor round the opening
+            ExpectBounds(Stairs, new Vector3(-2.20f, 0.297f, -0.07f), new Vector3(2.20f, 4.80f, 2.20f), ref fix);
+            ExpectBounds(StairsGuard, new Vector3(-1.3428f, 3.798f, -0.085f), new Vector3(2.20f, 4.904f, 1.07f), ref fix);
+            // the joint saddles (delivery 2), side 0: L at the +x end (Blender -X), R at the -x end, 70 mm wide
+            ExpectBounds(JointSaddleL, new Vector3(1.93f, 0.2945f, 2.39f), new Vector3(2.00f, 3.2055f, 2.50f), ref fix);
+            ExpectBounds(JointSaddleR, new Vector3(-2.00f, 0.2945f, 2.39f), new Vector3(-1.93f, 3.2055f, 2.50f), ref fix);
             // the Bubble Door's steps (detail pass delivery 1): side 0, from the threshold's edge (2.94 .. 2.95) out to
             // 4.20, down to the ground under the feet (-0.15), 1.40 wide; reported, as the code places its colliders by
             // those numbers

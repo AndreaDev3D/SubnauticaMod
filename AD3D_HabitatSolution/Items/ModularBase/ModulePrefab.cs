@@ -31,12 +31,31 @@ namespace AD3D_HabitatSolution.ModularBase
         // pass B3: ModuleController.PlaceInsidePlate turns it onto another post corner when Stairs stand at corner 2
         public static readonly Vector3 InsidePlatePosition = new Vector3(-D.Post + 0.03f - 0.01f, 1.40f, -(D.Post + D.WallInner) / 2f);
         public static readonly Quaternion InsidePlateRotation = Quaternion.LookRotation(Vector3.right);
-        // the ceiling's light fixtures (kit detail pass delivery 1, mk_detail.ceiling_details): one troffer per quarter,
-        // centred at (+-1.12, +-1.12) (the Louvre faces of MB_Roof, read from the FBX: 3.166 .. 3.172); a point light 0.30
-        // under the ceiling below the fixture of quadrant q (ModuleController.PlaceLights picks two on a diagonal)
-        public const float FixtureOffset = 1.12f;
-        public static Vector3 LightPosition(int quadrant) =>
-            D.SideRotation(quadrant % 4) * new Vector3(-FixtureOffset, D.Ceiling - 0.30f, -FixtureOffset);
+        // the ceiling's light fixtures (kit detail pass delivery 2): four, one at the middle of each edge on the half
+        // lines, fixture f at SideDir[f] * 1.10 running along that wall, a Louvre panel about 1.04 long (bottom at 3.14;
+        // the Louvre faces of MB_Roof in the FBX: 3.137 .. 3.150); its two halves lie in the quadrants on either side of
+        // the half line (MB_RoofQuarter carries the halves on its edges). A lamp hangs 0.30 under the ceiling, under the
+        // fixture's middle, or under the middle of its half in quadrant "half" (ModuleController.PlaceLights).
+        public const float FixtureOffset = 1.10f, FixtureHalfMiddle = 0.26f, LampDrop = 0.30f;
+        public static Vector3 FixturePosition(int fixture, int half)
+        {
+            var dir = D.SideDir[fixture % 4];
+            var p = dir * FixtureOffset + Vector3.up * (D.Ceiling - LampDrop);
+            if (half >= 0)
+            {
+                var c = D.HatchCentre(half % 4);
+                var across = new Vector3(c.x, 0f, c.z) - Vector3.Dot(c, dir) * dir;   // the quadrant's side of the half line
+                p += across.normalized * FixtureHalfMiddle;
+            }
+            return p;
+        }
+
+        // the two quadrants that hold fixture f's halves (quadrant q touches sides q + 2 and q + 3)
+        public static void FixtureQuadrants(int fixture, out int a, out int b)
+        {
+            a = (fixture + 1) % 4;
+            b = (fixture + 2) % 4;
+        }
 
         private static GameObject _subDamageSoundsTemplate;
         private static GameObject _powerPreviewTemplate;
@@ -141,10 +160,10 @@ namespace AD3D_HabitatSolution.ModularBase
             var guard = buildTarget.gameObject.AddComponent<BuildGuard>();   // a child: SetState(false) leaves it running
 
             var lights = Child(root.transform, "Lights");
-            foreach (int q in new[] { 0, 2 })
+            foreach (int f in new[] { 0, 2 })
             {
                 var light = Child(lights, "Light").gameObject.AddComponent<Light>();
-                light.transform.localPosition = LightPosition(q);   // under a fixture; moved by ModuleController.PlaceLights
+                light.transform.localPosition = FixturePosition(f, -1);   // under a fixture; moved by ModuleController.PlaceLights
                 light.type = LightType.Point;
                 light.range = HabitatLighting.LightRange;
                 light.intensity = HabitatLighting.StageThreeLight * HabitatLighting.RoomFactor;   // set live by HabitatLighting
@@ -278,8 +297,10 @@ namespace AD3D_HabitatSolution.ModularBase
                     ModuleParts.Create(ModuleParts.FloorCut, holder, -1, out _);
                     floorCuts[4 * q + j] = Hidden(holder.gameObject);
                 }
-                // the trims on the quadrant's two outer sides: MB_OpenFloorTrimHalf is the +x half of side 0; the -x half
-                // is the same part 1.8 m along
+                // the trims on the quadrant's two outer sides: MB_OpenFloorTrimHalf is the +x half of side 0 (x 0 ..
+                // 1.825, its last 25 mm at the post thinner); the -x half is the same part mirrored in the side's x (kit
+                // delivery 2: the earlier 1.8 m shift left its far end 25 mm short of the post). Unity flips the culling
+                // of a renderer under a negative scale, so the mirrored copy shades as the other.
                 int[] outer = { (q + 3) % 4, (q + 2) % 4 };
                 for (int j = 0; j < 2; j++)
                 {
@@ -288,7 +309,8 @@ namespace AD3D_HabitatSolution.ModularBase
                     var rs = D.SideRotation(s);
                     holder.localRotation = rs;
                     float x = (Quaternion.Inverse(rs) * D.HatchCentre(q)).x;
-                    holder.localPosition = x >= 0f ? Vector3.zero : rs * new Vector3(-D.Post, 0f, 0f);
+                    holder.localPosition = Vector3.zero;
+                    holder.localScale = x >= 0f ? Vector3.one : new Vector3(-1f, 1f, 1f);
                     ModuleParts.Create(ModuleParts.OpenFloorTrimHalf, holder, -1, out _);
                     trimHalves[2 * q + j] = Hidden(holder.gameObject);
                 }
