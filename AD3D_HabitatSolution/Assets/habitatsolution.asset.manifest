@@ -1,9 +1,9 @@
 ManifestFileVersion: 0
-CRC: 144537223
+CRC: 3400321301
 Hashes:
   AssetFileHash:
     serializedVersion: 2
-    Hash: fbc59a5167e0a03c4191fa74c79a7ed0
+    Hash: 2439a3e16f571959b7ae2ebd642a3f16
   TypeTreeHash:
     serializedVersion: 2
     Hash: bb28e223b524cc6b7637a7337cb8f8b5
@@ -37,6 +37,7 @@ Assets:
 - Assets/Habitat Solution/Icons/Habitat_BreederTank.png
 - Assets/Habitat Solution/Prefabs/Habitat_PlantGrower.prefab
 - Assets/Habitat Solution/Prefabs/Habitat_Speaker.prefab
+- Assets/Habitat Solution/Icons/Habitat_Platform.png
 - Assets/Habitat Solution/Icons/Habitat_Toilet.png
 - Assets/Habitat Solution/Icons/Habitat_Chair.png
 - Assets/Habitat Solution/Prefabs/Food/Habitat_PeeperStew.prefab
