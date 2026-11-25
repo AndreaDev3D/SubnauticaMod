@@ -482,6 +482,9 @@ namespace AD3D_HabitatSolution.ModularBase
     {
         public int Id;
         public readonly List<PlatformController> Pieces = new List<PlatformController>();
+        // the lift the modules standing on its (uncapped) pieces hold it at: 0 flat (upper), GroundLift on their feet
+        // (ground), NaN when none stands on it (Recompute)
+        public float HeldLift = float.NaN;
         public string Name => $"platform group #{Id}";
     }
 
@@ -731,13 +734,34 @@ namespace AD3D_HabitatSolution.ModularBase
         }
 
         // Is a piece at (position, rotation) upper before Recompute has judged it (the builder, a piece being built): as
-        // the finished piece beside it, whose group is judged as one (Recompute); with none beside, by the storey line
+        // the finished piece beside it, whose group is judged as one (Recompute); with none beside, by the storey line.
+        // On a room's roof always upper (a capped piece is, whatever its group); a capped piece beside says nothing
+        // about its group.
         public static bool UpperAt(Vector3 position, Quaternion rotation)
         {
+            if (RoomUnder(position, rotation) != null)
+                return true;
             foreach (var q in PlatformController.All)
-                if (q != null && q.IsFinished && q.PoseIsReal && q.Group != null && NeighbourSide(position, rotation, q) >= 0)
+                if (q != null && q.IsFinished && q.PoseIsReal && q.Group != null && !q.Capped && NeighbourSide(position, rotation, q) >= 0)
                     return q.Upper;
             return OnStoreyLine(position, rotation);
+        }
+
+        // the groups beside a new piece at (position, rotation) held at different lifts (modules on their feet on one,
+        // flat on the other): the piece would join them into one group judged one way, and a module would lose its
+        // footing (re-check of d8200bd)
+        public static bool JoinsHeldGroups(Vector3 position, Quaternion rotation)
+        {
+            float seen = float.NaN;
+            foreach (var q in PlatformController.All)
+            {
+                if (q == null || !q.IsFinished || !q.PoseIsReal || q.Group == null || float.IsNaN(q.Group.HeldLift) || NeighbourSide(position, rotation, q) < 0)
+                    continue;
+                if (!float.IsNaN(seen) && seen != q.Group.HeldLift)
+                    return true;
+                seen = q.Group.HeldLift;
+            }
+            return false;
         }
 
         // the lift of a module on a deck at (position, rotation) before the piece is there (the builder)
@@ -961,31 +985,35 @@ namespace AD3D_HabitatSolution.ModularBase
             // deck's sides keep their rims beside a module, as before)
             // A group is judged as one (its pieces share a deck top): held by a module standing on one of its pieces
             // (flat on it: upper; on its feet: ground), so a storey line coming or going never changes what a module
-            // stands on (review of f612295); else upper when any of its pieces is on a storey line
+            // stands on (review of f612295); else upper when any of its pieces is on a storey line. A piece on a room's
+            // roof (capped) is always upper, whatever its group: a module on it stacks on that room (re-check of
+            // d8200bd: a ground deck at a roof's height beside it must not lift that module 0.15 off the room)
+            foreach (var p in pieces)
+                p.Room = RoomUnder(p.transform.position, p.transform.rotation);
             foreach (var group in Groups)
             {
                 bool upper = false, held = false;
                 foreach (var p in group.Pieces)
                 {
                     float lift = LiftOfModuleOn(p);
-                    if (float.IsNaN(lift))
+                    if (float.IsNaN(lift) || p.Capped)
                         continue;
                     upper = held ? upper || lift == 0f : lift == 0f;
                     held = true;
                 }
+                group.HeldLift = held ? (upper ? 0f : D.GroundLift) : float.NaN;
                 if (!held)
                     upper = group.Pieces.Any(p => OnStoreyLine(p.transform.position, p.transform.rotation));
                 foreach (var p in group.Pieces)
                 {
                     bool wasUpper = p.Upper;
-                    p.Upper = upper;
+                    p.Upper = upper || p.Capped;
                     if (p.Upper != wasUpper)
                         FeetAbove(p);   // a module on it stands flat (upper) or on its feet (ground): looked at again
                 }
             }
             foreach (var p in pieces)
             {
-                p.Room = RoomUnder(p.transform.position, p.transform.rotation);
                 for (int s = 0; s < 4; s++)
                     p.AgainstRoom[s] = p.Upper && !p.Capped && RoomBeside(p.transform.position, p.transform.rotation, s) != null;
             }

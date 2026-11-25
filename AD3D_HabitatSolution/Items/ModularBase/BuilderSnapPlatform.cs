@@ -442,6 +442,8 @@ namespace AD3D_HabitatSolution.ModularBase
                 if (UprightBoxesOverlap(slabCentre, slabHalf, rotation, qCentre, slabHalf, q.transform.rotation))
                     return "Another Base Platform is in the way: build beside it, on its grid";
             }
+            if (PlatformSystem.JoinsHeldGroups(position, rotation))
+                return "This piece would join a deck whose modules stand on their feet to an upper-storey deck whose modules stand flat on it: leave this cell free between them";
             if (room != null && !room.IsFinished)
                 return "Finish the module below first";
 
@@ -589,8 +591,10 @@ namespace AD3D_HabitatSolution.ModularBase
         private static bool SnapModuleOnDeck(PlatformController deck, Vector3 point, out string reason)
         {
             reason = null;
-            // the lift the piece's group was judged to give (Recompute: held by the modules already on it)
-            var position = deck.transform.position + deck.transform.up * (deck.Group != null ? deck.ModuleLift : PlatformSystem.ModuleLiftAt(deck.transform.position, deck.transform.rotation));
+            // the lift the piece's group was judged to give (Recompute: held by the modules already on it); on a room's
+            // roof always 0: the module stacks on that room
+            float lift = deck.Capped ? 0f : deck.Group != null ? deck.ModuleLift : PlatformSystem.ModuleLiftAt(deck.transform.position, deck.transform.rotation);
+            var position = deck.transform.position + deck.transform.up * lift;
             var rotation = deck.transform.rotation;
             PlacePosition = position;
             PlaceRotation = rotation;
