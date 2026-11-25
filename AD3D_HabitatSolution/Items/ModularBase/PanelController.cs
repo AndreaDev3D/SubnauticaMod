@@ -290,14 +290,15 @@ namespace AD3D_HabitatSolution.ModularBase
         // position at the membrane plane (HabitatSystem), which the steps, all outside it, never change.
         public void KeepSteps()
         {
-            bool show = Kind == PanelKind.Door && IsFinished && PoseIsReal && Module != null && Module.StandsOnGround;
+            // stage 6: on a Base Platform, only where the cell in front is a deck at that height or ground within reach
+            bool show = Kind == PanelKind.Door && IsFinished && PoseIsReal && Module != null && Module.StepsDownOn(Side);
             if (!show)
             {
                 if (Steps != null)
                 {
                     Destroy(Steps);
                     Steps = null;
-                    ModularBaseSystem.Log($"{Name} {Id}: steps removed (module {(Module != null ? Module.Id : "none")}{(Module != null && Module.Below != null ? " stands on another" : Module != null && !Module.StandsOnGround ? " is not on the ground" : "")})");
+                    ModularBaseSystem.Log($"{Name} {Id}: steps removed (module {(Module != null ? Module.Id : "none")}{(Module != null && Module.Below != null ? " stands on another" : Module != null && !Module.StandsOnGround ? " is not on the ground" : Module != null && Module.Platform != null ? $" stands on Base Platform {Module.Platform.Id} and nothing is in front at the steps' foot" : "")})");
                 }
                 return;
             }

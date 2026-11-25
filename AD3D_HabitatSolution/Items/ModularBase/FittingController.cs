@@ -43,6 +43,7 @@ namespace AD3D_HabitatSolution.ModularBase
 
         // read back from where it stands
         [NonSerialized] public ModuleController Module;
+        [NonSerialized] public PlatformController Platform;   // stage 6: a Railing on a Base Platform's deck (Module null)
         [NonSerialized] public int Side = -1;          // Arch: the owner's side; Ladder, Open Floor: the quadrant (Open
                                                        // Floor -1: all four, a piece from before stage 4); Stairs: the half
         [NonSerialized] public int StairsDir = -1;     // Stairs: the module side the first flight climbs towards
@@ -174,7 +175,7 @@ namespace AD3D_HabitatSolution.ModularBase
             get
             {
                 if (Module == null)
-                    return "no module";
+                    return Platform != null ? $"on Base Platform {Platform.Id} (outdoors)" : "no module";
                 switch (Kind)
                 {
                     case FittingKind.Arch: return $"module {Module.Id} side {Side}";
@@ -240,6 +241,8 @@ namespace AD3D_HabitatSolution.ModularBase
         {
             _destroyed = true;
             All.Remove(this);
+            if (Platform != null)
+                PlatformSystem.MarkDirty();
             HabitatSystem.MarkDirty();
         }
 
@@ -333,7 +336,17 @@ namespace AD3D_HabitatSolution.ModularBase
                     ModularBaseSystem.Warn($"{Name} {Id} ({when}): its module is gone");
                 Module = null;
                 Side = LineSide = FarSide = Dir = StairsDir = -1;
+                // stage 6: a railing on a Base Platform's deck stands on its own, outdoors
+                if (Kind == FittingKind.Railing)
+                    return PlatformSystem.TakeRailing(this, when);
                 return false;
+            }
+            if (Platform != null)
+            {
+                ModularBaseSystem.Log($"{Name} {Id} ({when}): now in module {found.Id}, no longer on Base Platform {Platform.Id}");
+                Platform = null;
+                PlatformSystem.KeepRailColliders(this);
+                PlatformSystem.MarkDirty();
             }
             // the model and the build copy of it (Constructable.InitializeModelCopy copies the model in SetState(false),
             // before this piece's Start and before this call: the copy is drawn while it is being built or taken down,
@@ -451,6 +464,8 @@ namespace AD3D_HabitatSolution.ModularBase
                         Leaves[i].localPosition = LeafOpen[i];
             }
             SetLeafColliders(constructed);
+            if (Kind == FittingKind.Railing)
+                PlatformSystem.RailingChanged(this);
             HabitatSystem.MarkDirty();
         }
 

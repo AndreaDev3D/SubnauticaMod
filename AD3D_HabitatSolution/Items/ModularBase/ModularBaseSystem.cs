@@ -19,7 +19,9 @@ namespace AD3D_HabitatSolution.ModularBase
     // FittingController (one per object), HabitatSystem (joins, sides, corners, slabs, dividers, the player's current
     // sub, the door crossings), HabitatShell (the colliders the player touches),
     // HabitatPowerPool (one power level per habitat), BuilderSnap (the only Harmony patch: where the ghost goes),
-    // ControlPlate (the module's status plate and deconstruction target), HabitatDiagnostics (the log reports).
+    // ControlPlate (the module's status plate and deconstruction target), HabitatDiagnostics (the log reports);
+    // stage 6, PlatformPrefab / PlatformController (PlatformSystem, PlatformShell) / BuilderSnapPlatform (the Base
+    // Platform: a deck on legs, one grid cell a piece, that modules, a Dock Bay and Railings stand on).
     // Every log line starts with "[ModularBase]".
     public static class ModularBaseSystem
     {
@@ -35,6 +37,7 @@ namespace AD3D_HabitatSolution.ModularBase
         public const string StairsClassId = "Habitat_ModuleStairs";
         public const string DockBayClassId = "Habitat_ModuleDockBay";
         public const string DockMembraneClassId = "Habitat_ModuleDockMembrane";
+        public const string PlatformClassId = "Habitat_Platform";
 
         public static TechType ModuleType { get; private set; }
         public static TechType WindowType { get; private set; }
@@ -48,6 +51,7 @@ namespace AD3D_HabitatSolution.ModularBase
         public static TechType StairsType { get; private set; }
         public static TechType DockBayType { get; private set; }
         public static TechType DockMembraneType { get; private set; }
+        public static TechType PlatformType { get; private set; }
 
         public static void Register()
         {
@@ -100,11 +104,16 @@ namespace AD3D_HabitatSolution.ModularBase
                 "A wide entrance closed by a membrane, for a solid wall of a ground-floor Habitat Module that faces a Dock Bay: where you meet your docked vehicle. Click the membrane from inside to board it. Its icon is the upgrade console's for now.",
                 new List<Ingredient> { new Ingredient(TechType.Titanium, 2) }, TechType.BaseUpgradeConsole,
                 (id, type) => PanelPrefab.Build(id, type, PanelKind.DockMembrane));
+            // stage 6, the Base Platform (icon borrowed until the kit brings Habitat_Platform.png)
+            PlatformType = RegisterPiece(PlatformClassId, "Base Platform",
+                "A 5 x 5 m deck on legs for the modular habitat, level whatever the sea floor does. Aim at the ground: the rotate keys raise or lower the deck; aim beside a platform and the next piece joins it at the same height. Build Habitat Modules, a Dock Bay and Railings on it. Its icon is the foundation's for now.",
+                new List<Ingredient> { new Ingredient(TechType.Titanium, 2) }, TechType.BaseFoundation,
+                (id, type) => PlatformPrefab.Build(id, type));
             TestBoxStub.Register();
             BuilderSnap.Apply();
             Log($"registered {ModuleClassId} ({ModuleType}), {WindowClassId} ({WindowType}), {DoorClassId} ({DoorType}), {ArchClassId} ({ArchType}), " +
                 $"{InnerWallClassId} ({InnerWallType}), {InnerDoorClassId} ({InnerDoorType}), {LadderClassId} ({LadderType}), {OpenFloorClassId} ({OpenFloorType}), " +
-                $"{RailingClassId} ({RailingType}), {StairsClassId} ({StairsType}), {DockBayClassId} ({DockBayType}), {DockMembraneClassId} ({DockMembraneType}) " +
+                $"{RailingClassId} ({RailingType}), {StairsClassId} ({StairsType}), {DockBayClassId} ({DockBayType}), {DockMembraneClassId} ({DockMembraneType}), {PlatformClassId} ({PlatformType}) " +
                 $"in the Habitat Builder > Exterior modules; the stage 1 test box ({TestBoxStub.ClassId}) is a stub that removes itself from old saves");
         }
 
@@ -202,7 +211,7 @@ namespace AD3D_HabitatSolution.ModularBase
         }
 
         public static bool IsOurs(TechType type) => type != TechType.None && (type == ModuleType || type == WindowType || type == DoorType
-            || type == DockBayType || type == DockMembraneType || IsFitting(type, out _));
+            || type == DockBayType || type == DockMembraneType || type == PlatformType || IsFitting(type, out _));
 
         // Review fix F1: is a piece's transform its real pose yet? A piece read back from a save is made by Nautilus
         // (InstantiatePrefabAsync) active, unparented, at the world origin, and its Start can run before the saver gives
@@ -378,6 +387,23 @@ namespace AD3D_HabitatSolution.ModularBase
         // thruster ducts stick out; colliders are off while docked).
         public const float SlotPostMargin = 0.05f, SlotEndMargin = 0.05f, SlotGap = 0.15f;
         public const float ClampHeadThick = 0.25f, ClampRetracted = 6.20f;
+
+        // stage 6, the Base Platform, in the PLATFORM frame: origin at the middle of its 5 x 5 m cell at the DECK TOP, +Z
+        // side 0, corner k between sides k and k + 1 (corner 0 at +X +Z), as a module's. A module on a platform stands
+        // with its origin GroundLift over the deck (its feet on it); a railing's origin is FloorTop under the deck top.
+        public const float DeckThick = 0.50f;
+        public const float RimWidth = 0.25f, RimBottom = -0.55f, RimProud = 0.005f;      // the rolled edge of an outer side
+        public const float BandLow = -0.32f, BandHigh = -0.18f, BandProud = 0.02f;      // its orange band, on the outer face
+        public const float JointWidth = 0.03f;                                          // each piece's half of a joint strip
+        // a leg under each grid point: at the point, or LegInset in from the deck's outline; a top collar under the
+        // deck, a shaft stretched to the ground, a foot pad sunk LegSink into it
+        public const float LegInset = 0.35f, LegTopHalf = 0.30f, LegTopHeight = 0.25f, LegShaftHalf = 0.20f;
+        public const float LegFootHalf = 0.45f, LegFootHeight = 0.15f, LegSink = 0.05f;
+        public const float LegReach = 20f;          // a leg finds the ground at most this far under the deck
+        // the first piece: the deck top DeckDefaultLift over the aimed point, DeckStep per rotate-key step, from
+        // DeckStepsDown steps lower to DeckStepsUp steps higher (0.25 .. 4.0 m over the aimed point)
+        public const float DeckDefaultLift = 1.0f, DeckStep = 0.25f;
+        public const int DeckStepsDown = 3, DeckStepsUp = 12;
 
         // the player counts as inside a module while his position is in this box (per side: up to the membrane plane,
         // or to the cell face where the side is a connection), with a margin for the module he is already in

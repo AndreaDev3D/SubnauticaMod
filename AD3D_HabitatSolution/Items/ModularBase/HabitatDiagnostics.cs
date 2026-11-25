@@ -128,6 +128,10 @@ namespace AD3D_HabitatSolution.ModularBase
                     sb.AppendLine($"  {f.Name} {f.Id} at {f.transform.position}: {f.Slot}, {(f.IsFinished ? "finished" : "UNFINISHED")}, parent '{(f.transform.parent != null ? f.transform.parent.name : "none")}'" +
                         (f.IsDivider ? $", tail {f.ShowTail}, node posts near {f.ShowNearPost} far {f.ShowFarPost}" : ""));
                 }
+
+                // stage 6: the Base Platforms (a line per group, then each piece)
+                foreach (var line in PlatformSystem.ReportLines())
+                    sb.AppendLine("  " + line);
             }
             catch (Exception ex)
             {

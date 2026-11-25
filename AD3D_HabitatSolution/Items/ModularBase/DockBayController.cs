@@ -58,6 +58,10 @@ namespace AD3D_HabitatSolution.ModularBase
             public Vector3 Exit;             // where the player is let off (found at the capture)
             public PanelController ExitMembrane;
             public float LeaveUntil;
+            // review D1: while Leaving, the vehicle's depenetration speed is held low (its colliders come back on where
+            // they may touch a corner post); the body and its own value, given back when the slot is free
+            public Rigidbody HeldBody;
+            public float HeldDepenetration;
             public float ClampY = D.ClampRetracted;
             public Vector2 ClampXZ;
         }
@@ -263,7 +267,7 @@ namespace AD3D_HabitatSolution.ModularBase
             PanelPrefab.StepsVolume(out var sc, out var sh);
             foreach (var p in PanelController.All)
             {
-                if (p == null || p.Kind != PanelKind.Door || p.Module == null || !p.Module.StandsOnGround)
+                if (p == null || p.Kind != PanelKind.Door || p.Module == null || !p.Module.StepsDownOn(p.Side))
                     continue;
                 var pr = p.Module.transform.rotation * D.SideRotation(p.Side);
                 if (BuilderSnap.UprightBoxesOverlap(c, h, rotation, p.Module.transform.position + pr * sc, sh, pr))
@@ -316,8 +320,11 @@ namespace AD3D_HabitatSolution.ModularBase
             _destroyed = true;
             All.Remove(this);
             foreach (var s in _slots)
+            {
                 if (s.State == SlotState.Arriving && s.Vehicle != null)
                     Grab(s.Vehicle, false);   // never leave a vehicle held
+                GiveBackDepenetration(s);
+            }
             HabitatSystem.MarkDirty();
         }
 
@@ -473,6 +480,10 @@ namespace AD3D_HabitatSolution.ModularBase
                         float along = Vector3.Dot(rb.velocity, forward);
                         if (along < PushMin)
                             rb.velocity += forward * (PushMin - along);
+                        // review D1: no sideways drift out of a post's push towards a parked neighbour (its colliders are
+                        // off) until it is clear of the front
+                        var right = transform.right;
+                        rb.velocity -= right * Vector3.Dot(rb.velocity, right);
                     }
                 }
             }
@@ -524,6 +535,7 @@ namespace AD3D_HabitatSolution.ModularBase
             var s = _slots[i];
             if (s.State == SlotState.Arriving)
                 Grab(s.Vehicle, false);
+            GiveBackDepenetration(s);
             ModularBaseSystem.Log($"Dock Bay {Id} slot {i}: free ({why})");
             s.State = SlotState.Free;
             s.Vehicle = null;
@@ -639,7 +651,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 return;
             }
             // Dugong pass: against the bay's free span now, beside whatever the other slot holds
-            string misfit = Fit(box, i, noseIn, BesideNow(i), out var park, out var turn);
+            string misfit = Fit(box, size, i, noseIn, BesideNow(i), out var park, out var turn);
             if (misfit != null)
             {
                 Say("fit", $"The {name} does not fit this Dock Bay: {misfit}");
@@ -813,7 +825,7 @@ namespace AD3D_HabitatSolution.ModularBase
                         continue;
                     int other = 1 - k;
                     var beside = move[other] ? placed[other] ? BesideOf(other, park[other], turn[other], box[other], present[other]) : new Beside() : BesideNow(k);
-                    string why2 = measured[k] ? Fit(box[k], k, noseIn[k], beside, out park[k], out turn[k]) : "not measured";
+                    string why2 = measured[k] ? Fit(box[k], size[k], k, noseIn[k], beside, out park[k], out turn[k]) : "not measured";
                     if (why2 != null)
                     {
                         fits = false;
@@ -1012,13 +1024,28 @@ namespace AD3D_HabitatSolution.ModularBase
                 string shader = material != null && material.shader != null ? material.shader.name : "";
                 if (shader.IndexOf("Volum", StringComparison.OrdinalIgnoreCase) >= 0 || shader.IndexOf("Particle", StringComparison.OrdinalIgnoreCase) >= 0)
                     continue;
-                Mesh mesh = r is SkinnedMeshRenderer skin ? skin.sharedMesh : r.GetComponent<MeshFilter>() is MeshFilter filter ? filter.sharedMesh : null;
-                if (mesh == null)
-                    continue;
-                var mb = mesh.bounds;
+                // review D2: a skinned part by its localBounds (the posed skin, in its root bone's space, else its own),
+                // never the bind-pose mesh
+                Bounds mb;
+                Transform space = r.transform;
+                if (r is SkinnedMeshRenderer skin)
+                {
+                    if (skin.sharedMesh == null)
+                        continue;
+                    mb = skin.localBounds;
+                    if (skin.rootBone != null)
+                        space = skin.rootBone;
+                }
+                else
+                {
+                    var filter = r.GetComponent<MeshFilter>();
+                    if (filter == null || filter.sharedMesh == null)
+                        continue;
+                    mb = filter.sharedMesh.bounds;
+                }
                 for (int k = 0; k < 8; k++)
                 {
-                    var corner = v.transform.InverseTransformPoint(r.transform.TransformPoint(mb.center + Vector3.Scale(mb.extents,
+                    var corner = v.transform.InverseTransformPoint(space.TransformPoint(mb.center + Vector3.Scale(mb.extents,
                         new Vector3((k & 1) == 0 ? -1 : 1, (k & 2) == 0 ? -1 : 1, (k & 4) == 0 ? -1 : 1))));
                     if (!any)
                     {
@@ -1062,7 +1089,10 @@ namespace AD3D_HabitatSolution.ModularBase
         // ends SlotPostMargin inside the posts' inner faces (|x| BayPostX), else SlotEndMargin inside the bay's ends.
         // Towards the other slot: the far side's limit when that slot is empty, else SlotGap off the neighbour's near
         // side. The vehicle goes as near its slot's centre as that span lets it.
-        private static string Fit(Bounds b, int slot, bool noseIn, Beside beside, out Vector3 park, out Quaternion turn)
+        // Review D3: a vehicle short enough to sit between the posts has the bay's ends as its limit, and there its
+        // COLLIDER box (colliders, wider than the hull as seen) stays inside them: a module built against the bay's end
+        // stands right behind them.
+        private static string Fit(Bounds b, Bounds colliders, int slot, bool noseIn, Beside beside, out Vector3 park, out Quaternion turn)
         {
             park = Vector3.zero;
             turn = noseIn ? Quaternion.Euler(0f, 180f, 0f) : Quaternion.identity;
@@ -1076,6 +1106,14 @@ namespace AD3D_HabitatSolution.ModularBase
             float limit = posts ? D.BayPostX - D.SlotPostMargin : D.BayHalfLength - D.SlotEndMargin;
             float sx = D.SlotX[slot];
             float lo = -limit, hi = limit;
+            if (!posts)
+            {
+                // D3: the colliders' overhang past the fitted box on each side, in the slot frame (a nose-in vehicle is
+                // turned half round: its sides swap)
+                float overMin = Mathf.Max(0f, b.min.x - colliders.min.x), overMax = Mathf.Max(0f, colliders.max.x - b.max.x);
+                lo += noseIn ? overMax : overMin;
+                hi -= noseIn ? overMin : overMax;
+            }
             if (beside.Present)
             {
                 if (sx > 0f)
@@ -1213,12 +1251,36 @@ namespace AD3D_HabitatSolution.ModularBase
             var rb = v.useRigidbody;
             if (rb != null)
             {
+                // review D1: the collision model comes back on in this frame; a hull touching a corner post is eased out
+                // at no more than LeaveDepenetration instead of popped sideways
+                GiveBackDepenetration(s);
+                s.HeldBody = rb;
+                s.HeldDepenetration = rb.maxDepenetrationVelocity;
+                rb.maxDepenetrationVelocity = Mathf.Min(rb.maxDepenetrationVelocity, LeaveDepenetration);
                 if (rb.isKinematic)
                     UWE.Utils.SetIsKinematicAndUpdateInterpolation(rb, false);
                 rb.velocity = transform.forward * PushSpeed;
             }
             ModularBaseSystem.Log($"Dock Bay {Id} slot {i}: the {v.GetName()} UNDOCKED ({why}): pushed out of the front at {PushSpeed:0} m/s; under '{(v.transform.parent != null ? v.transform.parent.name : "nothing")}', docked {v.docked}");
             HabitatDiagnostics.Schedule("a vehicle undocked", 2f);
+        }
+
+        public const float LeaveDepenetration = 0.5f;   // m/s: the most PhysX pushes a leaving vehicle out of a post
+
+        private static void GiveBackDepenetration(Slot s)
+        {
+            if (s.HeldBody != null)
+            {
+                try
+                {
+                    s.HeldBody.maxDepenetrationVelocity = s.HeldDepenetration;
+                }
+                catch (Exception ex)
+                {
+                    ModularBaseSystem.Warn($"Dock Bay: giving back maxDepenetrationVelocity failed: {ex.Message}");
+                }
+            }
+            s.HeldBody = null;
         }
 
         // ---------------------------------------------------------------- the hand targets

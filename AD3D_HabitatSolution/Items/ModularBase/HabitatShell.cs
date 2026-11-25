@@ -327,7 +327,7 @@ namespace AD3D_HabitatSolution.ModularBase
         // first one the physics matrix lets collide with the player's controller; -1 for none. Read once the player exists.
         private static int _guardTopLayer = int.MinValue;
 
-        private static int GuardTopLayer
+        internal static int GuardTopLayer
         {
             get
             {

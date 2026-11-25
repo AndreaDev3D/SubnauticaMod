@@ -21,7 +21,7 @@ namespace AD3D_HabitatSolution.ModularBase
     // inner door's sliding leaf), sets the result to false with a message; and (stage 5), only while a Dock Bay exists,
     // reads Builder.placePosition and sets the result to false when it lies in a bay's volume; otherwise it returns
     // with nothing changed. It is applied by hand (not by Plugin's CreateAndPatchAll) so the modular base switch removes it.
-    public static class BuilderSnap
+    public static partial class BuilderSnap
     {
         private static FieldInfo _prefab, _placePosition, _placeRotation, _placementTarget, _placeLayerMask, _bounds, _placeMaxDistance;
         private static string _reason;
@@ -116,6 +116,8 @@ namespace AD3D_HabitatSolution.ModularBase
                     __result = SnapModule(__result, out reason);
                 else if (tag.type == ModularBaseSystem.DockBayType)
                     __result = SnapDockBay(out reason);
+                else if (tag.type == ModularBaseSystem.PlatformType)
+                    __result = SnapPlatform(out reason);   // stage 6 (BuilderSnapPlatform.cs)
                 else if (ModularBaseSystem.IsFitting(tag.type, out var kind))
                     __result = SnapFitting(kind, out reason);
                 else
@@ -177,8 +179,16 @@ namespace AD3D_HabitatSolution.ModularBase
             ModuleController anchor = null;
             int side = -1;
             bool up = false;
+            PlatformController deck = null;   // stage 6: aimed at a Base Platform's deck (or a railing on one)
+            Vector3 deckPoint = Vector3.zero;
             if (Aim(MaxDistance, out var hit))
             {
+                var platformPiece = hit.collider.GetComponent<PlatformPiece>();
+                if (platformPiece != null && platformPiece.Part == PlatformPart.Deck && platformPiece.Platform != null)
+                {
+                    deck = platformPiece.Platform;
+                    deckPoint = hit.point;
+                }
                 var piece = hit.collider.GetComponentInParent<ShellPiece>();
                 var blocker = hit.collider.GetComponent<MembraneBlockerTag>();
                 var panel = blocker != null ? blocker.Panel : hit.collider.GetComponentInParent<PanelController>();
@@ -214,7 +224,15 @@ namespace AD3D_HabitatSolution.ModularBase
                     anchor = owner;
                     side = owner.SideToward(hit.point);
                 }
+                else if (fitting != null && fitting.Module == null && fitting.Platform != null)
+                {
+                    deck = fitting.Platform;
+                    deckPoint = hit.point;
+                }
             }
+            // stage 6: on a Base Platform's deck, in the aimed cell
+            if (anchor == null && deck != null)
+                return SnapModuleOnDeck(deck, deckPoint, out reason);
             if (anchor == null)
                 anchor = NearestFreeCell(PlacePosition, out side);
 
@@ -420,7 +438,9 @@ namespace AD3D_HabitatSolution.ModularBase
             var bounds = _bounds.GetValue(null) as List<OrientedBounds>;
             if (bounds == null || bounds.Count == 0)
                 return found;
-            var joined = new HashSet<ModuleController> { anchor };
+            var joined = new HashSet<ModuleController>();
+            if (anchor != null)
+                joined.Add(anchor);
             var upDir = rotation * Vector3.up;
             foreach (var n in ModuleController.All)
                 if (n != null && (CellNeighbourSide(position, rotation, n) >= 0 || (n.transform.position - (position + upDir * D.Storey)).sqrMagnitude < 0.25f
@@ -600,7 +620,8 @@ namespace AD3D_HabitatSolution.ModularBase
             else if (kind == PanelKind.Door && facesBay)
                 return Refuse($"This wall faces Dock Bay {bay.Id}: build a Dock Membrane here instead", out reason);
             // kit fix pass 3: a door of a module on the ground gets steps down to the sea floor, 1.7 m out of the cell
-            if (kind == PanelKind.Door && m.StandsOnGround)
+            // (stage 6: on a Base Platform, only where the cell in front is a deck at that height or ground within reach)
+            if (kind == PanelKind.Door && m.StepsDownOn(s))
             {
                 string blocked = StepsBlocked(m, s);
                 if (blocked != null)
@@ -638,7 +659,7 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             foreach (var p in PanelController.All)
             {
-                if (p == null || p.Kind != PanelKind.Door || p.Module == null || (p.Module == m && p.Side == s) || !p.Module.StandsOnGround)
+                if (p == null || p.Kind != PanelKind.Door || p.Module == null || (p.Module == m && p.Side == s) || !p.Module.StepsDownOn(p.Side))
                     continue;
                 var pr = p.Module.transform.rotation * D.SideRotation(p.Side);
                 if (UprightBoxesOverlap(centre, half, rotation, p.Module.transform.position + pr * c, h, pr))
@@ -675,7 +696,7 @@ namespace AD3D_HabitatSolution.ModularBase
             var cellHalf = new Vector3(D.Half, D.Storey / 2f, D.Half);
             foreach (var p in PanelController.All)
             {
-                if (p == null || p.Kind != PanelKind.Door || p.Module == null || !p.Module.StandsOnGround)
+                if (p == null || p.Kind != PanelKind.Door || p.Module == null || !p.Module.StepsDownOn(p.Side))
                     continue;
                 var pr = p.Module.transform.rotation * D.SideRotation(p.Side);
                 if (UprightBoxesOverlap(cellCentre, cellHalf - new Vector3(0.01f, 0.01f, 0.01f), rotation, p.Module.transform.position + pr * c, h, pr))
@@ -730,6 +751,13 @@ namespace AD3D_HabitatSolution.ModularBase
                 var fitting = hit.collider.GetComponentInParent<FittingController>();
                 m = piece != null ? piece.Module : fitting != null ? fitting.Module : hit.collider.GetComponentInParent<ModuleController>();
                 point = hit.point;
+            }
+            // stage 6: a Railing aimed at a Base Platform's deck from outside stands on the deck (BuilderSnapPlatform.cs)
+            if (kind == FittingKind.Railing && aimed && (m == null || !m.IsFinished) && HabitatSystem.PlayerModule == null)
+            {
+                var deck = DeckForRailing(hit);
+                if (deck != null)
+                    return SnapPlatformRailing(deck, point, out reason);
             }
             if (m == null || !m.IsFinished)
             {

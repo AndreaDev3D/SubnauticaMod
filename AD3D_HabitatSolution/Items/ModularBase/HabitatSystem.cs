@@ -450,6 +450,7 @@ namespace AD3D_HabitatSolution.ModularBase
             }
 
             DeriveDividers();
+            PlatformSystem.DeriveRailings();   // stage 6: the railings on Base Platform decks (no module)
 
             foreach (var m in modules)
                 m.ApplyLayout();

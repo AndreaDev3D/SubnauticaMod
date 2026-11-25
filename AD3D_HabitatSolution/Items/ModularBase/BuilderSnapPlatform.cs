@@ -1,0 +1,561 @@
+#if SN
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+using D = AD3D_HabitatSolution.ModularBase.Dims;
+
+namespace AD3D_HabitatSolution.ModularBase
+{
+    // Stage 6: where the ghost of a Base Platform goes, and a Habitat Module or a Railing on a platform's deck. Part of
+    // the same Builder.UpdateAllowed postfix (BuilderSnap.cs); no patch of its own.
+    public static partial class BuilderSnap
+    {
+        private static int _heightFrame = -1;
+        private static GameObject _heightHintGhost;
+
+        // The rotate keys raise or lower a first piece's deck: Builder's rotation counter run with 16 places, 0 .. 12
+        // steps up and 13 .. 15 for 3 .. 1 steps down (the counter resets to 0, the default height, for a new TechType)
+        private static int HeightSteps()
+        {
+            if (Time.frameCount != _heightFrame)
+            {
+                _heightFrame = Time.frameCount;
+                int places = D.DeckStepsUp + D.DeckStepsDown + 1;
+                Builder.ClampRotation(places);
+                Builder.UpdateRotation(places);
+                var ghost = Builder.GetGhostModel();
+                if (ghost != null && ghost != _heightHintGhost)
+                {
+                    _heightHintGhost = ghost;
+                    Builder.ShowRotationControlsHint();
+                }
+            }
+            int total = D.DeckStepsUp + D.DeckStepsDown + 1;
+            int r = ((Builder.lastRotation % total) + total) % total;
+            return r <= D.DeckStepsUp ? r : r - total;
+        }
+
+        private static bool QuarterTurns(Quaternion a, Quaternion b)
+        {
+            float dy = Mathf.DeltaAngle(a.eulerAngles.y, b.eulerAngles.y);
+            return Mathf.Abs(dy - 90f * Mathf.Round(dy / 90f)) <= 1f;
+        }
+
+        // ---------------------------------------------------------------- the platform
+
+        private static bool SnapPlatform(out string reason)
+        {
+            reason = null;
+            PlacementTarget = null;   // it stands on its own (Builder.TryPlace parents nothing)
+            var player = Player.main;
+            if (player != null && player.currentSub != null)
+            {
+                LastResult = $"platform: the player is in '{player.currentSub.name}'";
+                return Refuse("Build the Base Platform from outside, aiming at the sea floor", out reason);
+            }
+            int steps = HeightSteps();
+            bool aimed = Aim(MaxDistance, out var hit);
+            var aimPoint = aimed ? hit.point : PlacePosition;
+
+            // (a) aimed at a finished piece (its deck, a leg, a foot pad, a railing on it): the free cell beside it
+            // nearest the aim; (b) aimed near a free cell beside a piece: that cell; both at the piece's yaw and height
+            PlatformController beside = null;
+            int side = -1;
+            if (aimed)
+            {
+                var aimedPiece = PlatformSystem.PlatformOf(hit.collider);
+                if (aimedPiece == null)
+                {
+                    var fitting = hit.collider.GetComponentInParent<FittingController>();
+                    if (fitting != null && fitting.Module == null)
+                        aimedPiece = fitting.Platform;
+                }
+                if (aimedPiece != null && aimedPiece.PoseIsReal)
+                {
+                    float best = float.MaxValue;
+                    for (int s = 0; s < 4; s++)
+                    {
+                        var cell = aimedPiece.CellCentre(s);
+                        if (PlatformSystem.PieceAt(cell, null) != null)
+                            continue;
+                        float d = new Vector2(cell.x - aimPoint.x, cell.z - aimPoint.z).sqrMagnitude;
+                        if (d < best)
+                        {
+                            best = d;
+                            beside = aimedPiece;
+                            side = s;
+                        }
+                    }
+                    if (beside == null)
+                    {
+                        PlacePosition = aimedPiece.transform.position;
+                        PlaceRotation = aimedPiece.transform.rotation;
+                        LastResult = $"platform: aiming at Base Platform {aimedPiece.Id}, every side taken";
+                        return Refuse("Every side of this Base Platform is taken: aim at the sea floor beside the platform", out reason);
+                    }
+                }
+            }
+            if (beside == null)
+                beside = NearestFreePlatformCell(aimPoint, out side);
+
+            Vector3 position;
+            Quaternion rotation;
+            if (beside != null)
+            {
+                position = beside.CellCentre(side);
+                rotation = beside.transform.rotation;
+                LastResult = $"platform: beside Base Platform {beside.Id} side {side}, deck top y {position.y:0.00}";
+            }
+            else
+            {
+                if (!aimed)
+                {
+                    LastResult = "platform: aiming at nothing";
+                    return Refuse("Aim at the sea floor where the Base Platform goes", out reason);
+                }
+                float lift = D.DeckDefaultLift + steps * D.DeckStep;
+                position = new Vector3(aimPoint.x, aimPoint.y + lift, aimPoint.z);
+                rotation = Quaternion.Euler(0f, PlaceRotation.eulerAngles.y, 0f);
+                string grid = GridSnap(ref position, ref rotation);
+                LastResult = $"platform: first piece, deck top {lift:0.00} m over the aimed point ({steps:+0;-0;0} step(s), the rotate keys change it){grid}";
+            }
+            PlacePosition = position;
+            PlaceRotation = rotation;
+
+            var legs = GhostLegs(position, rotation, out var lengths, out bool grounded);
+            PlatformController.ShowGhostLegs(Builder.GetGhostModel() != null ? Builder.GetGhostModel().transform : null, legs, lengths);
+            string why = PlatformProblem(position, rotation, grounded);
+            if (why != null)
+            {
+                LastResult += $", refused: {why}";
+                return Refuse(why, out reason);
+            }
+            return true;
+        }
+
+        // a free cell beside a piece (any state, in place), within 3.5 m of the aim across the floor
+        private static PlatformController NearestFreePlatformCell(Vector3 aim, out int side)
+        {
+            side = -1;
+            PlatformController best = null;
+            float bestDistance = 3.5f;
+            foreach (var p in PlatformController.All)
+            {
+                if (p == null || !p.PoseIsReal || Vector3.Distance(p.transform.position, aim) > 12f)
+                    continue;
+                for (int s = 0; s < 4; s++)
+                {
+                    var cell = p.CellCentre(s);
+                    if (PlatformSystem.PieceAt(cell, null) != null)
+                        continue;
+                    float flat = new Vector2(cell.x - aim.x, cell.z - aim.z).magnitude;
+                    if (flat < bestDistance && Mathf.Abs(aim.y - cell.y) < 4.5f)
+                    {
+                        bestDistance = flat;
+                        best = p;
+                        side = s;
+                    }
+                }
+            }
+            return best;
+        }
+
+        // A first piece within 15 m of a module or a platform takes that grid: its yaw and the nearest cell; its height
+        // locks to a module's ground level (where its feet stand) or a platform's deck when it is within 0.6 m
+        private static string GridSnap(ref Vector3 position, ref Quaternion rotation)
+        {
+            Transform anchor = null;
+            float lockTo = float.NaN;
+            string what = null;
+            float best = 15f;
+            foreach (var m in ModuleController.All)
+            {
+                if (m == null || !m.PoseIsReal)
+                    continue;
+                var d = m.transform.position - position;
+                float flat = new Vector2(d.x, d.z).magnitude;
+                if (flat < best && Mathf.Abs(d.y) < 10f)
+                {
+                    best = flat;
+                    anchor = m.transform;
+                    lockTo = m.transform.position.y - D.GroundLift;
+                    what = $"module {m.Id}";
+                }
+            }
+            foreach (var p in PlatformController.All)
+            {
+                if (p == null || !p.PoseIsReal)
+                    continue;
+                var d = p.transform.position - position;
+                float flat = new Vector2(d.x, d.z).magnitude;
+                if (flat < best && Mathf.Abs(d.y) < 10f)
+                {
+                    best = flat;
+                    anchor = p.transform;
+                    lockTo = p.DeckTop;
+                    what = $"Base Platform {p.Id}";
+                }
+            }
+            if (anchor == null)
+                return ", free (no habitat grid within 15 m)";
+            var local = Quaternion.Inverse(anchor.rotation) * (position - anchor.position);
+            local.x = Mathf.Round(local.x / D.Cell) * D.Cell;
+            local.z = Mathf.Round(local.z / D.Cell) * D.Cell;
+            position = anchor.position + anchor.rotation * local;
+            rotation = anchor.rotation;
+            string locked = "";
+            if (Mathf.Abs(position.y - lockTo) <= 0.6f)
+            {
+                position.y = lockTo;
+                locked = ", height locked to its level";
+            }
+            return $", on the grid of {what}{locked}";
+        }
+
+        // The ghost's legs (its four corners' spots and lengths); grounded: one of them reaches the ground, or a piece
+        // beside it (its edge neighbour) has a leg on the ground. A corner another piece already shares has no leg drawn
+        // on the ghost (that piece's leg stands there, moved onto the shared point once this one is finished).
+        private static Vector3[] GhostLegs(Vector3 position, Quaternion rotation, out float[] lengths, out bool grounded)
+        {
+            var spots = new Vector3[4];
+            lengths = new float[4];
+            grounded = false;
+            for (int k = 0; k < 4; k++)
+            {
+                spots[k] = PlatformController.LoneLegSpot(k);
+                var corner = position + rotation * (D.SideRotation(k) * new Vector3(D.Half, 0f, D.Half));
+                if (CornerShared(corner, position.y, rotation))
+                {
+                    lengths[k] = PlatformController.LegNone;
+                    continue;
+                }
+                lengths[k] = PlatformSystem.GroundUnder(null, position + rotation * spots[k], out _);
+                if (lengths[k] >= 0f)
+                    grounded = true;
+            }
+            if (!grounded)
+                foreach (var q in PlatformController.All)
+                    if (q != null && q.IsFinished && q.PoseIsReal && PlatformSystem.NeighbourSide(position, rotation, q) >= 0 && q.AnyGrounded)
+                        grounded = true;
+            return spots;
+        }
+
+        private static bool CornerShared(Vector3 corner, float deckTop, Quaternion rotation)
+        {
+            foreach (var q in PlatformController.All)
+            {
+                if (q == null || !q.PoseIsReal || Mathf.Abs(q.DeckTop - deckTop) > 0.05f || !QuarterTurns(q.transform.rotation, rotation))
+                    continue;
+                for (int j = 0; j < 4; j++)
+                {
+                    var c = q.CornerWorld(j);
+                    if (new Vector2(c.x - corner.x, c.z - corner.z).sqrMagnitude < 0.01f)
+                        return true;
+                }
+            }
+            return false;
+        }
+
+        // why a piece cannot go at (position: its deck top's centre, rotation), or null
+        private static string PlatformProblem(Vector3 position, Quaternion rotation, bool grounded)
+        {
+            float deckTop = position.y;
+            var slabCentre = position + rotation * new Vector3(0f, D.RimBottom / 2f, 0f);
+            var slabHalf = new Vector3(D.Half - 0.01f, -D.RimBottom / 2f, D.Half - 0.01f);
+
+            var there = PlatformSystem.PieceAt(position, null);
+            if (there != null)
+                return there.IsFinished ? "There is already a Base Platform there" : "A Base Platform is already being built there";
+            foreach (var q in PlatformController.All)
+            {
+                if (q == null || !q.PoseIsReal)
+                    continue;
+                var qCentre = q.transform.position + q.transform.rotation * new Vector3(0f, D.RimBottom / 2f, 0f);
+                if (UprightBoxesOverlap(slabCentre, slabHalf, rotation, qCentre, slabHalf, q.transform.rotation))
+                    return $"Base Platform {q.Id} is in the way: build beside it, on its grid";
+            }
+
+            // modules and Dock Bays: one may stand on the new deck only when it is in this very cell, at the deck's level
+            // (a platform slid under a module standing at that level); any other in the way (and none under the deck:
+            // the legs would go through it)
+            var columnCentre = position + rotation * new Vector3(0f, (D.Storey - 30f) / 2f, 0f);
+            var columnHalf = new Vector3(D.Half - 0.01f, (D.Storey + 30f) / 2f, D.Half - 0.01f);
+            var cellHalf = new Vector3(D.Half - 0.01f, D.Storey / 2f, D.Half - 0.01f);
+            bool underModule = false;   // slid under a module standing at the deck's level: it is meant to be in the ground
+            foreach (var m in ModuleController.All)
+            {
+                if (m == null || !m.PoseIsReal)
+                    continue;
+                if (!UprightBoxesOverlap(columnCentre, columnHalf, rotation, m.transform.TransformPoint(new Vector3(0f, D.Storey / 2f, 0f)), cellHalf, m.transform.rotation))
+                    continue;
+                var d = m.transform.position - position;
+                bool inCell = new Vector2(d.x, d.z).sqrMagnitude < 0.01f && QuarterTurns(m.transform.rotation, rotation);
+                // a stack: judged by its ground-floor module
+                var bottom = m;
+                for (int i = 0; i < 8 && bottom.Below != null; i++)
+                    bottom = bottom.Below;
+                bool atLevel = Mathf.Abs(bottom.transform.position.y - D.GroundLift - deckTop) <= 0.05f;
+                if (inCell && atLevel && bottom.Below == null)
+                {
+                    underModule = true;
+                    continue;
+                }
+                if (inCell && m.Below == null && Mathf.Abs(m.transform.position.y - D.GroundLift - deckTop) <= 1.0f)
+                    return $"Module {m.Id} stands here {(m.transform.position.y - D.GroundLift > deckTop ? "higher" : "lower")}: a platform goes under a module only at its ground level " +
+                        $"(deck top {m.transform.position.y - D.GroundLift:0.00}, now {deckTop:0.00})";
+                return $"Module {m.Id} is in the way";
+            }
+            foreach (var bay in DockBayController.All)
+            {
+                if (bay == null || !bay.PoseIsReal)
+                    continue;
+                for (int j = 0; j < 2; j++)
+                {
+                    var c = DockBayController.CellCentre(bay.transform.position, bay.transform.rotation, j);
+                    if (!UprightBoxesOverlap(columnCentre, columnHalf, rotation, c + Vector3.up * (D.Storey / 2f), cellHalf, bay.transform.rotation))
+                        continue;
+                    var d = c - position;
+                    bool inCell = new Vector2(d.x, d.z).sqrMagnitude < 0.01f && QuarterTurns(bay.transform.rotation, rotation);
+                    if (inCell && Mathf.Abs(c.y - D.GroundLift - deckTop) <= 0.05f)
+                        continue;
+                    return $"Dock Bay {bay.Id} is in the way";
+                }
+            }
+            // the steps of a Bubble Door: they may come down onto the deck when the door's module stands at its level
+            PanelPrefab.StepsVolume(out var sc, out var sh);
+            foreach (var p in PanelController.All)
+            {
+                if (p == null || p.Kind != PanelKind.Door || p.Module == null || !p.Module.StandsOnGround)
+                    continue;
+                var pr = p.Module.transform.rotation * D.SideRotation(p.Side);
+                if (!UprightBoxesOverlap(slabCentre, slabHalf, rotation, p.Module.transform.position + pr * sc, sh, pr))
+                    continue;
+                if (Mathf.Abs(p.Module.transform.position.y - D.GroundLift - deckTop) <= 0.05f)
+                    continue;
+                return $"The steps of Bubble Door {p.Id} come down there";
+            }
+            if (PlayerInBox(slabCentre, slabHalf, rotation))
+                return "Step out of the spot first: the deck would be built through you";
+
+            // the game's space check (the prefab's bounds: the deck slab), less the sea floor (its slope may meet the
+            // deck's edge: the buried-centre test below decides), the player, the pieces beside it and what may stand on it
+            var found = new List<GameObject>();
+            var bounds = _bounds.GetValue(null) as List<OrientedBounds>;
+            if (bounds != null && bounds.Count > 0)
+                Builder.CheckSpace(position, rotation, bounds, LayerMaskValue, null, found);
+            found.RemoveAll(go =>
+            {
+                if (go == null || go.layer == LayerID.TerrainCollider || go.GetComponentInParent<Player>() != null)
+                    return true;
+                var piece = go.GetComponent<PlatformPiece>();
+                if (piece != null && piece.Platform != null && PlatformSystem.NeighbourSide(position, rotation, piece.Platform) >= 0)
+                    return true;
+                var steps = go.GetComponentInParent<DoorStepsTag>();
+                if (steps != null)
+                    return true;   // decided above, from the volumes
+                var module = ModuleOf(go);
+                return module != null && Mathf.Abs(module.transform.position.y - D.GroundLift - deckTop) <= 0.05f;
+            });
+            if (found.Count > 0)
+                return "Something is in the way: " + string.Join(", ", found.Take(3).Select(o =>
+                {
+                    var v = o.GetComponentInParent<Vehicle>();
+                    var piece = o.GetComponent<PlatformPiece>();
+                    return v != null ? $"the {v.GetName()}" : piece != null && piece.Platform != null ? $"Base Platform {piece.Platform.Id}" : o.name.Replace("(Clone)", "");
+                }));
+
+            // the deck's middle under the sea floor
+            if (!underModule && Physics.Raycast(position + Vector3.up * 3f, Vector3.down, out _, 3f, 1 << LayerID.TerrainCollider, QueryTriggerInteraction.Ignore))
+                return "The deck would be under the sea floor here: raise it with the rotate keys";
+            if (!grounded)
+                return $"Nothing to stand on: no leg reaches the ground within {D.LegReach:0} m, and no piece beside it has a leg on the ground " +
+                    "(one piece may hang over a drop beside one that stands)";
+            return null;
+        }
+
+        // ---------------------------------------------------------------- a module on a deck
+
+        // A Habitat Module aimed at a finished platform's deck: in that cell, at the platform's yaw, its origin GroundLift
+        // over the deck (its feet on it). The checks of a module snapped beside another (SnapModule), for this cell.
+        private static bool SnapModuleOnDeck(PlatformController deck, Vector3 point, out string reason)
+        {
+            reason = null;
+            var position = deck.transform.position + deck.transform.up * D.GroundLift;
+            var rotation = deck.transform.rotation;
+            PlacePosition = position;
+            PlaceRotation = rotation;
+            PlacementTarget = null;
+            LastResult = $"module: on Base Platform {deck.Id}";
+            if (HabitatSystem.PlayerModule != null)
+                return Refuse("Build a module on a Base Platform from outside", out reason);
+            if (!deck.IsFinished)
+                return Refuse("Finish the Base Platform first", out reason);
+            var occupant = ModuleController.All.FirstOrDefault(m => m != null && Vector3.Distance(m.transform.position, position) < 1f);
+            if (occupant != null)
+                return Refuse(occupant.IsFinished ? "There is already a module there" : "A module is already being built there", out reason);
+            var bay = BayInCell(position, rotation);
+            if (bay != null)
+                return Refuse($"Dock Bay {bay.Id} stands there: nothing is built in or over it", out reason);
+            if (PlayerInCell(position, rotation) && !CellReachesDoor(position, rotation))
+                return Refuse("Move out of the spot first: the module would close you in with no way to a Bubble Door", out reason);
+            foreach (var n in ModuleController.All)
+            {
+                if (n == null || CellNeighbourSide(position, rotation, n) < 0)
+                    continue;
+                var p = n.Panels[n.SideToward(position)];
+                if (p != null)
+                    return Refuse($"The module beside that spot has a {p.Name} on the wall facing it", out reason);
+                if (StairsNeedWall(n, n.SideToward(position)))
+                    return Refuse("The module beside that spot has Stairs against the wall facing it", out reason);
+            }
+            var stepsOf = DoorWithStepsIn(position, rotation);
+            if (stepsOf != null)
+                return Refuse($"The steps of Bubble Door {stepsOf.Id} come down there: remove that door first", out reason);
+            // a railing on the deck in this cell or on its outline (the module's walls would stand on it)
+            foreach (var f in FittingController.All)
+            {
+                if (f == null || f.Kind != FittingKind.Railing || f.Module != null || f.Platform == null)
+                    continue;
+                var mid = deck.transform.InverseTransformPoint((f.NodeWorld + f.FarWorld) / 2f);
+                if (Mathf.Abs(mid.x) <= D.Half + 0.05f && Mathf.Abs(mid.z) <= D.Half + 0.05f && Mathf.Abs(mid.y + D.FloorTop) < 0.1f)
+                    return Refuse($"A Railing stands on this part of the deck: remove it first", out reason);
+            }
+            var obstacles = Obstacles(position, rotation, null);
+            if (obstacles.Count > 0)
+                return Refuse("Something is in the way: " + string.Join(", ", obstacles.Take(3).Select(o => o.name.Replace("(Clone)", ""))), out reason);
+            return true;
+        }
+
+        // ---------------------------------------------------------------- a railing on a deck
+
+        // the platform a railing's aim means: a deck aimed at, a railing on one, or a deck just under the aim point
+        private static PlatformController DeckForRailing(RaycastHit hit)
+        {
+            var piece = hit.collider.GetComponent<PlatformPiece>();
+            if (piece != null && piece.Platform != null && piece.Platform.IsFinished)
+                return piece.Platform;
+            var fitting = hit.collider.GetComponentInParent<FittingController>();
+            if (fitting != null && fitting.Module == null && fitting.Platform != null && fitting.Platform.IsFinished)
+                return fitting.Platform;
+            return PlatformSystem.DeckUnder(hit.point);
+        }
+
+        // The 16 segments of a piece (4 half lines from its centre, and each side's two halves): the free ones within
+        // 3 m of the aim, nearest first; the first one the rules allow is taken (as SnapDivider)
+        private static bool SnapPlatformRailing(PlatformController deck, Vector3 point, out string reason)
+        {
+            reason = null;
+            PlacementTarget = null;
+            var local = deck.transform.InverseTransformPoint(point);
+            var segments = new List<(Vector3 node, int dir)>();
+            for (int d = 0; d < 4; d++)
+                segments.Add((Vector3.zero, d));
+            for (int s = 0; s < 4; s++)
+            {
+                segments.Add((D.SideDir[s] * D.Half, (s + 1) % 4));
+                segments.Add((D.SideDir[s] * D.Half, (s + 3) % 4));
+            }
+            var free = new List<(Vector3 node, int dir)>();
+            bool anyFree = false;
+            foreach (var seg in segments.OrderBy(sg => DistanceToSegment(local, sg.node, sg.node + D.SideDir[sg.dir] * D.Half)))
+            {
+                var far = seg.node + D.SideDir[seg.dir] * D.Half;
+                if (SegmentTaken(RailOrigin(deck, seg.node), RailOrigin(deck, far)))
+                    continue;
+                anyFree = true;
+                if (DistanceToSegment(local, seg.node, far) <= 3.0f)
+                    free.Add(seg);
+            }
+            if (free.Count == 0)
+            {
+                LastResult = $"Railing: Base Platform {deck.Id}, no free segment within 3 m of ({local.x:0.0}, {local.z:0.0})";
+                return Refuse(anyFree ? "No free place for a Railing near where you aim: aim nearer the line where it goes" : "Every place for a Railing on this platform is taken", out reason);
+            }
+            string first = null;
+            foreach (var seg in free)
+            {
+                string why = PlatformRailingProblem(deck, seg.node, seg.dir);
+                if (why == null)
+                {
+                    PlacePlatformRailing(deck, seg.node, seg.dir);
+                    return true;
+                }
+                if (first == null)
+                {
+                    first = why;
+                    PlacePlatformRailing(deck, seg.node, seg.dir);   // the red ghost where the nearest one would go
+                }
+            }
+            LastResult += $", refused: {first}";
+            return Refuse(free.Count > 1 ? $"{first} (and no other free place near where you aim can take it)" : first, out reason);
+        }
+
+        // a railing's origin for a deck point: FloorTop under the deck top (its art stands on the deck)
+        private static Vector3 RailOrigin(PlatformController deck, Vector3 local) => deck.transform.TransformPoint(local) - deck.transform.up * D.FloorTop;
+
+        private static void PlacePlatformRailing(PlatformController deck, Vector3 node, int dir)
+        {
+            float yaw = Vector3.SignedAngle(D.SegmentDir, D.SideDir[dir], Vector3.up);
+            PlacePosition = RailOrigin(deck, node);
+            PlaceRotation = deck.transform.rotation * Quaternion.Euler(0f, Mathf.Round(yaw / 90f) * 90f, 0f);
+            PlacementTarget = null;
+            LastResult = $"Railing: on Base Platform {deck.Id}, " + (node.sqrMagnitude < 0.01f ? $"half line to side {dir}" : $"edge of side {D.SideOf(node)} dir {dir}");
+        }
+
+        // why a railing cannot go on this segment of the deck, or null
+        private static string PlatformRailingProblem(PlatformController deck, Vector3 node, int dir)
+        {
+            if (HabitatSystem.PlayerModule != null)
+                return "Build a Railing on a Base Platform from outside (inside a module, aim at its floor)";
+            var nodeWorld = deck.transform.TransformPoint(node);
+            var dirWorld = deck.transform.TransformDirection(D.SideDir[dir]);
+            var mid = nodeWorld + dirWorld * (D.Half / 2f);
+            float deckTop = deck.DeckTop;
+            // a module at the deck's level whose cell holds or touches the segment: its walls or floor are there
+            foreach (var m in ModuleController.All)
+            {
+                if (m == null || !m.PoseIsReal || Mathf.Abs(m.transform.position.y - D.GroundLift - deckTop) > 0.6f)
+                    continue;
+                var l = m.transform.InverseTransformPoint(mid);
+                if (Mathf.Abs(l.x) <= D.Half + 0.05f && Mathf.Abs(l.z) <= D.Half + 0.05f)
+                    return $"Module {m.Id} stands here: a Railing on the deck goes clear of the modules";
+            }
+            var bay = DockBayController.BayAtPoint(mid + Vector3.up * 0.5f);
+            if (bay != null)
+                return $"Dock Bay {bay.Id} stands here: nothing is built in it";
+            // the steps of a Bubble Door
+            PanelPrefab.StepsVolume(out var sc, out var sh);
+            var turn = Quaternion.LookRotation(dirWorld, Vector3.up);
+            var railCentre = mid + Vector3.up * (D.RailingColliderHeight / 2f + 0.02f);
+            var railHalf = new Vector3(D.RailingHalfThick + 0.02f, D.RailingColliderHeight / 2f, D.Half / 2f - 0.05f);
+            foreach (var p in PanelController.All)
+            {
+                if (p == null || p.Kind != PanelKind.Door || p.Module == null || !p.Module.StepsDownOn(p.Side))
+                    continue;
+                var pr = p.Module.transform.rotation * D.SideRotation(p.Side);
+                if (UprightBoxesOverlap(railCentre, railHalf, turn, p.Module.transform.position + pr * sc, sh, pr))
+                    return $"The steps of Bubble Door {p.Id} come down here";
+            }
+            // the room it takes: the player, a vehicle, anything built there, the sea floor
+            if (PlayerInBox(railCentre, railHalf, turn))
+                return "Step out of the way: the Railing would go where you stand";
+            foreach (var c in Physics.OverlapBox(railCentre, railHalf, turn, LayerMaskValue, QueryTriggerInteraction.Ignore))
+            {
+                if (c == null || c.GetComponent<PlatformPiece>() != null || c.GetComponentInParent<Player>() != null)
+                    continue;
+                if (c.gameObject.layer == LayerID.TerrainCollider)
+                    return "The sea floor rises through the deck here: no Railing on this line";
+                var vehicle = c.GetComponentInParent<Vehicle>();
+                if (vehicle != null)
+                    return $"The {vehicle.GetName()} is in the way";
+                var built = c.GetComponentInParent<Constructable>();
+                if (built != null)
+                    return $"'{built.name.Replace("(Clone)", "")}' stands where the Railing goes: move it first";
+                if (c.GetComponentInParent<ShellPiece>() != null)
+                    return "A module's wall is in the way";
+            }
+            return null;
+        }
+    }
+}
+#endif

@@ -1,0 +1,1106 @@
+#if SN
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using UnityEngine;
+using D = AD3D_HabitatSolution.ModularBase.Dims;
+
+namespace AD3D_HabitatSolution.ModularBase
+{
+    // One Base Platform piece (stage 6): one 5 x 5 m grid cell of deck, outdoors (no SubRoot, no power), saved as its own
+    // global object with nothing but its pose (the monorail rule). Everything else is derived from where the pieces
+    // stand (PlatformSystem): the joins with the pieces beside it (same yaw by quarter turns, same deck height, 5 m
+    // apart), its rims and joint strips, its corners, and one leg per grid point of a group, measured down to the ground.
+    //
+    // Unity note: Constructable.SetState disables every MonoBehaviour on the root while the piece is not finished, so
+    // Update runs only on a finished piece; OnConstructedChanged and CanDeconstruct are called either way.
+    public class PlatformController : MonoBehaviour, IConstructable
+    {
+        public static readonly List<PlatformController> All = new List<PlatformController>();
+
+        // set by PlatformPrefab
+        public Constructable Constructable;
+        public Transform Model;
+        public SkyApplier Sky;
+        public GameObject[] Rims, Joints, RimEndL, RimEndR;            // per side
+        public GameObject[] CornerOuter, CornerInner, CornerFlat;      // per corner
+        public Transform[] Legs, Shafts, Feet;                         // per corner: the leg's pivot, its shaft, its foot pad
+
+        public const float LegNone = -1f, LegUnmeasured = -2f;
+
+        // what a corner shows: both sides outer; side k outer and side k + 1 shared (side k's rim runs on: RimEndL[k]);
+        // side k + 1 outer and side k shared (RimEndR[k + 1]); both shared with no piece on the diagonal; or all four
+        public enum CornerKind { Outer, RimAlongK, RimAlongNext, Inner, Flat }
+
+        // derived by PlatformSystem.Recompute (finished pieces only)
+        [NonSerialized] public readonly PlatformController[] Neighbour = new PlatformController[4];
+        [NonSerialized] public PlatformGroup Group;
+        [NonSerialized] public readonly CornerKind[] Corners = new CornerKind[4];
+        [NonSerialized] public readonly bool[] OwnsLeg = new bool[4];
+        [NonSerialized] public readonly Vector3[] LegLocal = { LoneLegSpot(0), LoneLegSpot(1), LoneLegSpot(2), LoneLegSpot(3) };
+        // measured: from the deck's underside down to the ground under each corner's leg spot (LegNone: nothing within
+        // LegReach; 0: the ground is up in the deck there), and what it is
+        [NonSerialized] public readonly float[] LegLength = { LegUnmeasured, LegUnmeasured, LegUnmeasured, LegUnmeasured };
+        [NonSerialized] public readonly string[] LegGround = { "not measured", "not measured", "not measured", "not measured" };
+        [NonSerialized] public float NextLegs;
+
+        public PlatformShell Shell { get; private set; }
+
+        private bool _destroyed;
+        private bool _stateSeen;
+        private float _nextSecond;
+        private string _lastRefusal;
+        private float _nextRefusalLog;
+
+        public bool IsFinished => !_destroyed && Constructable != null && Constructable.constructed;
+
+        // as a module's (review fix F1): a piece read back from a save starts at the origin before its saved pose arrives
+        public bool PoseIsReal => ModularBaseSystem.PoseIsReal(this, _stateSeen, false);
+
+        public string FullId
+        {
+            get
+            {
+                var identifier = GetComponent<PrefabIdentifier>();
+                return identifier != null && !string.IsNullOrEmpty(identifier.Id) ? identifier.Id : "";
+            }
+        }
+
+        public string Id
+        {
+            get
+            {
+                var id = FullId;
+                return id.Length > 0 ? id.Substring(0, Math.Min(8, id.Length)) : "(no id)";
+            }
+        }
+
+        public float DeckTop => transform.position.y;
+
+        // a lone piece's leg spot at corner k: LegInset in from both outer faces
+        public static Vector3 LoneLegSpot(int k) => D.SideRotation(k) * new Vector3(D.Half - D.LegInset, 0f, D.Half - D.LegInset);
+
+        public Vector3 CornerWorld(int k) => transform.TransformPoint(D.SideRotation(k) * new Vector3(D.Half, 0f, D.Half));
+        public Vector3 CellCentre(int s) => transform.position + transform.rotation * (D.SideDir[s] * D.Cell);
+        public int SideToward(Vector3 world) => D.SideOf(transform.InverseTransformPoint(world));
+        public bool AnyGrounded => LegLength.Any(l => l >= 0f);
+
+        // a world point over (or under) this piece's footprint, "margin" outside its faces (negative: inside)
+        public bool Over(Vector3 world, float margin)
+        {
+            var local = transform.InverseTransformPoint(world);
+            return Mathf.Abs(local.x) < D.Half + margin && Mathf.Abs(local.z) < D.Half + margin;
+        }
+
+        // ---------------------------------------------------------------- life cycle
+
+        private void Awake()
+        {
+            All.Add(this);
+            PlatformSystem.MarkDirty();
+        }
+
+        private void Start()
+        {
+            if (!PoseIsReal)
+            {
+                ModularBaseSystem.Log($"Base Platform {Id} started before its saved pose arrived (at {transform.position}): resolved when it is in place");
+                return;
+            }
+            FixParent("start");
+            PlatformSystem.MarkDirty();
+            ModularBaseSystem.Log($"Base Platform {Id} started at {transform.position} yaw {transform.eulerAngles.y:0}: finished {IsFinished}, loading {WaitScreen.IsWaiting}");
+        }
+
+        private void OnDestroy()
+        {
+            _destroyed = true;
+            All.Remove(this);
+            DestroyShell();
+            PlatformSystem.MarkDirty();
+            PlatformSystem.FeetAbove(this);
+            HabitatSystem.MarkDirty();
+        }
+
+        // Builder.TryPlace from inside a sub parents a piece to it (the snap refuses that, a console spawn may not): the
+        // platform must stand on its own
+        private void FixParent(string when)
+        {
+            var parent = transform.parent;
+            if (parent == null || parent.GetComponentInParent<SubRoot>() == null)
+                return;
+            transform.SetParent(null, true);
+            LargeWorldEntity.Register(gameObject);
+            ModularBaseSystem.Log($"Base Platform {Id} ({when}) was placed under '{parent.name}' (a sub): moved to the global root");
+        }
+
+        public void OnConstructedChanged(bool constructed)
+        {
+            _stateSeen = true;
+            ModularBaseSystem.Log($"Base Platform {Id}: {(constructed ? "FINISHED" : "unfinished (being built or taken down)")} at {transform.position}, loading {WaitScreen.IsWaiting}");
+            FixParent(constructed ? "finished" : "placed");
+            if (!constructed)
+            {
+                DestroyShell();
+                ShowLone();
+            }
+            else
+                NextLegs = 0f;
+            PlatformSystem.MarkDirty();
+            PlatformSystem.FeetAbove(this);
+            HabitatSystem.MarkDirty();
+        }
+
+        public bool IsDeconstructionObstacle() => true;
+
+        public bool CanDeconstruct(out string reason)
+        {
+            reason = null;
+            try
+            {
+                reason = PlatformSystem.WhyNotRemovable(this);
+            }
+            catch (Exception ex)
+            {
+                reason = "Base Platform: the removal check failed (see the log)";
+                ModularBaseSystem.WarnLimited("platform.CanDeconstruct", $"Base Platform {Id} CanDeconstruct: {ex}");
+            }
+            if (reason != _lastRefusal || (reason != null && Time.time >= _nextRefusalLog))
+            {
+                if (reason != null)
+                    ModularBaseSystem.Log($"Base Platform {Id}: removal refused: {reason}");
+                _lastRefusal = reason;
+                _nextRefusalLog = Time.time + 10f;
+            }
+            return reason == null;
+        }
+
+        private void Update()
+        {
+            try
+            {
+                if (!IsFinished || !PoseIsReal)
+                    return;
+                PlatformSystem.Tick();
+                if (Time.time >= _nextSecond)
+                {
+                    _nextSecond = Time.time + 1f;
+                    KeepShellPose();
+                }
+            }
+            catch (Exception ex)
+            {
+                ModularBaseSystem.WarnLimited("platform.Update", $"Base Platform {Id} Update failed: {ex}");
+                _nextSecond = Time.time + 1f;
+            }
+        }
+
+        // ---------------------------------------------------------------- what is shown
+
+        // the prefab's look: a lone piece, no legs (unfinished: the model is hidden and its build copy drawn)
+        public void ShowLone()
+        {
+            for (int s = 0; s < 4; s++)
+            {
+                Neighbour[s] = null;
+                Corners[s] = CornerKind.Outer;
+                OwnsLeg[s] = false;
+            }
+            Group = null;
+            ApplyLayout();
+        }
+
+        public void ApplyLayout()
+        {
+            for (int s = 0; s < 4; s++)
+            {
+                bool outer = Neighbour[s] == null;
+                Set(Rims, s, outer);
+                Set(Joints, s, !outer);
+                Set(RimEndL, s, Corners[s] == CornerKind.RimAlongK);
+                Set(RimEndR, s, Corners[(s + 3) % 4] == CornerKind.RimAlongNext);
+            }
+            for (int k = 0; k < 4; k++)
+            {
+                Set(CornerOuter, k, Corners[k] == CornerKind.Outer);
+                Set(CornerInner, k, Corners[k] == CornerKind.Inner);
+                Set(CornerFlat, k, Corners[k] == CornerKind.Flat);
+                if (Legs != null && k < Legs.Length)
+                    PoseLeg(Legs[k], Shafts != null && k < Shafts.Length ? Shafts[k] : null, Feet != null && k < Feet.Length ? Feet[k] : null,
+                        LegLocal[k], IsFinished && OwnsLeg[k] ? LegLength[k] : LegNone);
+            }
+        }
+
+        private static void Set(GameObject[] parts, int i, bool on)
+        {
+            if (parts != null && i < parts.Length && parts[i] != null && parts[i].activeSelf != on)
+                parts[i].SetActive(on);
+        }
+
+        // A leg at "local" (platform space, the deck top's level) reaching "length" under the deck's underside: the top
+        // collar under the deck, the foot pad's underside LegSink into the ground, the shaft between them (its art is
+        // 1 m long downwards from its pivot, scaled in y). Hidden for no ground or ground up in the deck.
+        public static void PoseLeg(Transform leg, Transform shaft, Transform foot, Vector3 local, float length)
+        {
+            if (leg == null)
+                return;
+            leg.localPosition = new Vector3(local.x, -D.DeckThick, local.z);
+            bool show = length > 0.005f;
+            if (leg.gameObject.activeSelf != show)
+                leg.gameObject.SetActive(show);
+            if (!show)
+                return;
+            if (foot != null)
+                foot.localPosition = new Vector3(0f, -(length + D.LegSink), 0f);
+            float shaftLength = length + D.LegSink - D.LegTopHeight - D.LegFootHeight;
+            if (shaft != null)
+            {
+                bool any = shaftLength > 0.01f;
+                if (shaft.gameObject.activeSelf != any)
+                    shaft.gameObject.SetActive(any);
+                shaft.localScale = new Vector3(1f, Mathf.Max(shaftLength, 0.01f), 1f);
+            }
+        }
+
+        // the builder's ghost (a copy of the model): its four legs at these spots and lengths
+        public static void ShowGhostLegs(Transform ghost, Vector3[] spots, float[] lengths)
+        {
+            if (ghost == null)
+                return;
+            for (int k = 0; k < 4; k++)
+            {
+                var leg = ghost.Find(PlatformPrefab.LegName + k);
+                if (leg == null)
+                    continue;
+                PoseLeg(leg, leg.Find(PlatformPrefab.ShaftName), leg.Find(PlatformPrefab.FootName), spots[k], lengths[k]);
+            }
+        }
+
+        // the ground under the four leg spots; true when any of them changed
+        public bool MeasureLegs()
+        {
+            bool changed = false;
+            for (int k = 0; k < 4; k++)
+            {
+                float length = PlatformSystem.GroundUnder(this, transform.TransformPoint(LegLocal[k]), out string what);
+                LegGround[k] = what;
+                float before = LegLength[k];
+                if ((before < 0f) != (length < 0f) || Mathf.Abs(before - length) > 0.02f)
+                {
+                    LegLength[k] = length;
+                    changed = true;
+                }
+            }
+            return changed;
+        }
+
+        // ---------------------------------------------------------------- the colliders
+
+        public void BuildShell()
+        {
+            if (!IsFinished || !PoseIsReal)
+                return;
+            if (Shell == null)
+                Shell = PlatformShell.Create(this);
+            if (Shell.Rebuild())
+                PlatformSystem.FeetAbove(this);
+        }
+
+        private void DestroyShell()
+        {
+            if (Shell != null)
+                Destroy(Shell.gameObject);
+            Shell = null;
+        }
+
+        private void KeepShellPose()
+        {
+            if (Shell == null)
+            {
+                BuildShell();
+                return;
+            }
+            var t = Shell.transform;
+            if ((t.position - transform.position).sqrMagnitude > 1e-6f || Quaternion.Angle(t.rotation, transform.rotation) > 0.01f)
+            {
+                ModularBaseSystem.Log($"Base Platform {Id}: its colliders were made at {t.position}: moved to {transform.position}");
+                t.SetPositionAndRotation(transform.position, transform.rotation);
+                t.gameObject.name = $"PlatformShell {Id}";
+                PlatformSystem.MarkDirty();
+            }
+        }
+
+        public string Describe()
+        {
+            var sb = new StringBuilder();
+            sb.Append($"Base Platform {Id} at {transform.position} yaw {transform.eulerAngles.y:0}: {(IsFinished ? "finished" : "UNFINISHED")}");
+            if (!IsFinished)
+                return sb.ToString();
+            sb.Append("; sides ");
+            for (int s = 0; s < 4; s++)
+                sb.Append($"{s}:{(Neighbour[s] != null ? "joint->" + Neighbour[s].Id : "rim")} ");
+            sb.Append("; corners ");
+            for (int k = 0; k < 4; k++)
+                sb.Append($"{k}:{Corners[k]} ");
+            sb.Append("; legs ");
+            for (int k = 0; k < 4; k++)
+            {
+                float l = LegLength[k];
+                string length = l == LegUnmeasured ? "not measured" : l < 0f ? "no ground within reach" : l == 0f ? "the ground is in the deck" : $"{l:0.00} m";
+                sb.Append($"{k}:{(OwnsLeg[k] ? "own" : "shared")} {length} ({LegGround[k]}) ");
+            }
+            sb.Append($"; colliders {(Shell != null ? Shell.Pieces.ToString() : "none")}");
+            return sb.ToString().TrimEnd();
+        }
+    }
+
+    public class PlatformGroup
+    {
+        public int Id;
+        public readonly List<PlatformController> Pieces = new List<PlatformController>();
+        public string Name => $"platform group #{Id}";
+    }
+
+    // The colliders of a finished piece, apart from it (see PlatformPrefab): the deck, and each drawn leg and its foot
+    // pad. Made and destroyed by its PlatformController, rebuilt when the legs change, never saved.
+    public class PlatformShell : MonoBehaviour
+    {
+        public PlatformController Platform;
+        private string _key;
+        private Transform _content;
+        public int Pieces { get; private set; }
+
+        public static PlatformShell Create(PlatformController platform)
+        {
+            var go = new GameObject($"PlatformShell {platform.Id}");
+            go.transform.SetPositionAndRotation(platform.transform.position, platform.transform.rotation);
+            var shell = go.AddComponent<PlatformShell>();
+            shell.Platform = platform;
+            return shell;
+        }
+
+        // true when it was rebuilt
+        public bool Rebuild()
+        {
+            var p = Platform;
+            if (p == null)
+                return false;
+            var sb = new StringBuilder();
+            for (int k = 0; k < 4; k++)
+                sb.Append(p.OwnsLeg[k] ? $"{p.LegLength[k]:0.00}@{p.LegLocal[k].x:0.00},{p.LegLocal[k].z:0.00};" : "-;");
+            string key = sb.ToString();
+            if (key == _key && _content != null)
+                return false;
+            _key = key;
+            if (_content != null)
+                Destroy(_content.gameObject);
+            _content = new GameObject("Colliders").transform;
+            _content.SetParent(transform, false);
+            Pieces = 0;
+            Box("Deck", PlatformPart.Deck, new Vector3(0f, -D.DeckThick / 2f, 0f), new Vector3(D.Cell, D.DeckThick, D.Cell));
+            for (int k = 0; k < 4; k++)
+            {
+                float length = p.LegLength[k];
+                if (!p.OwnsLeg[k] || length <= 0.005f)
+                    continue;
+                var at = p.LegLocal[k];
+                float top = -D.DeckThick, bottom = top - length;
+                Box("Leg", PlatformPart.Leg, new Vector3(at.x, (top + bottom) / 2f, at.z), new Vector3(2f * D.LegShaftHalf + 0.1f, length, 2f * D.LegShaftHalf + 0.1f));
+                Box("Foot", PlatformPart.Foot, new Vector3(at.x, bottom - D.LegSink + D.LegFootHeight / 2f, at.z), new Vector3(2f * D.LegFootHalf, D.LegFootHeight, 2f * D.LegFootHalf));
+            }
+            return true;
+        }
+
+        private void Box(string name, PlatformPart part, Vector3 center, Vector3 size)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(_content, false);
+            go.transform.localPosition = center;
+            go.layer = LayerID.Default;
+            var collider = go.AddComponent<BoxCollider>();
+            collider.size = size;
+            var piece = go.AddComponent<PlatformPiece>();
+            piece.Platform = Platform;
+            piece.Part = part;
+            Pieces++;
+        }
+    }
+
+    public enum PlatformPart { Deck, Leg, Foot }
+
+    // On every platform collider: which piece and what it is. An IObstacle, as a module's ShellPiece, so the game's base
+    // pieces cannot be built through the deck (Builder.FindObstacle); it never blocks a deconstruction.
+    public class PlatformPiece : MonoBehaviour, IObstacle
+    {
+        public PlatformController Platform;
+        public PlatformPart Part;
+
+        public bool IsDeconstructionObstacle() => false;
+
+        public bool CanDeconstruct(out string reason)
+        {
+            reason = null;
+            return true;
+        }
+    }
+
+    // The platforms as a whole: joins, groups, rims and corners, the legs (one per grid point), the railings on decks,
+    // what stands on a deck, and the REPORT lines. Ticked once a frame by any finished piece.
+    public static class PlatformSystem
+    {
+        public static readonly List<PlatformGroup> Groups = new List<PlatformGroup>();
+        public const string RailCollidersName = "PlatformRailColliders";
+
+        private static bool _dirty = true;
+        private static int _lastFrame = -1;
+        private static int _nextGroupId = 1;
+        private static float _nextRecompute;
+        private static float _reportAt = -1f;
+        private static string _reportReason;
+        private static readonly Dictionary<int, string> _lastLines = new Dictionary<int, string>();
+
+        public static void MarkDirty() => _dirty = true;
+
+        public static void Tick()
+        {
+            if (_lastFrame == Time.frameCount)
+                return;
+            _lastFrame = Time.frameCount;
+            try
+            {
+                if (WaitScreen.IsWaiting)
+                    return;
+                if (_dirty || Time.time >= _nextRecompute)
+                    Recompute();
+                // the ground under the legs, each piece every 5 s (terrain that loads late or changes); never from a pose
+                // that is not real yet (a piece read back at the origin)
+                foreach (var p in PlatformController.All)
+                {
+                    if (p == null || !p.IsFinished || !p.PoseIsReal || Time.time < p.NextLegs)
+                        continue;
+                    p.NextLegs = Time.time + 5f + (Mathf.Abs(p.GetInstanceID()) % 10) * 0.1f;
+                    if (p.MeasureLegs())
+                    {
+                        p.ApplyLayout();
+                        p.BuildShell();
+                        ScheduleReport($"the legs of Base Platform {p.Id} changed");
+                    }
+                }
+                if (_reportAt >= 0f && Time.time >= _reportAt)
+                {
+                    _reportAt = -1f;
+                    Report(_reportReason);
+                    _reportReason = null;
+                }
+            }
+            catch (Exception ex)
+            {
+                ModularBaseSystem.WarnLimited("platform.Tick", $"PlatformSystem.Tick failed: {ex}");
+            }
+        }
+
+        private static void ScheduleReport(string reason)
+        {
+            _reportReason = _reportReason == null ? reason : _reportReason.Contains(reason) ? _reportReason : _reportReason + "; " + reason;
+            _reportAt = Time.time + 1.5f;
+        }
+
+        // ---------------------------------------------------------------- the grid
+
+        private static bool QuarterTurns(Quaternion a, Quaternion b)
+        {
+            float dy = Mathf.DeltaAngle(a.eulerAngles.y, b.eulerAngles.y);
+            return Mathf.Abs(dy - 90f * Mathf.Round(dy / 90f)) <= 1f;
+        }
+
+        // the side of a cell at (position, rotation) that piece q stands beside, on the same grid and deck height; else -1
+        public static int NeighbourSide(Vector3 position, Quaternion rotation, PlatformController q)
+        {
+            if (q == null || !QuarterTurns(rotation, q.transform.rotation))
+                return -1;
+            var local = Quaternion.Inverse(rotation) * (q.transform.position - position);
+            if (Mathf.Abs(local.y) > 0.05f)
+                return -1;
+            for (int s = 0; s < 4; s++)
+            {
+                var e = D.SideDir[s] * D.Cell;
+                if (new Vector2(local.x - e.x, local.z - e.z).sqrMagnitude < 0.01f)
+                    return s;
+            }
+            return -1;
+        }
+
+        // a piece (any state, in place) in the cell centred here, at about this deck height
+        public static PlatformController PieceAt(Vector3 centre, PlatformController except)
+        {
+            foreach (var q in PlatformController.All)
+            {
+                if (q == null || q == except || !q.PoseIsReal)
+                    continue;
+                var d = q.transform.position - centre;
+                if (new Vector2(d.x, d.z).sqrMagnitude < 0.25f && Mathf.Abs(d.y) < 0.6f)
+                    return q;
+            }
+            return null;
+        }
+
+        // the piece a collider belongs to (its colliders, or anything under it)
+        public static PlatformController PlatformOf(Collider c)
+        {
+            if (c == null)
+                return null;
+            var piece = c.GetComponent<PlatformPiece>();
+            if (piece != null)
+                return piece.Platform;
+            return c.GetComponentInParent<PlatformController>();
+        }
+
+        // a finished piece whose deck is under (or at) this point: over its footprint, within 0.6 m of its deck top
+        public static PlatformController DeckUnder(Vector3 world)
+        {
+            foreach (var p in PlatformController.All)
+                if (p != null && p.IsFinished && p.PoseIsReal && p.Over(world, 0f) && Mathf.Abs(world.y - p.DeckTop) < 0.6f)
+                    return p;
+            return null;
+        }
+
+        public static void Recompute()
+        {
+            _dirty = false;
+            _nextRecompute = Time.time + 5f;
+            PlatformController.All.RemoveAll(p => p == null);
+            var pieces = PlatformController.All.Where(p => p.IsFinished && p.PoseIsReal).ToList();
+            foreach (var p in PlatformController.All)
+            {
+                for (int s = 0; s < 4; s++)
+                    p.Neighbour[s] = null;
+                p.Group = null;
+            }
+
+            // joins and groups (finished pieces only)
+            var parent = new Dictionary<PlatformController, PlatformController>();
+            foreach (var p in pieces)
+                parent[p] = p;
+            PlatformController Find(PlatformController p)
+            {
+                while (parent[p] != p)
+                    p = parent[p] = parent[parent[p]];
+                return p;
+            }
+            for (int i = 0; i < pieces.Count; i++)
+                for (int j = i + 1; j < pieces.Count; j++)
+                {
+                    var a = pieces[i];
+                    var b = pieces[j];
+                    int s = NeighbourSide(a.transform.position, a.transform.rotation, b);
+                    int t = s >= 0 ? NeighbourSide(b.transform.position, b.transform.rotation, a) : -1;
+                    if (s < 0 || t < 0)
+                        continue;
+                    a.Neighbour[s] = b;
+                    b.Neighbour[t] = a;
+                    parent[Find(a)] = Find(b);
+                }
+            var lists = new Dictionary<PlatformController, List<PlatformController>>();
+            foreach (var p in pieces)
+            {
+                var root = Find(p);
+                if (!lists.TryGetValue(root, out var list))
+                    lists[root] = list = new List<PlatformController>();
+                list.Add(p);
+            }
+            var old = Groups.ToDictionary(g => g, g => g.Id);
+            var oldOf = new Dictionary<PlatformController, int>();
+            foreach (var g in Groups)
+                foreach (var p in g.Pieces)
+                    if (p != null)
+                        oldOf[p] = g.Id;
+            Groups.Clear();
+            var taken = new HashSet<int>();
+            foreach (var list in lists.Values.OrderByDescending(l => l.Count))
+            {
+                int id = 0;
+                foreach (var p in list)
+                    if (oldOf.TryGetValue(p, out int previous) && !taken.Contains(previous))
+                    {
+                        id = previous;
+                        break;
+                    }
+                if (id == 0)
+                    id = _nextGroupId++;
+                taken.Add(id);
+                var group = new PlatformGroup { Id = id };
+                group.Pieces.AddRange(list.OrderBy(p => p.FullId, StringComparer.Ordinal));
+                foreach (var p in group.Pieces)
+                    p.Group = group;
+                Groups.Add(group);
+            }
+
+            // the corners
+            foreach (var p in pieces)
+                for (int k = 0; k < 4; k++)
+                {
+                    bool a = p.Neighbour[k] == null, b = p.Neighbour[(k + 1) % 4] == null;
+                    if (a && b)
+                        p.Corners[k] = PlatformController.CornerKind.Outer;
+                    else if (a)
+                        p.Corners[k] = PlatformController.CornerKind.RimAlongK;
+                    else if (b)
+                        p.Corners[k] = PlatformController.CornerKind.RimAlongNext;
+                    else
+                    {
+                        var diagonal = p.transform.TransformPoint((D.SideDir[k] + D.SideDir[(k + 1) % 4]) * D.Cell);
+                        var n = p.Neighbour[k];
+                        var d = n.Neighbour[n.SideToward(diagonal)];
+                        p.Corners[k] = d != null && (d.transform.position - diagonal).sqrMagnitude < 0.04f ? PlatformController.CornerKind.Flat : PlatformController.CornerKind.Inner;
+                    }
+                }
+
+            // the legs: one per grid point of a group, owned by the piece with the smallest identifier among those that
+            // share the point; on the point where pieces stand all round it, else LegInset in from the deck's outline
+            foreach (var group in Groups)
+            {
+                var anchor = group.Pieces[0].transform;
+                Vector2Int Key(Vector3 world)
+                {
+                    var l = anchor.InverseTransformPoint(world);
+                    return new Vector2Int(Mathf.RoundToInt(l.x / D.Half), Mathf.RoundToInt(l.z / D.Half));
+                }
+                var points = new Dictionary<Vector2Int, List<(PlatformController piece, int corner)>>();
+                foreach (var p in group.Pieces)
+                    for (int k = 0; k < 4; k++)
+                    {
+                        var key = Key(p.CornerWorld(k));
+                        if (!points.TryGetValue(key, out var sharers))
+                            points[key] = sharers = new List<(PlatformController, int)>();
+                        sharers.Add((p, k));
+                    }
+                foreach (var sharers in points.Values)
+                {
+                    var owner = sharers.OrderBy(x => x.piece.FullId, StringComparer.Ordinal).First().piece;
+                    foreach (var (p, k) in sharers)
+                    {
+                        var point = p.CornerWorld(k);
+                        var quadrants = new HashSet<int>();
+                        foreach (var (q, _) in sharers)
+                        {
+                            var d = p.transform.InverseTransformDirection(q.transform.position - point);
+                            quadrants.Add((d.x > 0f ? 1 : 0) + (d.z > 0f ? 2 : 0));
+                        }
+                        float ox = 0f, oz = 0f;
+                        if (quadrants.Count == 1)
+                        {
+                            int only = quadrants.First();
+                            ox = (only & 1) != 0 ? D.LegInset : -D.LegInset;
+                            oz = (only & 2) != 0 ? D.LegInset : -D.LegInset;
+                        }
+                        else if (quadrants.Count == 2)
+                        {
+                            var two = quadrants.ToArray();
+                            if ((two[0] & 1) == (two[1] & 1))
+                                ox = (two[0] & 1) != 0 ? D.LegInset : -D.LegInset;
+                            if ((two[0] & 2) == (two[1] & 2))
+                                oz = (two[0] & 2) != 0 ? D.LegInset : -D.LegInset;
+                        }
+                        else if (quadrants.Count == 3)
+                        {
+                            int missing = Enumerable.Range(0, 4).First(i => !quadrants.Contains(i));
+                            ox = (missing & 1) != 0 ? -D.LegInset : D.LegInset;
+                            oz = (missing & 2) != 0 ? -D.LegInset : D.LegInset;
+                        }
+                        var spot = p.transform.InverseTransformPoint(point) + new Vector3(ox, 0f, oz);
+                        spot.y = 0f;
+                        if ((p.LegLocal[k] - spot).sqrMagnitude > 1e-4f)
+                        {
+                            p.LegLocal[k] = spot;
+                            p.LegLength[k] = PlatformController.LegUnmeasured;
+                            p.NextLegs = 0f;   // measured again at once (this Tick)
+                        }
+                        p.OwnsLeg[k] = p == owner;
+                    }
+                }
+            }
+
+            foreach (var p in PlatformController.All)
+            {
+                if (pieces.Contains(p))
+                {
+                    p.ApplyLayout();
+                    p.BuildShell();
+                }
+                else
+                    p.ShowLone();
+            }
+
+            DeriveRailings();
+            foreach (var f in FittingController.All)
+                if (f != null && f.Kind == FittingKind.Railing && f.Module == null)
+                {
+                    f.ApplyDerived();
+                    KeepRailColliders(f);
+                }
+
+            // a line per group, logged when it changes
+            var seen = new HashSet<int>();
+            foreach (var group in Groups)
+            {
+                seen.Add(group.Id);
+                string line = GroupLine(group);
+                if (!_lastLines.TryGetValue(group.Id, out var before) || before != line)
+                {
+                    _lastLines[group.Id] = line;
+                    ModularBaseSystem.Log(line + (before != null ? "" : " (new)"));
+                    ScheduleReport("the platforms changed");
+                }
+            }
+            foreach (var id in _lastLines.Keys.Where(k => !seen.Contains(k)).ToList())
+            {
+                ModularBaseSystem.Log($"platform group #{id}: gone");
+                _lastLines.Remove(id);
+                ScheduleReport("the platforms changed");
+            }
+        }
+
+        // ---------------------------------------------------------------- the ground
+
+        // From the deck top at this point down: the length of a leg from the deck's underside to the ground (0: the ground
+        // is up in the deck here; LegNone: nothing within LegReach), and what it stands on. The ground is anything
+        // static: terrain, rocks, a vanilla base, another group's deck; never the player, a vehicle, a creature, an item,
+        // a moving body, our modules, bays, steps, railings or this group's own colliders.
+        public static float GroundUnder(PlatformController self, Vector3 deckPoint, out string what)
+        {
+            var from = deckPoint + Vector3.up * 0.3f;
+            float bottom = deckPoint.y - D.DeckThick;
+            var hits = Physics.RaycastAll(from, Vector3.down, 0.3f + D.DeckThick + D.LegReach, ~((1 << LayerID.Player) | (1 << LayerID.Trigger)), QueryTriggerInteraction.Ignore);
+            Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+            foreach (var hit in hits)
+            {
+                if (!Counts(self, hit.collider))
+                    continue;
+                what = GroundName(hit.collider);
+                if (hit.point.y >= bottom - 0.01f)
+                    return 0f;
+                return bottom - hit.point.y;
+            }
+            what = $"nothing within {D.LegReach:0} m";
+            return PlatformController.LegNone;
+        }
+
+        private static bool Counts(PlatformController self, Collider c)
+        {
+            if (c == null || c.isTrigger)
+                return false;
+            var piece = c.GetComponent<PlatformPiece>();
+            if (piece != null)
+                return piece.Part == PlatformPart.Deck && piece.Platform != null && piece.Platform != self
+                    && (self == null || self.Group == null || piece.Platform.Group != self.Group);
+            if (c.GetComponentInParent<PlatformController>() != null || c.GetComponentInParent<Player>() != null || c.GetComponentInParent<Vehicle>() != null
+                || c.GetComponentInParent<Creature>() != null || c.GetComponentInParent<Pickupable>() != null || c.GetComponentInParent<ShellPiece>() != null
+                || c.GetComponentInParent<DockBayController>() != null || c.GetComponentInParent<DoorStepsTag>() != null || c.GetComponentInParent<FittingController>() != null
+                || c.GetComponent<MembraneBlockerTag>() != null)
+                return false;
+            var body = c.attachedRigidbody;
+            return body == null || body.isKinematic;
+        }
+
+        private static string GroundName(Collider c)
+        {
+            if (c.gameObject.layer == LayerID.TerrainCollider)
+                return "the sea floor";
+            var piece = c.GetComponent<PlatformPiece>();
+            if (piece != null && piece.Platform != null)
+                return $"the deck of Base Platform {piece.Platform.Id}";
+            var identifier = c.GetComponentInParent<PrefabIdentifier>();
+            return $"'{(identifier != null ? identifier.name : c.name).Replace("(Clone)", "")}'";
+        }
+
+        // ---------------------------------------------------------------- what stands on a deck
+
+        // a Bubble Door on side s of module m, which stands on a platform: its steps come down onto a deck in front at
+        // the same height, else onto the ground within their reach at their foot (0.3 m over to 0.35 m under it); else none
+        public static bool StepsLand(ModuleController m, int s)
+        {
+            if (m == null)
+                return false;
+            var cell = m.CellOrigin(s);
+            float deck = cell.y - D.GroundLift;
+            foreach (var p in PlatformController.All)
+                if (p != null && p.IsFinished && p.PoseIsReal && Mathf.Abs(p.DeckTop - deck) < 0.05f && p.Over(cell, -0.5f))
+                    return true;
+            var r = m.transform.rotation * D.SideRotation(s);
+            var foot = m.transform.position + r * new Vector3(0f, D.FeetBottom, D.StepsFoot);
+            var hits = Physics.RaycastAll(foot + Vector3.up * 0.3f, Vector3.down, 0.65f, ~((1 << LayerID.Player) | (1 << LayerID.Trigger)), QueryTriggerInteraction.Ignore);
+            foreach (var hit in hits)
+                if (Counts(null, hit.collider) && hit.collider.GetComponentInParent<PanelController>() == null)
+                    return true;
+            return false;
+        }
+
+        // the modules standing on any piece below them: their feet are looked at again
+        public static void FeetAbove(PlatformController p)
+        {
+            if (p == null)
+                return;
+            foreach (var m in ModuleController.All)
+            {
+                if (m == null)
+                    continue;
+                var ground = m.transform.position - Vector3.up * D.GroundLift;
+                if (p.Over(ground, 0.1f) && Mathf.Abs(ground.y - p.DeckTop) < 0.6f)
+                    m.RecheckFeet();
+            }
+        }
+
+        private static bool OnDeck(PlatformController p, Vector3 groundPoint) => p.Over(groundPoint, -0.5f) && Mathf.Abs(groundPoint.y - p.DeckTop) < 0.1f;
+
+        // why a finished piece cannot be taken down, or null
+        public static string WhyNotRemovable(PlatformController p)
+        {
+            if (p == null || !p.IsFinished || !p.PoseIsReal)
+                return null;
+            foreach (var m in ModuleController.All)
+                if (m != null && OnDeck(p, m.transform.position - Vector3.up * D.GroundLift))
+                    return $"Module {m.Id} stands on this platform: remove it first";
+            foreach (var bay in DockBayController.All)
+            {
+                if (bay == null || !bay.PoseIsReal)
+                    continue;
+                for (int j = 0; j < 2; j++)
+                    if (OnDeck(p, DockBayController.CellCentre(bay.transform.position, bay.transform.rotation, j) - Vector3.up * D.GroundLift))
+                        return $"Dock Bay {bay.Id} stands on this platform: remove it first";
+            }
+            foreach (var f in FittingController.All)
+                if (f != null && f.Kind == FittingKind.Railing && f.Module == null && f.Platform == p && !PlatformController.All.Any(q => q != null && q != p && q.IsFinished && SegmentOn(q, f)))
+                    return "A Railing stands on this platform: remove it first";
+            // anything built on the deck (the game's outdoor pieces): it would float
+            var centre = p.transform.position + Vector3.up * 0.25f;
+            foreach (var c in Physics.OverlapBox(centre, new Vector3(D.Half - 0.1f, 0.22f, D.Half - 0.1f), p.transform.rotation, ~((1 << LayerID.Player) | (1 << LayerID.Trigger)), QueryTriggerInteraction.Ignore))
+            {
+                var built = c != null ? c.GetComponentInParent<Constructable>() : null;
+                if (built == null || built.gameObject == p.gameObject || built.GetComponent<PlatformController>() != null || built.GetComponent<FittingController>() != null
+                    || built.GetComponent<ModuleController>() != null || built.GetComponent<DockBayController>() != null || built.GetComponent<PanelController>() != null)
+                    continue;
+                return $"'{built.name.Replace("(Clone)", "")}' stands on this platform: take it away first";
+            }
+            // the rest of the group must still stand: each piece on the ground, or beside one that is
+            if (p.Group != null)
+                foreach (var q in p.Group.Pieces)
+                {
+                    if (q == null || q == p || q.AnyGrounded)
+                        continue;
+                    if (!q.Neighbour.Any(n => n != null && n != p && n.AnyGrounded))
+                        return $"Removing it would leave Base Platform {q.Id} with nothing to stand on (no leg of its own on the ground, and no piece beside it that has one): remove that piece first";
+                }
+            return null;
+        }
+
+        // ---------------------------------------------------------------- railings on decks
+
+        // Is this railing's segment one of piece p's? Its origin FloorTop under p's deck top, at p's centre or the middle
+        // of one of p's sides; from the centre to a side's middle (a half line), or from a side's middle along that side
+        // to a corner (an edge, shared with the piece beside when there is one).
+        public static bool SegmentOn(PlatformController p, FittingController f)
+        {
+            if (p == null || f == null)
+                return false;
+            var local = p.transform.InverseTransformPoint(f.transform.position);
+            if (Mathf.Abs(local.y + D.FloorTop) > 0.1f)
+                return false;
+            float gx = Mathf.Round(local.x / D.Half), gz = Mathf.Round(local.z / D.Half);
+            if (Mathf.Abs(local.x - gx * D.Half) > 0.1f || Mathf.Abs(local.z - gz * D.Half) > 0.1f || Mathf.Abs(gx) > 1f || Mathf.Abs(gz) > 1f)
+                return false;
+            if (gx != 0f && gz != 0f)
+                return false;
+            var axis = p.transform.InverseTransformDirection(f.transform.rotation * D.SegmentDir);
+            int dir = -1;
+            for (int s = 0; s < 4; s++)
+                if (Vector3.Dot(axis, D.SideDir[s]) > 0.99f)
+                    dir = s;
+            if (dir < 0)
+                return false;
+            if (gx == 0f && gz == 0f)
+                return true;
+            int face = D.SideOf(new Vector3(gx, 0f, gz));
+            return dir != face && dir != D.Opposite(face);
+        }
+
+        // FittingController.Resolve for a railing on no module: the piece whose segment it is (a finished one before an
+        // unfinished one, then the smaller identifier); it stands on its own, outdoors. False when it is on no deck.
+        public static bool TakeRailing(FittingController f, string when)
+        {
+            PlatformController best = null;
+            foreach (var p in PlatformController.All)
+            {
+                if (p == null || !p.PoseIsReal || !SegmentOn(p, f))
+                    continue;
+                if (best == null || (p.IsFinished && !best.IsFinished) || (p.IsFinished == best.IsFinished && string.CompareOrdinal(p.FullId, best.FullId) < 0))
+                    best = p;
+            }
+            if (best == null)
+            {
+                if (f.Platform != null)
+                {
+                    ModularBaseSystem.Warn($"Railing {f.Id} ({when}): its Base Platform is gone");
+                    f.Platform = null;
+                    KeepRailColliders(f);
+                    MarkDirty();
+                }
+                return false;
+            }
+            if (f.Platform != best)
+            {
+                f.Platform = best;
+                ModularBaseSystem.Log($"Railing {f.Id} ({when}): on Base Platform {best.Id} (outdoors)");
+                MarkDirty();
+            }
+            var parent = f.transform.parent;
+            if (parent != null && parent.GetComponentInParent<SubRoot>() != null)
+            {
+                f.transform.SetParent(null, true);
+                LargeWorldEntity.Register(f.gameObject);
+                ModularBaseSystem.Log($"Railing {f.Id} ({when}): was placed under '{parent.name}' (a sub): moved to the global root, it stands on Base Platform {best.Id}");
+            }
+            if (f.Constructable != null && f.Constructable.IsInside())
+                f.Constructable.SetIsInside(false);
+            KeepRailColliders(f);
+            return true;
+        }
+
+        // a railing on a deck was finished or taken down
+        public static void RailingChanged(FittingController f)
+        {
+            KeepRailColliders(f);
+            MarkDirty();
+        }
+
+        // The posts of the railings on decks (HabitatSystem.DeriveDividers clears them with the others first): a post at
+        // each end, one per node, the railing with the smaller identifier showing it
+        public static void DeriveRailings()
+        {
+            var claimed = new HashSet<Vector3Int>();
+            Vector3Int Key(Vector3 w) => new Vector3Int(Mathf.RoundToInt(w.x * 10f), Mathf.RoundToInt(w.y * 10f), Mathf.RoundToInt(w.z * 10f));
+            foreach (var f in FittingController.All.Where(f => f != null && f.Kind == FittingKind.Railing && f.Module == null && f.Platform != null)
+                .OrderBy(f => f.FullId, StringComparer.Ordinal).ToList())
+            {
+                f.ShowTail = f.ShowNearPost = f.ShowFarPost = false;
+                if (!f.IsFinished)
+                    continue;
+                f.ShowNearPost = claimed.Add(Key(f.NodeWorld));
+                f.ShowFarPost = claimed.Add(Key(f.FarWorld));
+            }
+        }
+
+        // A finished railing on a deck carries its own colliders (on a module they are in the owner's HabitatShell): as
+        // HabitatShell.Guard, the part up to the art's height on Default and the part above it, to 1.5 m, on the guard
+        // layer; a child of the railing, so the builder aims at it to take it down
+        public static void KeepRailColliders(FittingController f)
+        {
+            if (f == null)
+                return;
+            var holder = f.transform.Find(RailCollidersName);
+            bool want = f.IsFinished && f.Module == null && f.Platform != null;
+            if (!want)
+            {
+                if (holder != null)
+                    UnityEngine.Object.Destroy(holder.gameObject);
+                return;
+            }
+            if (holder != null)
+                return;
+            holder = new GameObject(RailCollidersName).transform;
+            holder.SetParent(f.transform, false);
+            holder.localRotation = Quaternion.LookRotation(D.SegmentDir);
+            int top = HabitatShell.GuardTopLayer;
+            float low = top >= 0 ? D.RailingHeight : D.RailingFallbackHeight;
+            RailBox(holder, "Railing", new Vector3(0f, D.FloorTop + low / 2f, D.Half / 2f), new Vector3(2f * D.RailingHalfThick, low, D.Half), LayerID.Default);
+            if (top >= 0)
+            {
+                float high = D.RailingColliderHeight - D.RailingHeight;
+                RailBox(holder, "RailingTop", new Vector3(0f, D.FloorTop + D.RailingHeight + high / 2f, D.Half / 2f), new Vector3(2f * D.RailingHalfThick, high, D.Half), top);
+            }
+        }
+
+        private static void RailBox(Transform holder, string name, Vector3 centre, Vector3 size, int layer)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(holder, false);
+            go.transform.localPosition = centre;
+            go.layer = layer;
+            go.AddComponent<BoxCollider>().size = size;
+        }
+
+        // ---------------------------------------------------------------- the report
+
+        private static string GroupLine(PlatformGroup g)
+        {
+            var first = g.Pieces[0];
+            int drawn = 0, onGround = 0, inDeck = 0, none = 0, unmeasured = 0;
+            foreach (var p in g.Pieces)
+                for (int k = 0; k < 4; k++)
+                {
+                    float l = p.LegLength[k];
+                    if (l == PlatformController.LegUnmeasured)
+                        unmeasured++;
+                    else if (l < 0f)
+                        none++;
+                    else if (l == 0f)
+                        inDeck++;
+                    if (!p.OwnsLeg[k])
+                        continue;
+                    if (l > 0.005f)
+                    {
+                        drawn++;
+                        onGround++;
+                    }
+                }
+            var modules = ModuleController.All.Where(m => m != null && g.Pieces.Any(p => OnDeck(p, m.transform.position - Vector3.up * D.GroundLift))).Select(m => m.Id).ToList();
+            var bays = DockBayController.All.Where(b => b != null && b.PoseIsReal && g.Pieces.Any(p => Enumerable.Range(0, 2).Any(j =>
+                OnDeck(p, DockBayController.CellCentre(b.transform.position, b.transform.rotation, j) - Vector3.up * D.GroundLift)))).Select(b => b.Id).ToList();
+            int railings = FittingController.All.Count(f => f != null && f.Kind == FittingKind.Railing && f.Module == null && f.Platform != null && g.Pieces.Contains(f.Platform));
+            bool supported = g.Pieces.All(p => p.AnyGrounded || p.Neighbour.Any(n => n != null && n.AnyGrounded));
+            return $"{g.Name}: {g.Pieces.Count} piece(s) ({string.Join(", ", g.Pieces.Select(p => p.Id))}), deck top y {first.DeckTop:0.00}, yaw {first.transform.eulerAngles.y:0}; " +
+                $"{drawn} leg(s) drawn (one per grid point on the ground; corner rays: {inDeck} with the ground up in the deck, {none} over nothing within {D.LegReach:0} m" +
+                (unmeasured > 0 ? $", {unmeasured} not measured yet" : "") + $"); {(supported ? "every piece stands" : "NOT every piece has ground under it or beside it")}; " +
+                $"modules on it: {(modules.Count > 0 ? string.Join(", ", modules) : "none")}; Dock Bays on it: {(bays.Count > 0 ? string.Join(", ", bays) : "none")}; railings: {railings}";
+        }
+
+        // the REPORT lines (also in HabitatDiagnostics' report): a line per group, then each piece
+        public static List<string> ReportLines()
+        {
+            var lines = new List<string>();
+            foreach (var g in Groups)
+            {
+                if (g.Pieces.Count == 0 || g.Pieces.Any(p => p == null))
+                    continue;
+                lines.Add(GroupLine(g));
+                foreach (var p in g.Pieces)
+                    lines.Add("  " + p.Describe());
+            }
+            foreach (var p in PlatformController.All)
+                if (p != null && p.Group == null)
+                    lines.Add(p.Describe() + (p.PoseIsReal ? "" : " (its saved pose has not arrived)"));
+            foreach (var f in FittingController.All)
+                if (f != null && f.Kind == FittingKind.Railing && f.Module == null)
+                    lines.Add($"Railing {f.Id} at {f.transform.position}: {(f.Platform != null ? $"on Base Platform {f.Platform.Id}" : "on no deck and in no module")}, {(f.IsFinished ? "finished" : "UNFINISHED")}, " +
+                        $"posts near {f.ShowNearPost} far {f.ShowFarPost}, colliders {(f.transform.Find(RailCollidersName) != null ? "yes" : "no")}");
+            return lines;
+        }
+
+        private static void Report(string reason)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine($"REPORT platforms ({reason}) at {DateTime.Now:HH:mm:ss}, game time {Time.time:0.0}: {Groups.Count} group(s), {PlatformController.All.Count} piece(s); last snap: {BuilderSnap.LastResult}");
+            try
+            {
+                foreach (var line in ReportLines())
+                    sb.AppendLine("  " + line);
+            }
+            catch (Exception ex)
+            {
+                sb.AppendLine($"  (the report stopped: {ex})");
+            }
+            ModularBaseSystem.Log(sb.ToString().TrimEnd());
+        }
+    }
+}
+#endif

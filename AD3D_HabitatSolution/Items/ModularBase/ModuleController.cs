@@ -824,6 +824,16 @@ namespace AD3D_HabitatSolution.ModularBase
         // the module stands on the ground (its feet shown): no module below and something under its feet
         public bool StandsOnGround => IsFinished && _onGround && Below == null;
 
+        // stage 6: the Base Platform under this module's feet (null: none, or the ground is something else)
+        public PlatformController Platform { get; private set; }
+
+        // a Bubble Door on side "side" may bring its steps down: the module is on the ground, and when that ground is a
+        // platform's deck, the cell in front is a deck at the same height or real ground within the steps' reach
+        public bool StepsDownOn(int side) => StandsOnGround && (Platform == null || PlatformSystem.StepsLand(this, side));
+
+        // a platform under it was built, changed or removed: its feet are looked at again (KeepPose, within a second)
+        public void RecheckFeet() => _feetCheckedAt = Vector3.positiveInfinity;
+
         // Player.MovePlayerToRespawnPoint puts the player at the sub's RespawnPoint. Stand him on a floor: where this
         // module's floor is open, on the storey below (down through every open floor), and clear of a ladder opening
         // (in the quadrant opposite it) and of the centre node post and the half-line dividers (0.42 m off both axes).
@@ -1034,15 +1044,22 @@ namespace AD3D_HabitatSolution.ModularBase
                 return;
             bool ground = false;
             string what = "nothing within 0.6 m below";
+            PlatformController platform = null;
             var start = transform.position - transform.up * 0.01f;
-            foreach (var hit in Physics.RaycastAll(start, -transform.up, 0.6f, ~((1 << LayerID.Player) | (1 << LayerID.Trigger)), QueryTriggerInteraction.Ignore))
+            var hits = Physics.RaycastAll(start, -transform.up, 0.6f, ~((1 << LayerID.Player) | (1 << LayerID.Trigger)), QueryTriggerInteraction.Ignore);
+            Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+            foreach (var hit in hits)
             {
                 if (hit.collider.GetComponentInParent<ShellPiece>() != null || hit.collider.transform.IsChildOf(transform))
                     continue;
                 ground = true;
-                what = $"'{hit.collider.name}' {hit.distance:0.00} m below";
+                var piece = hit.collider.GetComponent<PlatformPiece>();
+                if (piece != null)
+                    platform = piece.Platform;
+                what = platform != null ? $"the deck of Base Platform {platform.Id} {hit.distance:0.00} m below" : $"'{hit.collider.name}' {hit.distance:0.00} m below";
                 break;
             }
+            Platform = platform;
             _onGround = ground;
             _feetCheckedAt = transform.position;
             Feet.SetActive(ground && Below == null);

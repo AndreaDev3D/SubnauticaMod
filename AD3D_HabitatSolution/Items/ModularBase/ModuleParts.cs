@@ -77,6 +77,14 @@ namespace AD3D_HabitatSolution.ModularBase
         public const string DockBeams = "MB_DockBeams", DockRoof = "MB_DockRoof", DockPad = "MB_DockPad";
         public const string DockCarriage = "MB_DockCarriage", DockArm = "MB_DockArm", DockClamp = "MB_DockClamp";
         public static readonly string[] Proposed5 = { WallDock, WallDockMembrane, DockBeams, DockRoof, DockPad, DockCarriage, DockArm, DockClamp };
+        // stage 6, proposed (stage6-report.md, "Proposed kit parts"): the Base Platform, in the PLATFORM frame (Dims, "the
+        // Base Platform": origin at the cell's centre at the deck top); a side part on side 0 (+Z), a corner part at corner
+        // 0 (+X +Z); the leg's three parts each about their own pivot (see the table)
+        public const string PlatformDeck = "PF_Deck", PlatformRim = "PF_Rim", PlatformRimEndL = "PF_RimEndL", PlatformRimEndR = "PF_RimEndR";
+        public const string PlatformJoint = "PF_Joint", PlatformCornerOuter = "PF_CornerOuter", PlatformCornerInner = "PF_CornerInner", PlatformCornerFlat = "PF_CornerFlat";
+        public const string PlatformLegTop = "PF_LegTop", PlatformLegShaft = "PF_LegShaft", PlatformLegFoot = "PF_LegFoot";
+        public static readonly string[] Proposed6 = { PlatformDeck, PlatformRim, PlatformRimEndL, PlatformRimEndR, PlatformJoint, PlatformCornerOuter,
+            PlatformCornerInner, PlatformCornerFlat, PlatformLegTop, PlatformLegShaft, PlatformLegFoot };
 
         public static readonly Vector3 MembranePivot = new Vector3(0f, (D.DoorBottom + D.DoorTop) / 2f, D.Membrane);
 
@@ -229,7 +237,7 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             var optional = new List<string>();
             var plain4 = new List<string>();
-            foreach (var name in Proposed4.Concat(Proposed5))
+            foreach (var name in Proposed4.Concat(Proposed5).Concat(Proposed6))
             {
                 var part = FindDeep(_kit.transform, name);
                 if (part != null)
@@ -452,7 +460,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 (missing.Count > 0 ? $"; MISSING (plain boxes, or nothing for the parts drawn from the kit only): {string.Join(", ", missing.ToArray())}" : "") +
                 (proposed.Count > 0 ? $"; one-piece parts present: {string.Join(", ", proposed.ToArray())}" : "") +
                 $"; optional and stage 4 parts present: {(optional.Count > 0 ? string.Join(", ", optional.ToArray()) : "none")}" +
-                (plain4.Count > 0 ? $"; stage 4 and 5 parts drawn as plain boxes: {string.Join(", ", plain4.ToArray())}" : "") + $". {fix}";
+                (plain4.Count > 0 ? $"; stage 4 to 6 parts drawn as plain boxes:{string.Join(", ", plain4.ToArray())}" : "") + $". {fix}";
             ModularBaseSystem.Log("kit: " + KitState);
         }
 
