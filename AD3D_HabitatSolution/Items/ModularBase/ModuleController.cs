@@ -670,32 +670,31 @@ namespace AD3D_HabitatSolution.ModularBase
             return !(FloorState == SlabState.Partial && FloorOpenQ[q]) && !(RoofState == SlabState.Partial && RoofOpenQ[q]);
         }
 
-        // The two point lights under two of the ceiling's four light fixtures (kit delivery 2: one at the middle of each
-        // edge, on the half lines, ModulePrefab.FixturePosition). A fixture is whole where the ceiling quarters on both
-        // sides of it are closed, and half where only one is (a roof quarter carries the fixture's half on its edge: the
-        // lamp then goes under that half); none under an open quarter pair. The lamps take an opposite pair (fixtures
-        // 0 and 2, or 1 and 3), the one with more fixture left; a lamp of that pair with none left goes under the best
-        // other fixture. A wholly open roof keeps the first pair (the tall room's middle height, as before).
+        // The two point lights under two of the ceiling's four light fixtures (ModulePrefab.FixturePosition, by kit
+        // version). Quadrant layout (the fix pass after delivery 2): fixture q is quadrant q's, gone where that roof
+        // quarter is open or the Ladder Hatch sits in it. Edge layout (delivery 2): a fixture is whole where the
+        // ceiling quarters on both sides of it are closed, and half where only one is (a roof quarter carries the
+        // fixture's half on its edge: the lamp then goes under that half); none under an open quarter pair. The lamps
+        // take an opposite pair (fixtures 0 and 2, or 1 and 3), the one with more fixture left; a lamp of that pair with
+        // none left goes under the best other fixture. A wholly open roof keeps the first pair (the tall room's middle
+        // height, as before).
         private void PlaceLights(bool roofPartial)
         {
             if (Lights == null)
                 return;
+            bool hatch = !ModuleParts.FixturesAtEdges && RoofState == SlabState.Hatch && RoofQuadrant >= 0;
             var score = new int[4];
             var at = new Vector3[4];
             for (int f = 0; f < 4; f++)
             {
                 at[f] = ModulePrefab.FixturePosition(f, -1);
-                if (!roofPartial)
-                    continue;
                 ModulePrefab.FixtureQuadrants(f, out int qa, out int qb);
-                bool a = !RoofOpenQ[qa], b = !RoofOpenQ[qb];
+                bool a = !(roofPartial && RoofOpenQ[qa]) && !(hatch && RoofQuadrant == qa);
+                bool b = !(roofPartial && RoofOpenQ[qb]) && !(hatch && RoofQuadrant == qb);
                 score[f] = (a ? 1 : 0) + (b ? 1 : 0);
                 if (a != b)
                     at[f] = ModulePrefab.FixturePosition(f, a ? qa : qb);
             }
-            if (!roofPartial)
-                for (int f = 0; f < 4; f++)
-                    score[f] = 2;
             // the pair with more fixture left; on a tie the one with a fixture over both lamps (a stair's open half
             // leaves one whole and one gone, or two halves)
             int s02 = score[0] + score[2], s13 = score[1] + score[3];

@@ -264,7 +264,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 var facing = anchor.Panels[side];
                 if (facing != null)
                     return Refuse($"This wall holds a {facing.Name}: remove it first to build a module behind it", out reason);
-                if (StairsAgainst(anchor, side))
+                if (StairsNeedWall(anchor, side))
                     return Refuse("Stairs stand against this wall: remove them first to build a module behind it", out reason);
             }
             foreach (var n in ModuleController.All)
@@ -276,7 +276,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 var p = n.Panels[n.SideToward(position)];
                 if (p != null)
                     return Refuse($"The module beside that spot has a {p.Name} on the wall facing it", out reason);
-                if (StairsAgainst(n, n.SideToward(position)))
+                if (StairsNeedWall(n, n.SideToward(position)))
                     return Refuse("The module beside that spot has Stairs against the wall facing it", out reason);
             }
             // kit fix pass 3: nor on the steps of a Bubble Door (a module on the ground, the door in any state)
@@ -582,6 +582,10 @@ namespace AD3D_HabitatSolution.ModularBase
             // Stairs stand against this wall (either storey): a door would open onto the flights or the well
             if ((kind == PanelKind.Door || kind == PanelKind.DockMembrane) && StairsAgainst(m, s))
                 return Refuse($"Stairs stand against this wall: a {what} cannot go there", out reason);
+            // kit fix pass after delivery 2: the stairs' outer lining covers the lower storey's wall they stand against
+            // (to the upper floor's level); the upper storey's wall stays free for a window
+            if (kind == PanelKind.Window && StairsLayout.Lined && StairsAgainst(m, s, true, false))
+                return Refuse("The Stairs' lining covers this wall: a Module Window here would look onto it. Put it on another wall or upstairs", out reason);
             // stage 5: the Dock Membrane is the way between a ground-floor room and a Dock Bay; the bay's wall takes no
             // Bubble Door (its steps would come down in the slot)
             bool facesBay = DockBayController.FacingBay(m, s, out var bay, out int bayCell);
@@ -847,6 +851,10 @@ namespace AD3D_HabitatSolution.ModularBase
                 return "Inner walls stand on this side: remove them first";
             if (DividerEndsAt(m, s) || DividerEndsAt(n, t))
                 return "An inner wall ends at the middle of this side: remove it first";
+            // a lower storey's side Stairs stand against may be open to the next module now (their lining closes it):
+            // an arch there would end at the lining
+            if (StairsAgainst(m, s) || StairsAgainst(n, t))
+                return "Stairs stand against this side: their lining closes it, so an arch here would lead nowhere";
             var player = Player.main;
             if (player != null)
             {
@@ -1152,7 +1160,7 @@ namespace AD3D_HabitatSolution.ModularBase
                     continue;
                 if (Mathf.Abs(local.x) > 0.5f && Mathf.Abs(local.z) > 0.5f)
                     continue;   // diagonal
-                if (StairsAgainst(n, n.SideToward(m.transform.position)))
+                if (StairsNeedWall(n, n.SideToward(m.transform.position)))
                     return true;
             }
             return false;
@@ -1173,11 +1181,25 @@ namespace AD3D_HabitatSolution.ModularBase
                 return hole;
             // the walls the stairs stand against, in both storeys: the outer side (flight B runs along it) and the far
             // end (the half landing): walled, no Bubble Door (the flights would block it, upstairs it would open onto
-            // the well)
+            // the well). Kit fix pass after delivery 2: with the stairs' own outer lining (StairsLayout.Lined) the lower
+            // storey's side may be open to the next module, or have one being built behind it: the lining closes the
+            // spaces under the flights from the lower floor to the upper floor's level. Still no Arch there (it would
+            // end at the lining), no doorway, and no window (the lining covers it). The upper storey keeps its walls:
+            // the well has no guard along them.
+            bool lined = StairsLayout.Lined;
             foreach (var x in new[] { upper, lower })
                 foreach (int s in new[] { h, climb })
                 {
                     int side = x.SideToward(upper.transform.TransformPoint(D.SideDir[s] * D.Half));
+                    if (lined && x == lower)
+                    {
+                        if (x.Sides[side] == SideState.Arch || x.ArchOn[side] != null)
+                            return "A Module Arch is on a side the stairs would stand against: their lining would close it";
+                        if (x.Panels[side] != null)
+                            return $"A {x.Panels[side].Name} is on the wall the stairs would stand against" +
+                                (x.Panels[side].IsDoorway ? "" : ": their lining would cover it");
+                        continue;
+                    }
                     if (x.Sides[side] == SideState.Open || x.Sides[side] == SideState.Arch || x.Neighbour[side] != null)
                         return "Stairs stand against walls: the wall behind them is open to the next module here";
                     if (x.Panels[side] != null && x.Panels[side].IsDoorway)
@@ -1286,14 +1308,14 @@ namespace AD3D_HabitatSolution.ModularBase
         private static bool StairsOnSegment(Vector3 midWorld) => HabitatSystem.StairsAt(midWorld, 0.05f) != null;
 
         // Stairs stand against side s of module m (their outer wall or far end, in either storey): that wall must stay
-        // a wall, without a Bubble Door
-        internal static bool StairsAgainst(ModuleController m, int s)
+        // a wall, without a Bubble Door. "lower" / "upper": count m as the stairs' lower / upper module.
+        internal static bool StairsAgainst(ModuleController m, int s, bool lower = true, bool upper = true)
         {
             foreach (var f in FittingController.All)
             {
                 if (f == null || f.Kind != FittingKind.Stairs || f.Module == null || f.Side < 0 || f.StairsDir < 0)
                     continue;
-                if (f.Module != m && f.Module.Below != m)
+                if (!(upper && f.Module == m) && !(lower && f.Module.Below == m))
                     continue;
                 foreach (int t in new[] { f.Side, f.StairsDir })
                     if (m.SideToward(f.Module.transform.TransformPoint(D.SideDir[t] * D.Half)) == s)
@@ -1301,6 +1323,12 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             return false;
         }
+
+        // Stairs need side s of module m to stay a closed wall (no module may be built behind it, which would open it):
+        // always in the upper storey (the well has no guard along the outer side or the far end); in the lower storey
+        // only while the stairs have no outer lining of their own (StairsLayout.Lined: with it, the lining closes the
+        // spaces under the flights whatever is behind that wall)
+        internal static bool StairsNeedWall(ModuleController m, int s) => StairsAgainst(m, s, !StairsLayout.Lined, true);
 
         private static int _edgeFrame = -1;
         private static GameObject _edgeHintGhost;

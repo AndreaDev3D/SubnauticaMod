@@ -31,16 +31,22 @@ namespace AD3D_HabitatSolution.ModularBase
         // pass B3: ModuleController.PlaceInsidePlate turns it onto another post corner when Stairs stand at corner 2
         public static readonly Vector3 InsidePlatePosition = new Vector3(-D.Post + 0.03f - 0.01f, 1.40f, -(D.Post + D.WallInner) / 2f);
         public static readonly Quaternion InsidePlateRotation = Quaternion.LookRotation(Vector3.right);
-        // the ceiling's light fixtures (kit detail pass delivery 2): four, one at the middle of each edge on the half
-        // lines, fixture f at SideDir[f] * 1.10 running along that wall, a Louvre panel about 1.04 long (bottom at 3.14;
-        // the Louvre faces of MB_Roof in the FBX: 3.137 .. 3.150); its two halves lie in the quadrants on either side of
-        // the half line (MB_RoofQuarter carries the halves on its edges). A lamp hangs 0.30 under the ceiling, under the
-        // fixture's middle, or under the middle of its half in quadrant "half" (ModuleController.PlaceLights).
-        public const float FixtureOffset = 1.10f, FixtureHalfMiddle = 0.26f, LampDrop = 0.30f;
+        // The ceiling's four light fixtures, by kit version (ModuleParts.FixturesAtEdges, FixtureOffset):
+        //   quadrant centres (delivery 1, and the fix pass after delivery 2): fixture f is quadrant f's, at HatchCentre(f)
+        //   pulled in to the offset (1.12, 1.25); a roof quarter carries it whole, the hatch roof has none in the
+        //   hatch's quadrant (fix pass);
+        //   edge midpoints (delivery 2): fixture f at SideDir[f] * 1.10 on the half line, running along that wall, a
+        //   Louvre panel about 1.04 long (the Louvre faces of MB_Roof in the FBX: 3.137 .. 3.150); its two halves lie in
+        //   the quadrants on either side of the half line (MB_RoofQuarter carries the halves on its edges).
+        // A lamp hangs 0.30 under the ceiling, under the fixture's middle, or (edge layout) under the middle of its half
+        // in quadrant "half" (ModuleController.PlaceLights).
+        public const float FixtureHalfMiddle = 0.26f, LampDrop = 0.30f;
         public static Vector3 FixturePosition(int fixture, int half)
         {
+            if (!ModuleParts.FixturesAtEdges)
+                return D.HatchCentre(fixture % 4) * (ModuleParts.FixtureOffset / D.HatchOffset) + Vector3.up * (D.Ceiling - LampDrop);
             var dir = D.SideDir[fixture % 4];
-            var p = dir * FixtureOffset + Vector3.up * (D.Ceiling - LampDrop);
+            var p = dir * ModuleParts.FixtureOffset + Vector3.up * (D.Ceiling - LampDrop);
             if (half >= 0)
             {
                 var c = D.HatchCentre(half % 4);
@@ -50,9 +56,15 @@ namespace AD3D_HabitatSolution.ModularBase
             return p;
         }
 
-        // the two quadrants that hold fixture f's halves (quadrant q touches sides q + 2 and q + 3)
+        // the two quadrants that hold fixture f's halves (edge layout; quadrant q touches sides q + 2 and q + 3), or its
+        // own quadrant twice (quadrant layout)
         public static void FixtureQuadrants(int fixture, out int a, out int b)
         {
+            if (!ModuleParts.FixturesAtEdges)
+            {
+                a = b = fixture % 4;
+                return;
+            }
             a = (fixture + 1) % 4;
             b = (fixture + 2) % 4;
         }

@@ -21,7 +21,8 @@ namespace AD3D_HabitatSolution.ModularBase
     //   ramp's foot at the wall).
     //   A wall between the lanes, a closed side on flight A's inner edge and an end panel under the top landing in
     //   lane B (they close the spaces under the flights), and the upstairs guard: along the half line on the upper floor
-    //   and across lane A at the top landing's edge.
+    //   and across lane A at the top landing's edge. With the outer lining (Lining, below) lane B is x -0.90 .. -0.04
+    //   and the half landing z 1.30 .. 2.00, and the lining closes the outer side and the far end itself.
     // Exterior: Straight(rise, width) is one flight from y 0 to "rise", for the steps from the sea floor up to a Bubble
     // Door (PanelPrefab.BuildSteps); the same box list, so the same collider and plain-model code serves it.
     public class StairsLayout
@@ -67,10 +68,23 @@ namespace AD3D_HabitatSolution.ModularBase
         // one interior layout for everyone who only reads it
         public static StairsLayout Shared => _shared ?? (_shared = Interior());
 
-        public static StairsLayout Interior()
+        // The stairs' own outer lining (kit fix pass after delivery 2): a closed wall Lining thick along the outer side
+        // (x -1.10 .. -0.90, the whole length) and on the far end behind the half landing (z 2.00 .. 2.20, the whole
+        // width), from the lower floor up to the upper floor's level. It closes the spaces under the flights on its own,
+        // whatever the module's walls there are (BuilderSnap.StairsProblem relaxes the lower storey's walls on that),
+        // and narrows lane B to 0.86 m (x -0.90 .. -0.04) and the half landing to 0.70 m (z 1.30 .. 2.00): the
+        // player's capsule is 0.6 across (radius 0.3). The ramps' surfaces are unchanged. Drawn by the kit's MB_Stairs
+        // when it has it (ModuleParts.StairsLined), and by the plain boxes.
+        public const float Lining = 0.20f;
+        public static bool Lined => ModuleParts.StairsLined;
+
+        public static StairsLayout Interior() => Interior(Lined);
+
+        public static StairsLayout Interior(bool lined)
         {
             var l = new StairsLayout();
             float w = LaneWidth, len = HalfLength;
+            float lining = lined ? Lining : 0f;
             float low = D.FloorTop - D.Storey, top = D.FloorTop;
             float zMid = len - HalfLanding, zTop = -len + TopLanding, zStart = -len + Approach;
             float runA = zMid - zStart, runB = zMid - zTop;
@@ -81,13 +95,21 @@ namespace AD3D_HabitatSolution.ModularBase
             l.SlopeDegrees = Mathf.Atan(t) * Mathf.Rad2Deg;
             l.Risers = Mathf.CeilToInt(l.Rise / 0.25f);
             float aIn = Divider, aOut = w - Side;      // lane A, x
-            float bIn = -w, bOut = -Divider;           // lane B, x
+            float bIn = -w + lining, bOut = -Divider;  // lane B, x (narrowed by the lining)
+            float far = len - lining;                  // the half landing's far edge (the end lining's face)
             float landingBottom = top - 2f * D.FloorTop;
 
             l.Ramp("FlightA", aIn, aOut, zStart, low, zMid, mid);
             l.Ramp("FlightB", bIn, bOut, zMid, mid, zTop, top);
-            l.Slab("HalfLanding", PartStairs, -w, aOut, zMid, len, mid - 0.25f, mid, Walkway, true);
+            l.Slab("HalfLanding", PartStairs, bIn, aOut, zMid, far, mid - 0.25f, mid, Walkway, true);
             l.Slab("TopLanding", PartStairs, -w, w, -len, zTop, landingBottom, top, Walkway, true);
+            if (lined)
+            {
+                // the outer side under the top landing's level (beside the top landing its top is the landing's: one
+                // level floor), and the far end across both lanes, its top at the upper floor's level
+                l.Slab("LiningOuter", PartStairs, -w, -w + lining, -len, len, low, top, White, false);
+                l.Slab("LiningEnd", PartStairs, -w + lining, w, far, len, low, top, White, false);
+            }
 
             // the wall between the lanes: under the top landing (beside the approach), then in three steps about 1 m
             // over flight B; lane B closed at the -Z end under the top landing (the space under flight B is shut even
@@ -99,8 +121,8 @@ namespace AD3D_HabitatSolution.ModularBase
             // and the half landing
             l.Stepped("InnerSide", aOut, w, zStart, zMid, low, z => low + (z - zStart) * t, 1.0f);
             l.Slab("InnerSide", PartStairs, aOut, w, zMid, len, low, mid + 1.0f, White, false);
-            l.Pockets.Add(Rect.MinMaxRect(aIn, zStart, aOut, len));
-            l.Pockets.Add(Rect.MinMaxRect(bIn, -len, bOut, len));
+            l.Pockets.Add(Rect.MinMaxRect(aIn, zStart, aOut, far));
+            l.Pockets.Add(Rect.MinMaxRect(bIn, -len, bOut, far));
 
             // upstairs: along the half line (on the upper floor, just outside the opening) from the top landing's
             // edge to the far wall, and across lane A at the top landing's edge

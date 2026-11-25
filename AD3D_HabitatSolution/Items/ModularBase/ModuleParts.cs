@@ -91,6 +91,39 @@ namespace AD3D_HabitatSolution.ModularBase
             }
         }
 
+        // The ceiling's light fixtures and the stairs' outer lining, by kit version (habitat-solution.md, kit section):
+        // delivery 1 had a troffer per quadrant at (+-1.12, +-1.12); delivery 2 one at the middle of each edge (1.10
+        // out, on the half lines) and stairs without a lining; the fix pass after it a square troffer at each quadrant's
+        // centre (+-1.25, +-1.25) and the stairs' own outer lining (0.20 m along the outer side and the far end). The
+        // plain boxes have no fixtures (the lamps then hang over the quadrant centres) and draw the lining.
+        public const int Delivery1RoofTriangles = 1126, Delivery2RoofTriangles = 1306, Delivery2StairsTriangles = 1308;
+        private static bool _fixturesAtEdges, _stairsLined = true;
+        private static float _fixtureOffset = D.HatchOffset;
+        public static bool FixturesAtEdges
+        {
+            get
+            {
+                LoadKit();
+                return _fixturesAtEdges;
+            }
+        }
+        public static float FixtureOffset
+        {
+            get
+            {
+                LoadKit();
+                return _fixtureOffset;
+            }
+        }
+        public static bool StairsLined
+        {
+            get
+            {
+                LoadKit();
+                return _stairsLined;
+            }
+        }
+
         private static Material _navy, _white, _orange, _walkway, _glass, _teal, _plate, _leaf;
 
         // ---------------------------------------------------------------- the kit art
@@ -332,12 +365,59 @@ namespace AD3D_HabitatSolution.ModularBase
                 kinds[name] = kind;
             }
             fix += $"; materials ({copies.Count} copies): {string.Join(", ", kinds.Select(p => $"{p.Key} ({p.Value})").ToArray())}";
-            KitState = $"{KitName} (revision 3 cut) found: {Table.Length - missing.Count} of {Table.Length} table parts" +
+            // which kit version's ceiling fixtures and stairs are in the bundle: the meshes are not readable (no Read/Write
+            // on the FBX), so the version is told by the triangle counts the modeller lists (index counts are readable);
+            // a count that cannot be read keeps today's kit (delivery 2)
+            int roofTris = KitTriangles(Roof), stairsTris = KitTriangles(Stairs);
+            if (roofTris == Delivery1RoofTriangles)
+            {
+                _fixturesAtEdges = false;
+                _fixtureOffset = 1.12f;
+            }
+            else if (roofTris == Delivery2RoofTriangles || roofTris < 0)
+            {
+                _fixturesAtEdges = true;
+                _fixtureOffset = 1.10f;
+            }
+            else
+            {
+                _fixturesAtEdges = false;
+                _fixtureOffset = D.HatchOffset;
+            }
+            _stairsLined = !_parts.ContainsKey(Stairs) || (stairsTris != Delivery2StairsTriangles && stairsTris >= 0);
+            fix += $"; MB_Roof {roofTris} triangles: ceiling fixtures {(_fixturesAtEdges ? "at the edge midpoints" : "at the quadrant centres")}, {_fixtureOffset:0.00} out" +
+                $"; MB_Stairs {(_parts.ContainsKey(Stairs) ? stairsTris + " triangles" : "plain boxes")}: {(_stairsLined ? "with" : "without")} the outer lining";
+            KitState =$"{KitName} (revision 3 cut) found: {Table.Length - missing.Count} of {Table.Length} table parts" +
                 (missing.Count > 0 ? $"; MISSING (plain boxes, or nothing for the parts drawn from the kit only): {string.Join(", ", missing.ToArray())}" : "") +
                 (proposed.Count > 0 ? $"; one-piece parts present: {string.Join(", ", proposed.ToArray())}" : "") +
                 $"; optional and stage 4 parts present: {(optional.Count > 0 ? string.Join(", ", optional.ToArray()) : "none")}" +
                 (plain4.Count > 0 ? $"; stage 4 and 5 parts drawn as plain boxes: {string.Join(", ", plain4.ToArray())}" : "") + $". {fix}";
             ModularBaseSystem.Log("kit: " + KitState);
+        }
+
+        // the triangles of a kit part's meshes, from the sub-meshes' index counts (readable without Read/Write); -1 when
+        // the part is not in the kit or the counts cannot be read
+        private static int KitTriangles(string part)
+        {
+            if (!_parts.TryGetValue(part, out var go))
+                return -1;
+            try
+            {
+                long n = 0;
+                foreach (var filter in go.GetComponentsInChildren<MeshFilter>(true))
+                {
+                    var mesh = filter.sharedMesh;
+                    if (mesh == null)
+                        continue;
+                    for (int i = 0; i < mesh.subMeshCount; i++)
+                        n += mesh.GetIndexCount(i) / 3;
+                }
+                return (int)n;
+            }
+            catch (System.Exception)
+            {
+                return -1;
+            }
         }
 
         // a WARNING appended to the kit line when a part's bounds (module space, after the kit turn) are off what the
