@@ -209,8 +209,10 @@ namespace AD3D_HabitatSolution.ModularBase
         // it its parent and pose. Real once Constructable has told it its state (stateSeen: Builder.TryPlace and
         // Constructable.OnProtoDeserialize both call SetState, hence OnConstructedChanged, after the pose is set), or,
         // for a piece saved under its module (panels, fittings: parentCounts), once it hangs under a parent.
+        // Dock fix pass R3: a piece that never gets SetState (spawned by the console) would stay inert for ever; any
+        // piece with a parent outside loading counts too (a module or a bay then hangs under the streamer's root).
         public static bool PoseIsReal(Component piece, bool stateSeen, bool parentCounts) =>
-            stateSeen || (parentCounts && piece != null && piece.transform.parent != null);
+            stateSeen || (piece != null && piece.transform.parent != null && (parentCounts || !WaitScreen.IsWaiting));
     }
 
     // Sets the borrowed builder icons once the game's sprite atlases have loaded (SpriteManager.hasInitialized).
@@ -368,7 +370,11 @@ namespace AD3D_HabitatSolution.ModularBase
         // The back stops at SlotBack, clear of a Dock Membrane's collar (2.60 out of the module = bay z -2.40); a long
         // vehicle reaches out of the open front.
         public const float SlotMaxHalfWidth = 2.45f, SlotMaxLength = 5.6f, SlotMaxHeight = 5.5f, SlotBack = -2.35f;
-        public const float SlotPostHalf = 1.70f, SlotBetweenPosts = 3.40f;
+        // R1 (dock fix pass): the posts stand only on a slot's OUTER side. A vehicle wider than 2 x SlotPostHalf and
+        // longer than SlotBetweenPosts is parked shifted towards the bay's middle, SlotPostMargin clear of the posts
+        // (less when that would take its inner side past SlotMaxHalfWidth): up to SlotMaxHalfWidth + SlotPostHalf
+        // (4.15 m) wide.
+        public const float SlotPostHalf = 1.70f, SlotBetweenPosts = 3.40f, SlotPostMargin = 0.10f;
         public const float ClampHeadThick = 0.25f, ClampRetracted = 6.20f;
 
         // the player counts as inside a module while his position is in this box (per side: up to the membrane plane,

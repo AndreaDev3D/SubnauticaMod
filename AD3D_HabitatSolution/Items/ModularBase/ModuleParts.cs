@@ -622,8 +622,9 @@ namespace AD3D_HabitatSolution.ModularBase
                     break;
                 }
                 case DockCarriage:
-                    // slot frame: the rail under the roof that the arm runs along (front to back)
-                    mesh.Box(Navy(), new Vector3(0f, (D.BayCarriageBottom + D.BayRoofBottom) / 2f, 0f), new Vector3(0.60f, D.BayRoofBottom - D.BayCarriageBottom, 3.60f));
+                    // slot frame: the rail under the roof that the arm runs along (front to back); 1.2 m wide, so the arm
+                    // also hangs from it over a wide vehicle parked towards the bay's middle (up to 0.48 m off the slot centre)
+                    mesh.Box(Navy(), new Vector3(0f, (D.BayCarriageBottom + D.BayRoofBottom) / 2f, 0f), new Vector3(1.20f, D.BayRoofBottom - D.BayCarriageBottom, 3.60f));
                     break;
                 case DockArm:
                     // pivot at its top (on the carriage's underside): 1 m down; the code scales it to the length it needs

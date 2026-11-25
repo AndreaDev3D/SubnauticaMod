@@ -37,7 +37,8 @@ namespace AD3D_HabitatSolution.ModularBase
         [NonSerialized] public readonly ModuleController[] Back = new ModuleController[2];
 
         public const float CaptureSpeed = 3.0f;     // m/s: faster and the clamp does not take the vehicle
-        public const float PushSpeed = 3.0f, PushMin = 2.0f, PushTime = 1.5f;
+        public const float CaptureAlign = 45f;      // degrees: the most a vehicle may be turned from the slot's line (nose or tail first)
+        public const float PushSpeed = 3.0f, PushMin = 2.0f, PushTime = 4.0f;   // pushed out until clear of the front, at most PushTime s
         public const float VolumeBottom = -0.5f, VolumeTop = 10.5f;   // nothing else in it: the bay, its roof and a storey over it
 
         public enum SlotState { Free, Arriving, Docked, Leaving }
@@ -47,7 +48,8 @@ namespace AD3D_HabitatSolution.ModularBase
             public SlotState State;
             public Vehicle Vehicle;
             public Bounds Size;              // the vehicle's colliders in its own frame
-            public Vector3 ParkLocal;        // the vehicle's origin in the slot frame when parked (turned as the bay)
+            public Vector3 ParkLocal;        // the vehicle's origin in the slot frame when parked
+            public Quaternion ParkTurn = Quaternion.identity;   // its turn in the slot frame: facing out, or nose in (180)
             public Vector3 FromPosition;
             public Quaternion FromRotation;
             public float Started, Duration;
@@ -310,6 +312,9 @@ namespace AD3D_HabitatSolution.ModularBase
         {
             _destroyed = true;
             All.Remove(this);
+            foreach (var s in _slots)
+                if (s.State == SlotState.Arriving && s.Vehicle != null)
+                    Grab(s.Vehicle, false);   // never leave a vehicle held
             HabitatSystem.MarkDirty();
         }
 
@@ -459,7 +464,7 @@ namespace AD3D_HabitatSolution.ModularBase
                         rb.velocity = Vector3.zero;
                         rb.angularVelocity = Vector3.zero;
                     }
-                    else if (s.State == SlotState.Leaving && Time.time < s.LeaveUntil)
+                    else if (s.State == SlotState.Leaving && Time.time < s.LeaveUntil && !ClearOfFront(s))
                     {
                         var forward = transform.forward;
                         float along = Vector3.Dot(rb.velocity, forward);
@@ -487,9 +492,35 @@ namespace AD3D_HabitatSolution.ModularBase
             return null;
         }
 
+        // the leaving vehicle's box is out past the open front (it leaves straight, as it was parked)
+        private bool ClearOfFront(Slot s)
+        {
+            if (s.Vehicle == null)
+                return true;
+            float z = transform.InverseTransformPoint(s.Vehicle.transform.TransformPoint(s.Size.center)).z;
+            return z - s.Size.extents.z > D.BayHalfDepth + 0.3f;
+        }
+
+        // R2: the glide holds the vehicle as a creature's grab does (Vehicle.SetPhysicsGrabbed: kinematic every step,
+        // collision model off); let go when it docks or the capture ends
+        private static void Grab(Vehicle v, bool on)
+        {
+            try
+            {
+                if (v != null)
+                    v.SetPhysicsGrabbed(on);
+            }
+            catch (Exception ex)
+            {
+                ModularBaseSystem.Warn($"Dock Bay: Vehicle.SetPhysicsGrabbed({on}) failed: {ex.Message}");
+            }
+        }
+
         private void SetFree(int i, string why)
         {
             var s = _slots[i];
+            if (s.State == SlotState.Arriving)
+                Grab(s.Vehicle, false);
             ModularBaseSystem.Log($"Dock Bay {Id} slot {i}: free ({why})");
             s.State = SlotState.Free;
             s.Vehicle = null;
@@ -541,8 +572,9 @@ namespace AD3D_HabitatSolution.ModularBase
                     float z = transform.InverseTransformPoint(v.transform.position).z;
                     if (v.docked)
                         SetFree(i, $"the {v.GetName()} was docked somewhere else");
-                    else if (Time.time >= s.LeaveUntil)
-                        SetFree(i, $"the {v.GetName()} left (bay z {z:0.0} m, speed {(v.useRigidbody != null ? v.useRigidbody.velocity.magnitude : 0f):0.0} m/s, piloted {v.GetPilotingMode()})");
+                    else if (Time.time >= s.LeaveUntil || ClearOfFront(s))
+                        SetFree(i, $"the {v.GetName()} left ({(ClearOfFront(s) ? "clear of the front" : "push time over, NOT clear of the front")}, bay z {z:0.0} m, " +
+                            $"speed {(v.useRigidbody != null ? v.useRigidbody.velocity.magnitude : 0f):0.0} m/s, piloted {v.GetPilotingMode()})");
                     break;
                 }
             }
@@ -596,7 +628,13 @@ namespace AD3D_HabitatSolution.ModularBase
                 Say("measure", $"The Dock Bay cannot take the {name}: it has no colliders to measure");
                 return;
             }
-            string misfit = Fit(size, out var park);
+            // R2: parked the way it came in (nose first: nose in; tail first: facing out), so it turns at most CaptureAlign
+            if (!Facing(v.transform.rotation, out bool noseIn, out float off))
+            {
+                Say("line", $"Line up with the slot to dock the {name}: nose or tail towards the habitat (now {off:0} degrees off)");
+                return;
+            }
+            string misfit = Fit(size, i, noseIn, out var park, out var turn);
             if (misfit != null)
             {
                 Say("fit", $"The {name} does not fit a Dock Bay slot: {misfit}");
@@ -612,17 +650,21 @@ namespace AD3D_HabitatSolution.ModularBase
             s.Vehicle = v;
             s.Size = size;
             s.ParkLocal = park;
+            s.ParkTurn = turn;
             s.FromPosition = v.transform.position;
             s.FromRotation = v.transform.rotation;
             s.Started = Time.time;
             var target = Slots[i].TransformPoint(park);
-            s.Duration = Mathf.Clamp(Vector3.Distance(target, s.FromPosition) / 2f + Quaternion.Angle(s.FromRotation, Slots[i].rotation) / 120f, 1.0f, 2.5f);
+            s.Duration = Mathf.Clamp(Vector3.Distance(target, s.FromPosition) / 2f + Quaternion.Angle(s.FromRotation, Slots[i].rotation * turn) / 60f, 1.0f, 2.5f);
             s.Exit = exit;
             s.ExitMembrane = membrane;
             if (ClampColliders[i] != null)
                 ClampColliders[i].enabled = false;
-            ModularBaseSystem.Log($"Dock Bay {Id} slot {i}: capturing the {name} ({v.GetType().Name}) at {speed:0.0} m/s from {s.FromPosition}; colliders {size.size.x:0.00} x {size.size.y:0.00} x {size.size.z:0.00} m " +
-                $"(centre {size.center}); parked at slot {park} over {s.Duration:0.0} s; the player will be let off behind Dock Membrane {membrane.Id} at {exit}");
+            // R2: held kinematic with its collision model off for the glide: no pilot forces, no knocks on the posts
+            Grab(v, true);
+            ModularBaseSystem.Log($"Dock Bay {Id} slot {i}: capturing the {name} ({v.GetType().Name}) at {speed:0.0} m/s from {s.FromPosition}, {off:0} degrees off the slot's line; " +
+                $"colliders {size.size.x:0.00} x {size.size.y:0.00} x {size.size.z:0.00} m (centre {size.center}); parked {(noseIn ? "nose in" : "facing out")} at slot {park} over {s.Duration:0.0} s " +
+                $"(held: kinematic {(rb != null && rb.isKinematic)}); the player will be let off behind Dock Membrane {membrane.Id} at {exit}");
         }
 
         private void MoveArriving(int i)
@@ -634,7 +676,9 @@ namespace AD3D_HabitatSolution.ModularBase
             float t = s.Duration > 0f ? Mathf.Clamp01((Time.time - s.Started) / s.Duration) : 1f;
             float e = t * t * (3f - 2f * t);
             var targetPosition = Slots[i].TransformPoint(s.ParkLocal);
-            v.transform.SetPositionAndRotation(Vector3.Lerp(s.FromPosition, targetPosition, e), Quaternion.Slerp(s.FromRotation, Slots[i].rotation, e));
+            // a straight line inside the slot, turning by the least angle to the pose it came in nearest to (at most
+            // CaptureAlign of yaw, plus levelling)
+            v.transform.SetPositionAndRotation(Vector3.Lerp(s.FromPosition, targetPosition, e), Quaternion.Slerp(s.FromRotation, Slots[i].rotation * s.ParkTurn, e));
             var rb = v.useRigidbody;
             if (rb != null && !rb.isKinematic)
             {
@@ -650,6 +694,7 @@ namespace AD3D_HabitatSolution.ModularBase
             var s = _slots[i];
             var v = s.Vehicle;
             var rb = v.useRigidbody;
+            Grab(v, false);   // before docked = true, which makes it kinematic again and turns the collision model off
             if (rb != null && !rb.isKinematic)
             {
                 rb.velocity = Vector3.zero;
@@ -678,7 +723,7 @@ namespace AD3D_HabitatSolution.ModularBase
             if (atPose)
             {
                 v.transform.localPosition = _slots[i].ParkLocal;
-                v.transform.localRotation = Quaternion.identity;
+                v.transform.localRotation = _slots[i].ParkTurn;
             }
             if (!v.docked)
                 v.docked = true;
@@ -709,7 +754,9 @@ namespace AD3D_HabitatSolution.ModularBase
         {
             var s = _slots[i];
             bool measured = !v.docked && Measure(v, out s.Size);   // docked: its colliders are off (collisionModel)
-            bool fits = measured && Fit(s.Size, out s.ParkLocal) == null;
+            // the way it was parked: its saved turn in the slot (nose in or facing out)
+            bool noseIn = Vector3.Dot(v.transform.localRotation * Vector3.forward, Vector3.forward) < 0f;
+            bool fits = measured && Fit(s.Size, i, noseIn, out s.ParkLocal, out s.ParkTurn) == null;
             var rb = v.useRigidbody;
             if (rb != null && !rb.isKinematic)
             {
@@ -717,13 +764,16 @@ namespace AD3D_HabitatSolution.ModularBase
                 rb.angularVelocity = Vector3.zero;
             }
             if (!fits)
+            {
                 s.ParkLocal = v.transform.localPosition;
+                s.ParkTurn = v.transform.localRotation;
+            }
             Park(i, v, fits);
             s.State = SlotState.Docked;
             s.Vehicle = v;
             if (ClampColliders[i] != null)
                 ClampColliders[i].enabled = true;
-            ModularBaseSystem.Log($"Dock Bay {Id} slot {i}: the {v.GetName()} re-docked ({why}): {(fits ? $"at its parking pose {s.ParkLocal}" : "at its saved pose (not measured)")}, docked {v.docked}, " +
+            ModularBaseSystem.Log($"Dock Bay {Id} slot {i}: the {v.GetName()} re-docked ({why}): {(fits ? $"at its parking pose {s.ParkLocal} {(noseIn ? "nose in" : "facing out")}" : "at its saved pose (not measured)")}, docked {v.docked}, " +
                 $"kinematic {(rb != null && rb.isKinematic)}, piloted {v.GetPilotingMode()}");
         }
 
@@ -800,30 +850,55 @@ namespace AD3D_HabitatSolution.ModularBase
             return 8;
         }
 
-        // Does a vehicle of this size fit a slot? Null when it does, with its origin's place in the slot frame (level,
-        // facing the open front, its lowest point BayClearance over the pad); else what is too big.
-        public static string Fit(Bounds b, out Vector3 park)
+        // Is the vehicle (world turn) lined up with the slots, nose or tail towards the habitat? noseIn: it points into
+        // the bay (came in nose first); off: degrees from the nearer of the two lines.
+        private bool Facing(Quaternion rotation, out bool noseIn, out float off)
+        {
+            var f = Quaternion.Inverse(transform.rotation) * (rotation * Vector3.forward);
+            f.y = 0f;
+            float angle = f.sqrMagnitude > 1e-6f ? Vector3.Angle(f, Vector3.forward) : 0f;
+            noseIn = angle > 90f;
+            off = noseIn ? 180f - angle : angle;
+            return off <= CaptureAlign;
+        }
+
+        // Does a vehicle of this size fit slot i? Null when it does, with its origin's place and turn in the slot frame
+        // (level, facing out or nose in, its lowest point BayClearance over the pad); else what is too big.
+        //
+        // R1: a slot's corner posts stand only on its OUTER side (|x| 1.73 .. 2.50 from the slot centre, at |z| 1.73 ..
+        // 2.50); towards the other slot it is open. A vehicle wider than the gap between the posts (2 x SlotPostHalf)
+        // that is also too long to sit between them (SlotBetweenPosts) is moved towards the bay's middle by the width
+        // it has over SlotPostHalf plus a margin (up to SlotPostMargin), and it fits while its inner side stays within
+        // SlotMaxHalfWidth of the slot centre: two such vehicles side by side still leave a gap.
+        public static string Fit(Bounds b, int slot, bool noseIn, out Vector3 park, out Quaternion turn)
         {
             park = Vector3.zero;
-            float w = b.size.x, h = b.size.y, l = b.size.z;
-            if (b.extents.x > D.SlotMaxHalfWidth)
-                return $"it is {w:0.0} m wide, a slot takes {2f * D.SlotMaxHalfWidth:0.0} m";
+            turn = noseIn ? Quaternion.Euler(0f, 180f, 0f) : Quaternion.identity;
+            float w = b.size.x, h = b.size.y, l = b.size.z, hw = b.extents.x;
             if (h > D.SlotMaxHeight)
                 return $"it is {h:0.0} m high, a slot takes {D.SlotMaxHeight:0.0} m";
-            float zc;
-            if (b.extents.x > D.SlotPostHalf)
+            if (l > D.SlotMaxLength)
+                return $"it is {l:0.0} m long, a slot takes {D.SlotMaxLength:0.0} m";
+            if (hw > D.SlotMaxHalfWidth)
+                return $"it is {w:0.0} m wide, a slot takes {2f * D.SlotMaxHalfWidth:0.0} m";
+            float cx = 0f, zc;
+            if (hw > D.SlotPostHalf && l > D.SlotBetweenPosts)
             {
-                if (l > D.SlotBetweenPosts)
-                    return $"it is {w:0.0} m wide and {l:0.0} m long: wider than {2f * D.SlotPostHalf:0.0} m it must sit between the corner posts, at most {D.SlotBetweenPosts:0.0} m long";
-                zc = 0f;
+                // the widest such vehicle: inner side at SlotMaxHalfWidth with no margin (hw + hw - SlotPostHalf)
+                float widest = D.SlotMaxHalfWidth + D.SlotPostHalf;
+                float margin = Mathf.Min(D.SlotPostMargin, D.SlotMaxHalfWidth + D.SlotPostHalf - 2f * hw);
+                if (margin < 0f)
+                    return $"it is {w:0.0} m wide and {l:0.0} m long: longer than {D.SlotBetweenPosts:0.0} m (the room between the corner posts), a slot takes at most {widest:0.00} m of width";
+                float shift = hw - D.SlotPostHalf + margin;
+                cx = D.SlotX[slot] < 0f ? shift : -shift;   // towards the bay's middle (x 0)
             }
+            if (hw > D.SlotPostHalf && l <= D.SlotBetweenPosts)
+                zc = 0f;   // between the corner posts
             else
-            {
-                if (l > D.SlotMaxLength)
-                    return $"it is {l:0.0} m long, a slot takes {D.SlotMaxLength:0.0} m";
                 zc = l / 2f <= -D.SlotBack ? 0f : D.SlotBack + l / 2f;
-            }
-            park = new Vector3(-b.center.x, D.BayPadTop + D.BayClearance - b.min.y, zc - b.center.z);
+            // the box's centre at (cx, ., zc) in the slot frame, its bottom BayClearance over the pad
+            var c = turn * b.center;
+            park = new Vector3(cx - c.x, D.BayPadTop + D.BayClearance - b.min.y, zc - c.z);
             return null;
         }
 
@@ -968,7 +1043,7 @@ namespace AD3D_HabitatSolution.ModularBase
                     continue;
                 if (camera == null)
                     return i;
-                var c = Slots[i].TransformPoint(s.ParkLocal + s.Size.center);
+                var c = Slots[i].TransformPoint(s.ParkLocal + s.ParkTurn * s.Size.center);
                 float d = Vector3.Dot(camera.transform.forward, (c - camera.transform.position).normalized);
                 if (d > bestDot)
                 {
@@ -985,12 +1060,10 @@ namespace AD3D_HabitatSolution.ModularBase
             if (reticle == null || !IsFinished)
                 return;
             var s = i >= 0 && i < 2 ? _slots[i] : null;
+            // R4: nothing at all without a docked vehicle (the membrane is looked at whenever the player walks by it,
+            // and the builder shows its own text there)
             if (s == null || s.State != SlotState.Docked || s.Vehicle == null)
-            {
-                reticle.SetText(HandReticle.TextType.Hand, "Dock Bay: no vehicle docked", false);
-                reticle.SetText(HandReticle.TextType.HandSubscript, string.Empty, false);
                 return;
-            }
             reticle.SetText(HandReticle.TextType.Hand, $"Board the {s.Vehicle.GetName()}", false, GameInput.Button.LeftHand);
             reticle.SetText(HandReticle.TextType.HandSubscript, Status(s.Vehicle), false);
             reticle.SetIcon(HandReticle.IconType.Hand, 1f);
@@ -1019,9 +1092,10 @@ namespace AD3D_HabitatSolution.ModularBase
                 var xz = Vector2.zero;
                 if ((s.State == SlotState.Arriving || s.State == SlotState.Docked) && s.Vehicle != null)
                 {
-                    // onto the vehicle's top, over its middle (its parking pose)
+                    // onto the vehicle's top, over its middle (its parking pose, shifted and turned)
+                    var middle = s.ParkLocal + s.ParkTurn * s.Size.center;
                     y = Mathf.Min(D.BayCarriageBottom - 0.05f, s.ParkLocal.y + s.Size.max.y + D.ClampHeadThick);
-                    xz = new Vector2(s.ParkLocal.x + s.Size.center.x, s.ParkLocal.z + s.Size.center.z);
+                    xz = new Vector2(middle.x, middle.z);
                 }
                 float step = 2f * Time.deltaTime;
                 s.ClampY = Mathf.MoveTowards(s.ClampY, y, step);
