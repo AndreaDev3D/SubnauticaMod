@@ -113,8 +113,14 @@ namespace AD3D_HabitatSolution.ModularBase
             // kit detail pass, delivery 2, optional: the saddles at an Open side's post ends (kit only, no collider)
             var saddleL = new GameObject[4];
             var saddleR = new GameObject[4];
+            // kit last pass, optional: the sleeve round a post's storey joint (z 3.20 .. 3.80) where the ceiling beside
+            // it is open (kit only, no collider)
+            var sleeves = new GameObject[4];
             for (int i = 0; i < 4; i++)
             {
+                sleeves[i] = ModuleParts.HasArt(ModuleParts.PostSleeve) ? ModuleParts.Create(ModuleParts.PostSleeve, model, i, out _) : null;
+                if (sleeves[i] != null)
+                    sleeves[i].SetActive(false);
                 if (hasPostUpper)
                 {
                     postsUpper[i] = ModuleParts.Create(ModuleParts.PostUpper, model, i, out _);
@@ -255,6 +261,7 @@ namespace AD3D_HabitatSolution.ModularBase
             controller.SaddleR = saddleR;
             controller.Seals = seals;
             controller.Collars = collars;
+            controller.Sleeves = sleeves;
             controller.PostsUpper = postsUpper;
             controller.FloorQuarters = floorQuarters;
             controller.RoofQuarters = roofQuarters;

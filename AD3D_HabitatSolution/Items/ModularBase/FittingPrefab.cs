@@ -18,6 +18,7 @@ namespace AD3D_HabitatSolution.ModularBase
     {
         // the Ladder Hatch's square frame and its edge pivots (FittingController.ShowEdge finds them by these names)
         public const string LadderSquare = "LadderSquare", LadderTurn = "LadderTurn";
+        public const string HatchArt = "HatchArt";   // the holders of MB_FloorHatch and MB_RoofHatch (FittingController.ShowEdge)
         public const string StairsArt = "StairsArt";   // the Stairs' art, mirrored in X for one hand (FittingController.ShowStairs)
         public const string StairsAim = "StairsAim", StairsAimMirror = "StairsAimMirror";   // the aim targets of each hand
         private const float AimProud = 0.05f;
@@ -114,14 +115,15 @@ namespace AD3D_HabitatSolution.ModularBase
                     var art = new GameObject("Art").transform;
                     art.SetParent(square, false);
                     controller.Art = art.gameObject;
-                    ModuleParts.Create(ModuleParts.FloorHatch, art, -1, out _);
+                    // the hatch floor and roof under holders FittingController.ShowEdge mirrors in quadrants 1 and 3
+                    ModuleParts.Create(ModuleParts.FloorHatch, art, -1, out _).name = HatchArt;
                     var ladderTurn = Pivot(art, c);
                     var ladder = ModuleParts.Create(ModuleParts.Ladder, ladderTurn, -1, out _);
                     ladder.transform.localPosition = -c;
                     var lower = new GameObject("LowerModule").transform;
                     lower.SetParent(art, false);
                     lower.localPosition = new Vector3(0f, -D.Storey, 0f);
-                    ModuleParts.Create(ModuleParts.RoofHatch, lower, -1, out _);
+                    ModuleParts.Create(ModuleParts.RoofHatch, lower, -1, out _).name = HatchArt;
                     // the ladder to click (and to aim the builder at): a thin box round the ladder itself, on the opening's
                     // edge, from the lower floor to 1.2 m over the upper one; the rest of the shaft stays clear
                     var useTurn = Pivot(square, c);

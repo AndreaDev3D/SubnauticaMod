@@ -141,7 +141,13 @@ namespace AD3D_HabitatSolution.ModularBase
 
         // A Ladder Hatch's model (or the builder's ghost copy of it) drawn for this edge: the model turned back by the
         // small angle, the ladder and its use trigger turned about the opening's centre
-        public static void ShowEdge(Transform model, int edge)
+        // Kit last pass: in quadrants 1 and 3 the hatch floor and roof (only those: not the ladder, its use trigger or
+        // the colliders) are mirrored across the quadrant frame's diagonal (x <-> z) instead of standing a quarter turn
+        // off, so the floor's hexagons and the ceiling's oblong fixtures run as in the other modules (the module frame
+        // then sees quadrant 0's art mirrored in z, or in x, as ModulePrefab's quarters). The opening is centred on
+        // that diagonal and both parts are symmetric across it (checked on the kit: the hatch floor exactly, the hatch
+        // roof but for its fixtures), so the opening, its hazard rim and the ladder's four edges stay where they were.
+        public static void ShowEdge(Transform model, int edge, int quadrant)
         {
             if (model == null)
                 return;
@@ -149,9 +155,18 @@ namespace AD3D_HabitatSolution.ModularBase
             if (square == null)
                 return;
             square.localRotation = Quaternion.Euler(0f, -EdgeStep * edge, 0f);
-            foreach (var pivot in square.GetComponentsInChildren<Transform>(true))
-                if (pivot.name == FittingPrefab.LadderTurn)
-                    pivot.localRotation = D.SideRotation(edge);
+            bool swap = quadrant == 1 || quadrant == 3;
+            foreach (var t in square.GetComponentsInChildren<Transform>(true))
+            {
+                if (t.name == FittingPrefab.LadderTurn)
+                    t.localRotation = D.SideRotation(edge);
+                else if (t.name == FittingPrefab.HatchArt)
+                {
+                    // x <-> z: a quarter turn of a copy mirrored in x
+                    t.localRotation = swap ? Quaternion.Euler(0f, 90f, 0f) : Quaternion.identity;
+                    t.localScale = swap ? new Vector3(-1f, 1f, 1f) : Vector3.one;
+                }
+            }
         }
 
         public string Slot
@@ -325,8 +340,8 @@ namespace AD3D_HabitatSolution.ModularBase
             // and after loading a half-built piece; fix pass A1, B10). Cheap, so always.
             if (Kind == FittingKind.Ladder)
             {
-                ShowEdge(Model, edge);
-                ShowEdge(BuildCopy, edge);
+                ShowEdge(Model, edge, side);
+                ShowEdge(BuildCopy, edge, side);
             }
             if (Kind == FittingKind.Stairs)
             {

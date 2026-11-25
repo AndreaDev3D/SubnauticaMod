@@ -944,7 +944,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 PlaceRotation = FittingController.LadderRotation(upper.transform.rotation, q, edge);
                 var ghost = Builder.GetGhostModel();
                 if (ghost != null)
-                    FittingController.ShowEdge(ghost.transform, edge);
+                    FittingController.ShowEdge(ghost.transform, edge, q);
                 LastResult = $"ladder: upper module {upper.Id} quadrant {q} edge {edge}" + (pick >= 0 && pick != quadrants[0] ? $" (aimed at {quadrants[0]}: {first})" : "");
                 if (pick < 0)
                     return Refuse(first + " (no other quarter of this floor can take the opening either)", out reason);

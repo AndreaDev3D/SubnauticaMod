@@ -55,7 +55,11 @@ namespace AD3D_HabitatSolution.ModularBase
         // lower module's space, side 0's half), drawn with the stairs; the kit having it is what says the stairs are
         // the LINED ones (StairsLayout.Interior(true)); kit only
         public const string StairsLining = "MB_StairsLining";
-        public static readonly string[] Optional = { PostUpper, JointSaddleL, JointSaddleR, StairsLining };
+        // kit last pass: the sleeve round a corner post's storey joint (the lower post's cap, the collar, the upper post's
+        // base) seen from a room whose ceiling quarter at that corner is open (an Open Floor gallery above); a corner
+        // part like MB_StoreyCollar (Blender -X -Y corner), owned by the lower module, z 3.20 .. 3.80; kit only
+        public const string PostSleeve = "MB_PostSleeve";
+        public static readonly string[] Optional = { PostUpper, JointSaddleL, JointSaddleR, StairsLining, PostSleeve };
         // stage 4, proposed (stage4-report.md): drawn from the kit when it has them, else plain boxes; not counted as
         // missing table parts until the kit that brings them makes them table parts
         public const string FloorQuarter = "MB_FloorQuarter", RoofQuarter = "MB_RoofQuarter", FloorCut = "MB_FloorCut";
@@ -345,6 +349,16 @@ namespace AD3D_HabitatSolution.ModularBase
             ExpectBounds(Stairs, new Vector3(-2.20f, 0.297f, -0.07f), new Vector3(1.995f, 4.809f, 1.995f), ref fix);
             ExpectBounds(StairsGuard, new Vector3(-1.3428f, 3.798f, -0.085f), new Vector3(2.20f, 4.922f, 1.04f), ref fix);
             ExpectBounds(StairsLining, new Vector3(-1.805f, 0.297f, -0.07f), new Vector3(2.266f, 4.721f, 2.196f), ref fix);
+            // the post sleeve (kit last pass, not delivered yet): only loosely, at the corner-0 column (+x +z in module
+            // space) between the lower ceiling and the upper floor's top, until the modeller's numbers are in
+            if (_parts.TryGetValue(PostSleeve, out var sleeve) && TryBounds(sleeve, out var sleeveBounds))
+            {
+                var lo = Vector3.Min(_fix * sleeveBounds.min, _fix * sleeveBounds.max);
+                var hi = Vector3.Max(_fix * sleeveBounds.min, _fix * sleeveBounds.max);
+                fix += $"; {PostSleeve} spans {lo} .. {hi}";
+                if (lo.x < 1.5f || lo.z < 1.5f || hi.x > 2.55f || hi.z > 2.55f || lo.y < D.Ceiling - 0.15f || hi.y > D.Storey + D.FloorTop + 0.15f)
+                    fix += $" -- WARNING: expected at the corner column (x and z 1.5 .. 2.55), y {D.Ceiling:0.00} .. {D.Storey + D.FloorTop:0.00}";
+            }
             // the joint saddles (delivery 2), side 0: L at the +x end (Blender -X), R at the -x end, 70 mm wide
             ExpectBounds(JointSaddleL, new Vector3(1.93f, 0.2945f, 2.39f), new Vector3(2.00f, 3.2055f, 2.50f), ref fix);
             ExpectBounds(JointSaddleR, new Vector3(-2.00f, 0.2945f, 2.39f), new Vector3(-1.93f, 3.2055f, 2.50f), ref fix);

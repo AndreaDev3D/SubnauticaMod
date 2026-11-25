@@ -36,6 +36,7 @@ namespace AD3D_HabitatSolution.ModularBase
         public GameObject[] Seals;                               // per side, MB_StoreySeal: a walled side under a stacked module (kit 3.1 only)
         public GameObject[] Collars;                             // per corner, MB_StoreyCollar: a cap under a stacked post (kit 3.1 only)
         public GameObject[] PostsUpper;                          // per corner, MB_PostUpper: a post on the post below (optional, kit only)
+        public GameObject[] Sleeves;                             // per corner, MB_PostSleeve: a post's storey joint beside an open ceiling quarter (optional, kit only)
         // stage 4, a partly open floor (SlabState.Partial): per quadrant the floor and the ceiling of a closed quarter,
         // the caps on an open quarter's cut edges (4 per quadrant: its +X and +Z half-line edges in quadrant 0's frame,
         // then the lips on its two outer sides where they are shared), the trims on its walled outer sides (2 per
@@ -535,6 +536,17 @@ namespace AD3D_HabitatSolution.ModularBase
                 Show(At(Seals, s), finished && Above != null && (!open || UpperWalledOver(s)));
                 Show(At(PlatesOutside, s), state == SideState.Solid || state == SideState.Window || state == SideState.Door);
             }
+            // kit last pass: the corners a lined stair's lining stands at (both ends of its outer side): it brings its own
+            // sleeve round the post's storey joint there
+            var linedCorner = new bool[4];
+            if (finished && Above != null && StairsLayout.Lined)
+                foreach (var f in Above.FloorFittings)
+                {
+                    if (f == null || f.Kind != FittingKind.Stairs || !f.IsFinished || f.Side < 0 || f.Module == null)
+                        continue;
+                    int s = SideToward(f.Module.transform.TransformPoint(D.SideDir[f.Side] * D.Half));
+                    linedCorner[s] = linedCorner[(s + 3) % 4] = true;   // corner s (sides s, s + 1) and corner s - 1
+                }
             for (int k = 0; k < 4; k++)
             {
                 bool post = !finished || CornerPost[k];
@@ -558,6 +570,11 @@ namespace AD3D_HabitatSolution.ModularBase
                     Show(At(StubHigh, k), high);
                 // kit 3.1: the collar round the cap where a stacked post stands on it (this corner's post, or its high stub)
                 Show(At(Collars, k), postOnTop && (post || high || (!split && !post && !floorOpen)));
+                // kit last pass: the sleeve round this corner post's storey joint (3.20 .. 3.80) where the ceiling
+                // quarter at the corner is open to the module on top (an Open Floor gallery), so the cap, the collar and
+                // the upper post's base are not seen from the room; not where a lined stair's lining has its own
+                bool cornerOpenUp = roofOpen || (finished && RoofState == SlabState.Partial && RoofOpenQ[(k + 2) % 4]);
+                Show(At(Sleeves, k), finished && CornerPost[k] && Above != null && cornerOpenUp && !linedCorner[k]);
             }
             // the floor and the roof: drawn by the Ladder Hatch (with its opening) while one exists, gone where Open
             // Floors and Stairs open them (per quarter, stage 4); with no module below (left floating) the module draws
