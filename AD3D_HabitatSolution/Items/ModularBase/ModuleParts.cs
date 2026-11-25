@@ -127,6 +127,20 @@ namespace AD3D_HabitatSolution.ModularBase
                 return _stairsLined;
             }
         }
+        // Kit last pass: four EMPTIES MB_Fixture_0 .. MB_Fixture_3 under MB_Root at the ceiling fixtures' centres (z at
+        // the Louvre face). When the kit has all four, the lamps hang under them: each counted to the quadrant its
+        // position lies in (not its index). Empties are not parts: never in _parts, never reported missing; a kit
+        // without them falls back to the lining part, then the roof's triangle count.
+        public const string FixtureMarker = "MB_Fixture_";
+        private static Vector3[] _fixtureSpots;   // module space, by quadrant; null when the kit has no (complete) set
+        public static Vector3[] FixtureSpots
+        {
+            get
+            {
+                LoadKit();
+                return _fixtureSpots;
+            }
+        }
 
         private static Material _navy, _white, _orange, _walkway, _glass, _teal, _plate, _leaf;
 
@@ -400,6 +414,8 @@ namespace AD3D_HabitatSolution.ModularBase
                 _fixturesAtEdges = false;
                 _fixtureOffset = D.HatchOffset;
             }
+            // the kit's fixture empties, when it has them, say where the fixtures are outright (above is the fallback)
+            string fixtures = FixtureMarkers();
             // the stairs are the LINED ones only when the kit has the MB_StairsLining part (review fix R1: the plain boxes
             // and every kit before the fix pass are today's unlined stairs, so stairs already built never change under a
             // player). A triangle count is NOT used to tell: Unity's importer may count a few triangles differently
@@ -415,7 +431,8 @@ namespace AD3D_HabitatSolution.ModularBase
                 _stairsLined = false;
                 lining = _parts.ContainsKey(Stairs) ? $"not lined (MB_Stairs {stairsTris} triangles, no MB_StairsLining)" : "not lined (plain boxes)";
             }
-            fix += $"; MB_Roof {roofTris} triangles{(_parts.ContainsKey(StairsLining) ? " (kit with MB_StairsLining)" : "")}: ceiling fixtures {(_fixturesAtEdges ? "at the edge midpoints" : "at the quadrant centres")}, {_fixtureOffset:0.00} out" +
+            fix += (_fixtureSpots != null ? $"; ceiling fixtures {fixtures}" :
+                $"; MB_Roof {roofTris} triangles{(_parts.ContainsKey(StairsLining) ? " (kit with MB_StairsLining)" : "")}: ceiling fixtures {(_fixturesAtEdges ? "at the edge midpoints" : "at the quadrant centres")}, {_fixtureOffset:0.00} out{fixtures}") +
                 $"; stairs {lining}";
             KitState =$"{KitName} (revision 3 cut) found: {Table.Length - missing.Count} of {Table.Length} table parts" +
                 (missing.Count > 0 ? $"; MISSING (plain boxes, or nothing for the parts drawn from the kit only): {string.Join(", ", missing.ToArray())}" : "") +
@@ -423,6 +440,48 @@ namespace AD3D_HabitatSolution.ModularBase
                 $"; optional and stage 4 parts present: {(optional.Count > 0 ? string.Join(", ", optional.ToArray()) : "none")}" +
                 (plain4.Count > 0 ? $"; stage 4 and 5 parts drawn as plain boxes: {string.Join(", ", plain4.ToArray())}" : "") + $". {fix}";
             ModularBaseSystem.Log("kit: " + KitState);
+        }
+
+        // The fixture empties MB_Fixture_0 .. 3 (kit last pass): their module-space positions by quadrant into
+        // _fixtureSpots when all four are there, one per quadrant; returns what the log says about them ("" when the kit
+        // has none). Only a transform is read: an empty imports as a bare GameObject, which no part list names.
+        private static string FixtureMarkers()
+        {
+            _fixtureSpots = null;
+            var spots = new Vector3[4];
+            var taken = new bool[4];
+            int found = 0;
+            var problems = new List<string>();
+            for (int i = 0; i < 4; i++)
+            {
+                var t = FindDeep(_kit.transform, FixtureMarker + i);
+                if (t == null)
+                    continue;
+                var p = _fix * (Vector3)KitLocal(t).GetColumn(3);
+                int q = D.QuadrantOf(p);
+                if (taken[q])
+                {
+                    problems.Add($"{t.name} at {p} is in quadrant {q} again");
+                    continue;
+                }
+                if (p.y < D.Ceiling - 0.3f || p.y > D.Ceiling + 0.1f || Mathf.Abs(p.x) > D.WallInner || Mathf.Abs(p.z) > D.WallInner)
+                    problems.Add($"{t.name} at {p} is not at the ceiling inside the room");
+                taken[q] = true;
+                spots[q] = p;
+                found++;
+            }
+            if (found == 0 && problems.Count == 0)
+                return "";
+            if (found == 4)
+            {
+                _fixtureSpots = spots;
+                _fixturesAtEdges = false;
+                _fixtureOffset = (Mathf.Abs(spots[0].x) + Mathf.Abs(spots[0].z)) / 2f;
+            }
+            string where = string.Join(", ", Enumerable.Range(0, 4).Where(q => taken[q]).Select(q => $"quadrant {q} {spots[q]}").ToArray());
+            return found == 4
+                ? $"from the kit's {FixtureMarker}0..3 empties: {where}" + (problems.Count > 0 ? $" -- WARNING: {string.Join("; ", problems.ToArray())}" : "")
+                : $" -- WARNING: only {found} of the 4 {FixtureMarker}0..3 empties ({where}{(problems.Count > 0 ? "; " + string.Join("; ", problems.ToArray()) : "")}): the lamps keep the fallback";
         }
 
         // the triangles of a kit part's meshes, from the sub-meshes' index counts (readable without Read/Write); -1 when

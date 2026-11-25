@@ -701,53 +701,48 @@ namespace AD3D_HabitatSolution.ModularBase
             return !(FloorState == SlabState.Partial && FloorOpenQ[q]) && !(RoofState == SlabState.Partial && RoofOpenQ[q]);
         }
 
-        // The two point lights under two of the ceiling's four light fixtures (ModulePrefab.FixturePosition, by kit
-        // version). Quadrant layout (the fix pass after delivery 2): fixture q is quadrant q's, gone where that roof
+        // The point lamps, one under each of the ceiling's four light fixtures (ModulePrefab.FixturePosition: the kit's
+        // fixture empties, else by kit version). Quadrant layout: fixture q is quadrant q's, gone where that roof
         // quarter is open or the Ladder Hatch sits in it. Edge layout (delivery 2): a fixture is whole where the
         // ceiling quarters on both sides of it are closed, and half where only one is (a roof quarter carries the
-        // fixture's half on its edge: the lamp then goes under that half); none under an open quarter pair. The lamps
-        // take an opposite pair (fixtures 0 and 2, or 1 and 3), the one with more fixture left; a lamp of that pair with
-        // none left goes under the best other fixture. A wholly open roof keeps the first pair (the tall room's middle
-        // height, as before).
+        // fixture's half on its edge: the lamp then goes under that half); none under an open quarter pair. A lamp with
+        // no fixture left is off and the others share the module's light (HabitatLighting.ApplyTo); with none left at
+        // all every lamp stays on (a wholly open roof: the tall room's middle height, as before).
         private void PlaceLights(bool roofPartial)
         {
             if (Lights == null)
                 return;
             bool hatch = !ModuleParts.FixturesAtEdges && RoofState == SlabState.Hatch && RoofQuadrant >= 0;
-            var score = new int[4];
+            var on = new bool[4];
             var at = new Vector3[4];
+            bool any = false;
             for (int f = 0; f < 4; f++)
             {
                 at[f] = ModulePrefab.FixturePosition(f, -1);
                 ModulePrefab.FixtureQuadrants(f, out int qa, out int qb);
                 bool a = !(roofPartial && RoofOpenQ[qa]) && !(hatch && RoofQuadrant == qa);
                 bool b = !(roofPartial && RoofOpenQ[qb]) && !(hatch && RoofQuadrant == qb);
-                score[f] = (a ? 1 : 0) + (b ? 1 : 0);
+                on[f] = a || b;
+                any |= on[f];
                 if (a != b)
                     at[f] = ModulePrefab.FixturePosition(f, a ? qa : qb);
             }
-            // the pair with more fixture left; on a tie the one with a fixture over both lamps (a stair's open half
-            // leaves one whole and one gone, or two halves)
-            int s02 = score[0] + score[2], s13 = score[1] + score[3];
-            int first = s13 > s02 || (s13 == s02 && Mathf.Min(score[1], score[3]) > Mathf.Min(score[0], score[2])) ? 1 : 0;
-            var pick = new[] { first, first + 2 };
-            for (int i = 0; i < 2; i++)
-                if (score[pick[i]] == 0)
-                {
-                    int best = -1;
-                    for (int f = 0; f < 4; f++)
-                        if (f != pick[0] && f != pick[1] && score[f] > 0 && (best < 0 || score[f] > score[best]))
-                            best = f;
-                    if (best >= 0)
-                        pick[i] = best;
-                }
             var t = Lights.transform;
-            for (int i = 0; i < t.childCount && i < 2; i++)
+            bool changed = false;
+            for (int i = 0; i < t.childCount && i < 4; i++)
             {
                 var light = t.GetChild(i);
-                if ((light.localPosition - at[pick[i]]).sqrMagnitude > 0.0001f)
-                    light.localPosition = at[pick[i]];
+                if ((light.localPosition - at[i]).sqrMagnitude > 0.0001f)
+                    light.localPosition = at[i];
+                bool show = on[i] || !any;
+                if (light.gameObject.activeSelf != show)
+                {
+                    light.gameObject.SetActive(show);
+                    changed = true;
+                }
             }
+            if (changed)
+                HabitatLighting.ApplyTo(this);
         }
 
         // Is the corner of the module on top that stands over this module's corner k a full post? Found by position,

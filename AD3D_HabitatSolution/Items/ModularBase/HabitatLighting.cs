@@ -20,6 +20,13 @@ namespace AD3D_HabitatSolution.ModularBase
         // stage 3: lights 1.1, range 4.5, colour (1, 0.94, 0.85); the sky as the game made it; glow as ApplySNShaders set it
         public const float StageThreeLight = 1.1f;
         public const float LightRange = 4.5f;
+        // Art review (kit last pass): a lamp under each of the four fixtures instead of two under fixtures 0 and 2, the
+        // module's total kept: the lit lamps share what two lamps at StageThreeLight x the room light gave (at 50 %:
+        // 2 x 0.55 = four x 0.275), so the room is as bright on average and the ceiling and walls more even. A lamp
+        // under an open roof quarter (or the hatch) is off and the others take its share.
+        public const int LampsPerModule = 4;
+        private const float LampsTotal = 2f;
+        public static float LampIntensity(int lit) => StageThreeLight * RoomFactor * LampsTotal / Mathf.Max(1, lit);
 
         private static Sky _sky;
         private static float _skyMaster = 1f, _skyDiff = 1f, _skySpec = 1f;
@@ -88,7 +95,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 foreach (var m in ModuleController.All)
                     if (m != null)
                         ApplyTo(m);
-                ModularBaseSystem.Log($"light: room light {room} % (lights {StageThreeLight * RoomFactor:0.##}, sky master {_skyMaster * RoomFactor:0.###}), " +
+                ModularBaseSystem.Log($"light: room light {room} % ({LampsPerModule} lamps a module at {LampIntensity(LampsPerModule):0.###}, sky master {_skyMaster * RoomFactor:0.###}), " +
                     $"strip glow {glow} %{(first ? "" : " (changed in the options)")}");
             }
             // once a frame (Tick runs from every finished module): fade the sky towards the player's habitat's power
@@ -114,13 +121,19 @@ namespace AD3D_HabitatSolution.ModularBase
             }
         }
 
-        // the module's two ceiling lights: warm, at the room light setting
+        // the module's ceiling lamps: warm, at the room light setting, the module's total shared by the lamps left on
+        // (ModuleController.PlaceLights turns off the ones under no fixture)
         public static void ApplyTo(ModuleController m)
         {
             if (m == null || m.Lights == null)
                 return;
-            float intensity = StageThreeLight * RoomFactor;
-            foreach (var light in m.Lights.GetComponentsInChildren<Light>(true))
+            var lights = m.Lights.GetComponentsInChildren<Light>(true);
+            int lit = 0;
+            foreach (var light in lights)
+                if (light.gameObject.activeSelf)
+                    lit++;
+            float intensity = LampIntensity(lit);
+            foreach (var light in lights)
             {
                 light.intensity = intensity;
                 light.range = LightRange;

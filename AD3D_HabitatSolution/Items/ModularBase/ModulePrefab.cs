@@ -17,7 +17,7 @@ namespace AD3D_HabitatSolution.ModularBase
     //                     the control plates (the module's only colliders)
     //     BuildTarget     a trigger on the Useable layer covering the cell, live only while the module is unfinished,
     //                     so the builder can aim at it (also from inside the neighbour it is built against)
-    //     Lights          two point lights under two of the ceiling's four fixtures, on while the habitat has power
+    //     Lights          a point light under each of the ceiling's four fixtures, on while the habitat has power
     //     PowerPool       HabitatPowerPool: the other modules' generators, as one inbound source of this relay
     //     InsideSpawn     RespawnPoint
     //   (at run time: WaterClip, and an unparented HabitatShell with every wall the player touches)
@@ -41,8 +41,13 @@ namespace AD3D_HabitatSolution.ModularBase
         // A lamp hangs 0.30 under the ceiling, under the fixture's middle, or (edge layout) under the middle of its half
         // in quadrant "half" (ModuleController.PlaceLights).
         public const float FixtureHalfMiddle = 0.26f, LampDrop = 0.30f;
+        // Kit last pass: with the kit's fixture empties (ModuleParts.FixtureSpots, by quadrant) fixture f is quadrant
+        // f's and the lamp hangs LampDrop under its empty (the Louvre face).
         public static Vector3 FixturePosition(int fixture, int half)
         {
+            var spots = ModuleParts.FixtureSpots;
+            if (spots != null)
+                return spots[fixture % 4] + Vector3.down * LampDrop;
             if (!ModuleParts.FixturesAtEdges)
                 return D.HatchCentre(fixture % 4) * (ModuleParts.FixtureOffset / D.HatchOffset) + Vector3.up * (D.Ceiling - LampDrop);
             var dir = D.SideDir[fixture % 4];
@@ -172,13 +177,14 @@ namespace AD3D_HabitatSolution.ModularBase
             var guard = buildTarget.gameObject.AddComponent<BuildGuard>();   // a child: SetState(false) leaves it running
 
             var lights = Child(root.transform, "Lights");
-            foreach (int f in new[] { 0, 2 })
+            // one lamp under each fixture (art review: was two, under fixtures 0 and 2); lamp f is fixture f's
+            for (int f = 0; f < HabitatLighting.LampsPerModule; f++)
             {
-                var light = Child(lights, "Light").gameObject.AddComponent<Light>();
+                var light = Child(lights, $"Light{f}").gameObject.AddComponent<Light>();
                 light.transform.localPosition = FixturePosition(f, -1);   // under a fixture; moved by ModuleController.PlaceLights
                 light.type = LightType.Point;
                 light.range = HabitatLighting.LightRange;
-                light.intensity = HabitatLighting.StageThreeLight * HabitatLighting.RoomFactor;   // set live by HabitatLighting
+                light.intensity = HabitatLighting.LampIntensity(HabitatLighting.LampsPerModule);   // set live by HabitatLighting
                 light.color = D.LightColor;
                 light.shadows = LightShadows.None;
             }
@@ -304,17 +310,11 @@ namespace AD3D_HabitatSolution.ModularBase
                 // symmetric about its edges (pointy-top rows, a hexagon centred on each edge), so a mirrored quarter
                 // shows the same field as MB_Floor; quadrant 2's half turn is both mirrors at once. The quarter's
                 // own lines are symmetric about its diagonal (only the 11 mm half-line strips overlap the other way).
-                // A negative scale flips the culling with it, as the trim halves below.
-                if (q % 2 == 1)
-                {
-                    var mirrored = ModuleParts.Create(ModuleParts.FloorQuarter, model, -1, out _);
-                    mirrored.name = $"{ModuleParts.FloorQuarter}_{q}";
-                    mirrored.transform.localScale = q == 1 ? new Vector3(1f, 1f, -1f) : new Vector3(-1f, 1f, 1f);
-                    floorQuarters[q] = Hidden(mirrored);
-                }
-                else
-                    floorQuarters[q] = Hidden(ModuleParts.Create(ModuleParts.FloorQuarter, model, q, out _));
-                roofQuarters[q] = Hidden(ModuleParts.Create(ModuleParts.RoofQuarter, model, q, out _));
+                // A negative scale flips the culling with it, as the trim halves below. Kit last pass: the roof quarters
+                // the same way, so the oblong fixtures (all along Blender X in MB_Roof) stay parallel in a partly open
+                // ceiling; the roof quarter's lid is never seen (the floor quarter above covers it).
+                floorQuarters[q] = Hidden(Quarter(ModuleParts.FloorQuarter, model, q));
+                roofQuarters[q] = Hidden(Quarter(ModuleParts.RoofQuarter, model, q));
                 for (int j = 0; j < 4; j++)
                 {
                     var holder = Child(model, $"FloorCut_{q}_{j}");
@@ -344,6 +344,19 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             for (int s = 0; s < 4; s++)
                 openTrims[s] = Hidden(ModuleParts.Create(ModuleParts.OpenFloorTrim, model, s, out _));
+        }
+
+        // a quarter part (modelled in quadrant 0) placed in quadrant q: quadrant 2 turned a half turn, quadrants 1 and 3
+        // mirrored in z and in x (never a quarter turn: the floor's hexagons and the roof's oblong fixtures keep their
+        // direction)
+        private static GameObject Quarter(string part, Transform model, int q)
+        {
+            if (q % 2 == 0)
+                return ModuleParts.Create(part, model, q, out _);
+            var mirrored = ModuleParts.Create(part, model, -1, out _);
+            mirrored.name = $"{part}_{q}";
+            mirrored.transform.localScale = q == 1 ? new Vector3(1f, 1f, -1f) : new Vector3(-1f, 1f, 1f);
+            return mirrored;
         }
 
         private static GameObject Hidden(GameObject go)
