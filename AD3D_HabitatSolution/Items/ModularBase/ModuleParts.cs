@@ -460,7 +460,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 (missing.Count > 0 ? $"; MISSING (plain boxes, or nothing for the parts drawn from the kit only): {string.Join(", ", missing.ToArray())}" : "") +
                 (proposed.Count > 0 ? $"; one-piece parts present: {string.Join(", ", proposed.ToArray())}" : "") +
                 $"; optional and stage 4 parts present: {(optional.Count > 0 ? string.Join(", ", optional.ToArray()) : "none")}" +
-                (plain4.Count > 0 ? $"; stage 4 to 6 parts drawn as plain boxes:{string.Join(", ", plain4.ToArray())}" : "") + $". {fix}";
+                (plain4.Count > 0 ? $"; stage 4 to 6 parts drawn as plain boxes: {string.Join(", ", plain4.ToArray())}" : "") + $". {fix}";
             ModularBaseSystem.Log("kit: " + KitState);
         }
 

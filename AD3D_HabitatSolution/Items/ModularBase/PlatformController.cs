@@ -142,7 +142,17 @@ namespace AD3D_HabitatSolution.ModularBase
             FixParent(constructed ? "finished" : "placed");
             if (!constructed)
             {
-                DestroyShell();
+                // review S3: a deconstruction stopped halfway (BuilderTool starts it with SetState(false, false), so the
+                // amount is still about 1) keeps the deck box, so nothing on it falls through; its legs go with the
+                // drawn legs. A new placement (Builder.TryPlace: SetState(false), amount 0) has none until finished.
+                if (Constructable != null && Constructable.constructedAmount > 0f && PoseIsReal)
+                {
+                    if (Shell == null)
+                        Shell = PlatformShell.Create(this);
+                    Shell.Rebuild(true);
+                }
+                else
+                    DestroyShell();
                 ShowLone();
             }
             else
@@ -380,14 +390,14 @@ namespace AD3D_HabitatSolution.ModularBase
             return shell;
         }
 
-        // true when it was rebuilt
-        public bool Rebuild()
+        // true when it was rebuilt; deckOnly: the deck box alone (an unfinished piece, review S3)
+        public bool Rebuild(bool deckOnly = false)
         {
             var p = Platform;
             if (p == null)
                 return false;
-            var sb = new StringBuilder();
-            for (int k = 0; k < 4; k++)
+            var sb = new StringBuilder(deckOnly ? "deck only;" : "");
+            for (int k = 0; k < 4 && !deckOnly; k++)
                 sb.Append(p.OwnsLeg[k] ? $"{p.LegLength[k]:0.00}@{p.LegLocal[k].x:0.00},{p.LegLocal[k].z:0.00};" : "-;");
             string key = sb.ToString();
             if (key == _key && _content != null)
@@ -399,7 +409,7 @@ namespace AD3D_HabitatSolution.ModularBase
             _content.SetParent(transform, false);
             Pieces = 0;
             Box("Deck", PlatformPart.Deck, new Vector3(0f, -D.DeckThick / 2f, 0f), new Vector3(D.Cell, D.DeckThick, D.Cell));
-            for (int k = 0; k < 4; k++)
+            for (int k = 0; k < 4 && !deckOnly; k++)
             {
                 float length = p.LegLength[k];
                 if (!p.OwnsLeg[k] || length <= 0.005f)
@@ -777,13 +787,49 @@ namespace AD3D_HabitatSolution.ModularBase
             {
                 if (!Counts(self, hit.collider))
                     continue;
-                what = GroundName(hit.collider);
                 if (hit.point.y >= bottom - 0.01f)
+                {
+                    // review S1: only the sea floor may be up in the deck; anything else there (a planter on the deck, a
+                    // vanilla piece, a kinematic body) is not what the leg stands on: the ray looks on below it
+                    if (hit.collider.gameObject.layer != LayerID.TerrainCollider)
+                        continue;
+                    what = GroundName(hit.collider);
                     return 0f;
+                }
+                // review S2: a spot buried deeper than the ray's 0.3 m start began inside the terrain and missed its
+                // surface: the terrain alone, from 4.5 m over the deck top, says whether it is up in the deck here
+                if (TerrainInDeck(deckPoint, bottom))
+                {
+                    what = "the sea floor";
+                    return 0f;
+                }
+                what = GroundName(hit.collider);
                 return bottom - hit.point.y;
+            }
+            if (TerrainInDeck(deckPoint, bottom))
+            {
+                what = "the sea floor";
+                return 0f;
             }
             what = $"nothing within {D.LegReach:0} m";
             return PlatformController.LegNone;
+        }
+
+        // The terrain only (LayerID.TerrainCollider: the layer the game's foundation ghost casts against, BaseGhost, and
+        // the one Voxeland gives its chunk colliders), from 4.5 m over the deck top down to the deck's underside: its
+        // surface is up in the deck at this point. Not when that surface is the top of an overhang over open water: a
+        // ray up from just over the deck's underside meets the overhang's underside then (from inside the terrain, a
+        // buried spot, it meets nothing: mesh colliders are hit from their front only)
+        private static bool TerrainInDeck(Vector3 deckPoint, float bottom)
+        {
+            const float above = 4.5f;
+            int terrain = 1 << LayerID.TerrainCollider;
+            if (!Physics.Raycast(deckPoint + Vector3.up * above, Vector3.down, out var hit, above + (deckPoint.y - bottom) + 0.01f, terrain, QueryTriggerInteraction.Ignore)
+                || hit.point.y < bottom - 0.01f)
+                return false;
+            var from = new Vector3(deckPoint.x, bottom + 0.02f, deckPoint.z);
+            float up = hit.point.y - from.y - 0.02f;
+            return up <= 0f || !Physics.Raycast(from, Vector3.up, up, terrain, QueryTriggerInteraction.Ignore);
         }
 
         private static bool Counts(PlatformController self, Collider c)
