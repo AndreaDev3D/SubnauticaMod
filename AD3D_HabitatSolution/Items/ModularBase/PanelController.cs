@@ -291,7 +291,16 @@ namespace AD3D_HabitatSolution.ModularBase
         public void KeepSteps()
         {
             // stage 6: on a Base Platform, only where the cell in front is a deck at that height or ground within reach
-            bool show = Kind == PanelKind.Door && IsFinished && PoseIsReal && Module != null && Module.StepsDownOn(Side);
+            bool unknown = false;
+            bool show = Kind == PanelKind.Door && IsFinished && PoseIsReal && Module != null && Module.StepsDownOn(Side, out unknown);
+            // the ground they depend on is not loaded (the module's feet pending, or the foot in front of a deck): the
+            // steps stay as they are, neither made nor taken away, until it is
+            if (show && unknown)
+            {
+                if (Steps != null && ((Steps.transform.position - transform.position).sqrMagnitude > 1e-6f || Quaternion.Angle(Steps.transform.rotation, transform.rotation) > 0.01f))
+                    Steps.transform.SetPositionAndRotation(transform.position, transform.rotation);
+                return;
+            }
             if (!show)
             {
                 if (Steps != null)

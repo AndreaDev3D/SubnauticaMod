@@ -278,6 +278,9 @@ namespace AD3D_HabitatSolution.ModularBase
                 return $"Dock Bay {other.Id} stands there";
             int pads = PadPoints.Count(p => GroundBelow(origin + rotation * p));
             int feet = FootPoints.Count(p => GroundBelow(origin + rotation * p));
+            // nothing found where the world is not loaded yet: not judged on "nothing under it"
+            if ((pads < 2 || feet < 2) && PadPoints.Concat(FootPoints).Any(p => !PlatformSystem.TerrainBuilt(origin + rotation * p, 0.3f, 1.2f)))
+                return "The sea floor here has not loaded yet: wait a moment, or come closer";
             if (pads < 2 || feet < 2)
                 return $"The Dock Bay stands on the sea floor: nothing within 1.2 m under {(pads < 2 ? $"{2 - pads} of its pads" : $"{4 - feet} of its corner posts")}";
             return null;

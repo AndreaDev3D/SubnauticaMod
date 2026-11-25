@@ -270,10 +270,18 @@ namespace AD3D_HabitatSolution.ModularBase
             new Vector3(-0.1275f, 0f, 0.80f)
         };
 
-        private bool MeasureUtilityRoom()
+        // waiting: a footprint point's world is not loaded; the caller keeps UtilityRoom as it is
+        private bool MeasureUtilityRoom(out bool waiting)
         {
+            waiting = false;
             if (Utility == null || Capped)
                 return false;
+            foreach (var at in UtilityFootprint)
+                if (!PlatformSystem.ColumnBuilt(transform.TransformPoint(at)))
+                {
+                    waiting = true;
+                    return UtilityRoom;
+                }
             foreach (var at in UtilityFootprint)
             {
                 float length = PlatformSystem.GroundUnder(this, transform.TransformPoint(at), out _);
@@ -418,14 +426,36 @@ namespace AD3D_HabitatSolution.ModularBase
             }
         }
 
-        // the ground under the four leg spots; true when any of them changed
+        // the ground under the four leg spots; true when any of them changed. Where the world under a spot is not loaded
+        // (PlatformSystem.ColumnBuilt) the leg keeps its last measure (LegKept: no change, so no REPORT), and a leg never
+        // measured stays "not measured", not drawn. LegsWaiting: the piece is measured again within a second (PlatformSystem.Tick),
+        // not only at the 5 s tick, so the leg comes as soon as its ground is built.
         public bool MeasureLegs()
         {
-            bool changed = false;
+            bool changed = false, waiting = false;
             for (int k = 0; k < 4; k++)
             {
-                string what = Capped ? $"none: on the roof of module {Room.Id}" : null;
-                float length = Capped ? LegNone : PlatformSystem.GroundUnder(this, transform.TransformPoint(LegLocal[k]), out what);
+                LegKept[k] = false;
+                string what;
+                float length;
+                if (Capped)
+                {
+                    what = $"none: on the roof of module {Room.Id}";
+                    length = LegNone;
+                }
+                else
+                {
+                    var spot = transform.TransformPoint(LegLocal[k]);
+                    if (!PlatformSystem.ColumnBuilt(spot))
+                    {
+                        waiting = true;
+                        LegKept[k] = LegLength[k] != LegUnmeasured;
+                        if (!LegKept[k])
+                            LegGround[k] = "not measured: the world under it is not loaded yet";
+                        continue;
+                    }
+                    length = PlatformSystem.GroundUnder(this, spot, out what);
+                }
                 LegGround[k] = what;
                 float before = LegLength[k];
                 if ((before < 0f) != (length < 0f) || Mathf.Abs(before - length) > 0.02f)
@@ -434,14 +464,30 @@ namespace AD3D_HabitatSolution.ModularBase
                     changed = true;
                 }
             }
-            bool room = MeasureUtilityRoom();
-            if (room != UtilityRoom)
+            bool room = MeasureUtilityRoom(out bool roomWaiting);
+            if (roomWaiting)
+                waiting = true;
+            else if (room != UtilityRoom)
             {
                 UtilityRoom = room;
                 changed = true;
             }
+            if (waiting && !LegsWaiting)
+                _waitingSince = Time.time;
+            LegsWaiting = waiting;
             return changed;
         }
+
+        // the leg kept its last measure: the world under it is not loaded (MeasureLegs)
+        [NonSerialized] public readonly bool[] LegKept = new bool[4];
+        // some leg or the utility box's footprint waits for the world under it to load (MeasureLegs)
+        public bool LegsWaiting { get; private set; }
+        [NonSerialized] private float _waitingSince;
+        public float WaitingFor => LegsWaiting ? Time.time - _waitingSince : 0f;
+
+        // A piece in the group whose own ground is not known yet (a leg never measured, its world not loaded): the
+        // support rule cannot be asked of it (placing beside it, removing a piece of its group)
+        public bool GroundUnknown => LegsWaiting && !Stands;
 
         // ---------------------------------------------------------------- the colliders
 
@@ -497,7 +543,7 @@ namespace AD3D_HabitatSolution.ModularBase
             {
                 float l = LegLength[k];
                 string length = l == LegUnmeasured ? "not measured" : l < 0f ? "no ground within reach" : l == 0f ? "the ground is in the deck" : $"{l:0.00} m";
-                sb.Append($"{k}:{(OwnsLeg[k] ? "own" : "shared")} {length} ({LegGround[k]}){(DrumAt[k] ? " drum" : "")} ");
+                sb.Append($"{k}:{(OwnsLeg[k] ? "own" : "shared")} {length} ({LegGround[k]}){(LegKept[k] ? " kept: the world under it is not loaded" : "")}{(DrumAt[k] ? " drum" : "")} ");
             }
             sb.Append($"; colliders {(Shell != null ? Shell.Pieces.ToString() : "none")}");
             if (Utility != null)
@@ -651,6 +697,12 @@ namespace AD3D_HabitatSolution.ModularBase
                         p.BuildShell();
                         ScheduleReport($"the legs of Base Platform {p.Id} changed");
                         legsChanged = true;
+                    }
+                    // the world under a leg is not loaded: asked again within a second, measured once it is built
+                    if (p.LegsWaiting)
+                    {
+                        p.NextLegs = Mathf.Min(p.NextLegs, Time.time + 1f);
+                        WarnIfStillWaiting(p.transform.position, p.WaitingFor, $"Base Platform {p.Id}: the world under its legs");
                     }
                 }
                 if (legsChanged)
@@ -1284,6 +1336,48 @@ namespace AD3D_HabitatSolution.ModularBase
 
         // ---------------------------------------------------------------- the ground
 
+        // TerrainInDeck looks from this far over the deck top
+        public const float GroundAbove = 4.5f;
+
+        // Is the world at this column (from "above" over the point to "below" under it) loaded and built, so a ray there
+        // tells the truth? It uses the game's own test, LargeWorldStreamer.IsRangeActiveAndBuilt: the terrain's collision
+        // level is built there and its Medium, Far and VeryFar entity cells are loaded. DescendToGround and
+        // JumperWalkOnGround ask it the same way before they trust the ground. Far from the player, the sea floor under a
+        // platform or a module is unloaded and a ray finds nothing (the 20:44 log: the legs of ba55fe41 came and went
+        // as he swam away and back). "Cannot tell" (the streamer missing or not ready: the main menu, the load) counts as
+        // not built, and this never throws.
+        public static bool TerrainBuilt(Vector3 point, float above, float below)
+        {
+            try
+            {
+                var streamer = LargeWorldStreamer.main;
+                if (streamer == null || !streamer.IsReady())
+                    return false;
+                var centre = new Vector3(point.x, point.y + (above - below) / 2f, point.z);
+                return streamer.IsRangeActiveAndBuilt(new Bounds(centre, new Vector3(0.2f, above + below, 0.2f)));
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        // a test that stays "not built" near the player would leave legs, feet or steps waiting for ever: said once
+        private static readonly HashSet<string> _waitWarned = new HashSet<string>();
+
+        public static void WarnIfStillWaiting(Vector3 at, float waited, string what)
+        {
+            var player = Player.main;
+            if (waited < 15f || player == null || WaitScreen.IsWaiting || (player.transform.position - at).sqrMagnitude > 25f * 25f || !_waitWarned.Add(what))
+                return;
+            ModularBaseSystem.Warn($"{what} still counts as not loaded after {waited:0} s with the player {Vector3.Distance(player.transform.position, at):0} m away " +
+                "(LargeWorldStreamer.IsRangeActiveAndBuilt false): it keeps its last state meanwhile");
+        }
+
+        // the column a leg's measure (GroundUnder) looks at, from GroundAbove over the deck top down to LegReach under
+        // the deck's underside
+        public static bool ColumnBuilt(Vector3 deckPoint) => TerrainBuilt(deckPoint, GroundAbove, D.DeckThick + D.LegReach);
+
         // From the deck top at this point down: the length of a leg from the deck's underside to the ground (0: the ground
         // is up in the deck here; LegNone: nothing within LegReach), and what it stands on. The ground is anything
         // static: terrain, rocks, a vanilla base, another group's deck, a module's roof under the deck (upper-storey
@@ -1346,7 +1440,7 @@ namespace AD3D_HabitatSolution.ModularBase
         // buried spot, it meets nothing: mesh colliders are hit from their front only)
         private static bool TerrainInDeck(Vector3 deckPoint, float bottom)
         {
-            const float above = 4.5f;
+            const float above = GroundAbove;
             int terrain = 1 << LayerID.TerrainCollider;
             if (!Physics.Raycast(deckPoint + Vector3.up * above, Vector3.down, out var hit, above + (deckPoint.y - bottom) + 0.01f, terrain, QueryTriggerInteraction.Ignore)
                 || hit.point.y < bottom - 0.01f)
@@ -1388,8 +1482,13 @@ namespace AD3D_HabitatSolution.ModularBase
 
         // a Bubble Door on side s of module m, which stands on a platform: its steps come down onto a deck in front at
         // the same height, else onto the ground within their reach at their foot (0.3 m over to 0.35 m under it); else none
-        public static bool StepsLand(ModuleController m, int s)
+        public static bool StepsLand(ModuleController m, int s) => StepsLand(m, s, out _);
+
+        // unknown: no deck in front and nothing found at the foot, but the world there is not loaded (TerrainBuilt): the
+        // answer is not known, and the caller keeps the steps as they are (PanelController.KeepSteps)
+        public static bool StepsLand(ModuleController m, int s, out bool unknown)
         {
+            unknown = false;
             if (m == null)
                 return false;
             var cell = m.CellOrigin(s);
@@ -1403,6 +1502,7 @@ namespace AD3D_HabitatSolution.ModularBase
             foreach (var hit in hits)
                 if (Counts(null, hit.collider) && hit.collider.GetComponentInParent<PanelController>() == null)
                     return true;
+            unknown = !TerrainBuilt(foot, 0.3f, 0.35f);
             return false;
         }
 
@@ -1467,7 +1567,10 @@ namespace AD3D_HabitatSolution.ModularBase
                     continue;
                 return $"'{built.name.Replace("(Clone)", "")}' stands on this platform: take it away first";
             }
-            // the rest of the group must still stand: each piece on the ground, or beside one that is
+            // the rest of the group must still stand: each piece on the ground, or beside one that is. Not judged while
+            // the ground of a piece is not known yet (the world under it not loaded): refused until it is
+            if (p.Group != null && p.Group.Pieces.Any(q => q != null && q != p && q.GroundUnknown))
+                return "Part of this platform stands where the sea floor has not loaded yet: come closer to it and try again";
             if (p.Group != null)
                 foreach (var q in p.Group.Pieces)
                 {
@@ -1691,13 +1794,15 @@ namespace AD3D_HabitatSolution.ModularBase
         private static string GroupLine(PlatformGroup g)
         {
             var first = g.Pieces[0];
-            int drawn = 0, onGround = 0, inDeck = 0, none = 0, unmeasured = 0;
+            int drawn = 0, onGround = 0, inDeck = 0, none = 0, unmeasured = 0, kept = 0;
             // a piece on a room's roof has no legs: its corners are not counted (the 20:10 log counted its four as "over
             // nothing")
             foreach (var p in g.Pieces.Where(q => !q.Capped))
                 for (int k = 0; k < 4; k++)
                 {
                     float l = p.LegLength[k];
+                    if (p.LegKept[k])
+                        kept++;
                     if (l == PlatformController.LegUnmeasured)
                         unmeasured++;
                     else if (l < 0f)
@@ -1721,7 +1826,8 @@ namespace AD3D_HabitatSolution.ModularBase
             return $"{g.Name}: {g.Pieces.Count} piece(s) ({string.Join(", ", g.Pieces.Select(p => p.Id))}), deck top y {first.DeckTop:0.00}, yaw {first.transform.eulerAngles.y:0}, " +
                 $"{(first.Upper ? $"upper storey ({capped} on a room's roof)" : "ground")}; " +
                 $"{drawn} leg(s) drawn (one per grid point on the ground; corner rays: {inDeck} with the ground up in the deck, {none} over nothing within {D.LegReach:0} m" +
-                (unmeasured > 0 ? $", {unmeasured} not measured yet" : "") + $"); {(supported ? "every piece stands" : "NOT every piece has ground under it or beside it")}; " +
+                (unmeasured > 0 ? $", {unmeasured} not measured yet" : "") + (kept > 0 ? $", {kept} kept from the last measure (the world under them is not loaded)" : "") +
+                $"); {(supported ? "every piece stands" : g.Pieces.Any(p => p.GroundUnknown) ? "not known yet whether every piece stands (the world under some is not loaded)" : "NOT every piece has ground under it or beside it")}; " +
                 $"modules on it: {(modules.Count > 0 ? string.Join(", ", modules) : "none")}; Dock Bays on it: {(bays.Count > 0 ? string.Join(", ", bays) : "none")}; railings: {railings}";
         }
 

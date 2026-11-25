@@ -81,6 +81,11 @@ namespace AD3D_HabitatSolution.ModularBase
         // standing flat on an upper deck with no module under it: an upstairs module for the builder's rules
         public bool FlatOnDeck => _flatOnDeck && Below == null;
         private Vector3 _feetCheckedAt = Vector3.positiveInfinity;
+        // CheckFeet: the world under the module is not loaded, and nothing was found (FeetPending); _feetKnownAt: where
+        // the last real answer was found (kept while the world under the same pose is not loaded)
+        private bool _feetPending;
+        private float _feetPendingSince;
+        private Vector3 _feetKnownAt = Vector3.positiveInfinity;
         private bool _wasFinished;   // seen finished: a change to unfinished after that is a take-down
 
         private static Material _clipMaterial;
@@ -844,8 +849,32 @@ namespace AD3D_HabitatSolution.ModularBase
         // Upper-storey decks: a module standing flat on an upper deck takes the same rule (StepsLand knows the deck's
         // level); a stacked module's door has steps only onto an upper deck in front at its floor's level. The steps are
         // the same either way, placed from the door: they drop 0.30 to an upper deck, their bottom tread under it.
-        public bool StepsDownOn(int side) => (StandsOnGround && (Platform == null || PlatformSystem.StepsLand(this, side)))
-            || (IsFinished && Below != null && PlatformSystem.UpperDeckInFront(this, side));
+        public bool StepsDownOn(int side) => StepsDownOn(side, out _);
+
+        // unknown: the answer depends on ground whose world is not loaded (the feet pending, or nothing at the steps' foot
+        // in front of a deck there); it is then true, so every space check counts the steps as there, and
+        // PanelController.KeepSteps keeps the steps as they are
+        public bool StepsDownOn(int side, out bool unknown)
+        {
+            unknown = false;
+            if (IsFinished && Below == null && _feetPending)
+            {
+                unknown = true;
+                return true;
+            }
+            if (StandsOnGround)
+            {
+                if (Platform == null || PlatformSystem.StepsLand(this, side, out unknown))
+                    return true;
+                if (unknown)
+                    return true;
+            }
+            return IsFinished && Below != null && PlatformSystem.UpperDeckInFront(this, side);
+        }
+
+        // CheckFeet found nothing under the module where the world is not loaded yet: asked again every second
+        // (KeepPose) until it is, never settled on "no ground" meanwhile
+        public bool FeetPending => IsFinished && Below == null && _feetPending;
 
         // a platform under it was built, changed or removed: its feet are looked at again (KeepPose, within a second)
         public void RecheckFeet() => _feetCheckedAt = Vector3.positiveInfinity;
@@ -956,7 +985,7 @@ namespace AD3D_HabitatSolution.ModularBase
                     Shell.gameObject.name = $"HabitatShell {Id}";
                 }
             }
-            if (PoseIsReal && (!(_feetCheckedAt.x < float.PositiveInfinity) || (_feetCheckedAt - transform.position).sqrMagnitude > 1e-4f))
+            if (PoseIsReal && (_feetPending || !(_feetCheckedAt.x < float.PositiveInfinity) || (_feetCheckedAt - transform.position).sqrMagnitude > 1e-4f))
                 CheckFeet();
         }
 
@@ -1088,7 +1117,35 @@ namespace AD3D_HabitatSolution.ModularBase
                     what = platform != null ? $"the deck of Base Platform {platform.Id} {hit.distance:0.00} m below" : $"'{hit.collider.name}' {hit.distance:0.00} m below";
                     break;
                 }
+                // nothing found where the world is not loaded (far from the player, or the load): not "no ground". The
+                // last real answer at this pose is kept; with none, the feet are pending (no feet, the door steps kept as
+                // they are: StepsDownOn) and asked again every second (KeepPose) until the world here is built
+                // (a module standing on another needs no ground: never pending)
+                if (!ground && Below == null && !PlatformSystem.TerrainBuilt(transform.position, 0.3f, 0.6f))
+                {
+                    _feetCheckedAt = transform.position;
+                    // the answer found before at this pose stands (a recheck asked while the world here is unloaded)
+                    if (!_feetPending && (_feetKnownAt - transform.position).sqrMagnitude <= 1e-4f)
+                        return;
+                    bool wasPending = _feetPending;
+                    _feetPending = true;
+                    if (!wasPending)
+                        _feetPendingSince = Time.time;
+                    Platform = null;
+                    _onGround = false;
+                    _flatOnDeck = false;
+                    Feet.SetActive(false);
+                    FeetState = "pending: nothing within 0.6 m below yet, and the world here is not loaded (asked again every second)";
+                    if (!wasPending)
+                        ModularBaseSystem.Log($"module {Id}: its feet wait for the world under it to load (nothing found within 0.6 m below at {transform.position}); no feet and no new door steps meanwhile");
+                    PlatformSystem.WarnIfStillWaiting(transform.position, Time.time - _feetPendingSince, $"module {Id}: the world under its feet");
+                    return;
+                }
             }
+            if (_feetPending && Below == null)
+                ModularBaseSystem.Log($"module {Id}: the world under it has loaded: {(ground ? "ground: " : "no ground: ") + what}");
+            _feetPending = false;
+            _feetKnownAt = transform.position;
             Platform = platform;
             _onGround = ground;
             _flatOnDeck = flat;

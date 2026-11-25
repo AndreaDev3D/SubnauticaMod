@@ -144,9 +144,9 @@ namespace AD3D_HabitatSolution.ModularBase
                 LastResult += room != null ? $", on the roof of module {room.Id}" : ", an upper-storey deck";
             var ghost = Builder.GetGhostModel() != null ? Builder.GetGhostModel().transform : null;
             PlatformController.ShowGhostCap(ghost, room != null);
-            var legs = GhostLegs(position, rotation, room != null, upper, out var lengths, out bool grounded, out string through);
+            var legs = GhostLegs(position, rotation, room != null, upper, out var lengths, out bool grounded, out string through, out bool groundUnknown);
             PlatformController.ShowGhostLegs(ghost, legs, lengths);
-            string why = PlatformProblem(position, rotation, grounded, room, upper, through);
+            string why = PlatformProblem(position, rotation, grounded, room, upper, through, groundUnknown);
             if (why != null)
             {
                 LastResult += $", refused: {why}";
@@ -363,12 +363,16 @@ namespace AD3D_HabitatSolution.ModularBase
         // on the ghost (that piece's leg stands there, moved onto the shared point once this one is finished).
         // Upper-storey decks: on a room's roof (capped) no legs, and it stands; on an upper deck the spots keep clear of
         // the rooms beside it (PlatformSystem.ClearOfRooms). through: a vehicle a drawn leg would run through, or null.
-        private static Vector3[] GhostLegs(Vector3 position, Quaternion rotation, bool capped, bool upper, out float[] lengths, out bool grounded, out string through)
+        // unknown: not grounded, and a leg's world is not loaded yet (PlatformSystem.ColumnBuilt) or a piece beside it does
+        // not know its own ground yet: the support rule is not judged then (PlatformProblem asks to wait)
+        private static Vector3[] GhostLegs(Vector3 position, Quaternion rotation, bool capped, bool upper, out float[] lengths, out bool grounded, out string through,
+            out bool unknown)
         {
             var spots = new Vector3[4];
             lengths = new float[4];
             grounded = capped;
             through = null;
+            unknown = false;
             for (int k = 0; k < 4; k++)
             {
                 spots[k] = PlatformController.LoneLegSpot(k);
@@ -387,6 +391,12 @@ namespace AD3D_HabitatSolution.ModularBase
                     lengths[k] = PlatformController.LegNone;
                     continue;
                 }
+                if (!PlatformSystem.ColumnBuilt(position + rotation * spots[k]))
+                {
+                    lengths[k] = PlatformController.LegNone;
+                    unknown = true;
+                    continue;
+                }
                 lengths[k] = PlatformSystem.GroundUnder(null, position + rotation * spots[k], out _);
                 if (lengths[k] >= 0f)
                     grounded = true;
@@ -395,8 +405,15 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             if (!grounded)
                 foreach (var q in PlatformController.All)
-                    if (q != null && q.IsFinished && q.PoseIsReal && PlatformSystem.NeighbourSide(position, rotation, q) >= 0 && q.Stands)
-                        grounded = true;
+                    if (q != null && q.IsFinished && q.PoseIsReal && PlatformSystem.NeighbourSide(position, rotation, q) >= 0)
+                    {
+                        if (q.Stands)
+                            grounded = true;
+                        else if (q.GroundUnknown)
+                            unknown = true;
+                    }
+            if (grounded)
+                unknown = false;
             return spots;
         }
 
@@ -437,7 +454,7 @@ namespace AD3D_HabitatSolution.ModularBase
         // would lie on (upper-storey decks: only its cap is drawn there); upper: its deck top is on a storey line;
         // through: a vehicle a leg would run through. One message per cause, checked in this order, in the player's
         // terms (no identifiers: the line stays the same while the aim moves over the same cause).
-        private static string PlatformProblem(Vector3 position, Quaternion rotation, bool grounded, ModuleController room, bool upper, string through)
+        private static string PlatformProblem(Vector3 position, Quaternion rotation, bool grounded, ModuleController room, bool upper, string through, bool groundUnknown)
         {
             float deckTop = position.y;
             float lift = upper ? 0f : D.GroundLift;   // a module on this deck: its origin this far over the deck top
@@ -528,7 +545,8 @@ namespace AD3D_HabitatSolution.ModularBase
             PanelPrefab.StepsVolume(out var sc, out var sh);
             foreach (var p in PanelController.All)
             {
-                if (p == null || p.Kind != PanelKind.Door || p.Module == null || !(p.Module.StandsOnGround || (p.Module.IsFinished && p.Module.Below != null)))
+                // a module whose feet are pending (the world under it not loaded) may have steps: counted as having them
+                if (p == null || p.Kind != PanelKind.Door || p.Module == null || !(p.Module.StandsOnGround || p.Module.FeetPending || (p.Module.IsFinished && p.Module.Below != null)))
                     continue;
                 var pr = p.Module.transform.rotation * D.SideRotation(p.Side);
                 if (!UprightBoxesOverlap(slabCentre, slabHalf, rotation, p.Module.transform.position + pr * sc, sh, pr))
@@ -573,6 +591,8 @@ namespace AD3D_HabitatSolution.ModularBase
             // the deck's middle under the sea floor
             if (!underModule && room == null && Physics.Raycast(position + Vector3.up * 3f, Vector3.down, out _, 3f, 1 << LayerID.TerrainCollider, QueryTriggerInteraction.Ignore))
                 return "The deck would be under the sea floor here: raise it with the rotate keys";
+            if (!grounded && groundUnknown)
+                return "The sea floor under it has not loaded yet: wait a moment, or come closer";
             if (!grounded)
                 return $"Nothing to stand on: no leg reaches the ground or a module's roof within {D.LegReach:0} m, and no piece beside it stands " +
                     "(one piece may hang over a drop beside one that stands)";
