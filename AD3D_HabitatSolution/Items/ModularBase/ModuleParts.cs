@@ -388,20 +388,15 @@ namespace AD3D_HabitatSolution.ModularBase
                 _fixturesAtEdges = false;
                 _fixtureOffset = D.HatchOffset;
             }
-            // the stairs are the LINED ones only when the kit says so (review fix R1: the plain boxes and every kit before
-            // the fix pass are today's unlined stairs, so stairs already built never change under a player): by the
-            // kit's MB_StairsLining part; failing that (a fix-pass kit that keeps the lining inside MB_Stairs), by
-            // MB_Stairs' triangle count being readable and not delivery 2's
+            // the stairs are the LINED ones only when the kit has the MB_StairsLining part (review fix R1: the plain boxes
+            // and every kit before the fix pass are today's unlined stairs, so stairs already built never change under a
+            // player). A triangle count is NOT used to tell: Unity's importer may count a few triangles differently
+            // from the modeller, and a wrong "lined" would put invisible walls on unlined art (re-check N1).
             string lining;
             if (_parts.ContainsKey(StairsLining))
             {
                 _stairsLined = true;
                 lining = "lined (the kit has MB_StairsLining)";
-            }
-            else if (_parts.ContainsKey(Stairs) && stairsTris > 0 && stairsTris != Delivery2StairsTriangles)
-            {
-                _stairsLined = true;
-                lining = $"lined (told by MB_Stairs' {stairsTris} triangles, not delivery 2's {Delivery2StairsTriangles}: no MB_StairsLining part)";
             }
             else
             {
