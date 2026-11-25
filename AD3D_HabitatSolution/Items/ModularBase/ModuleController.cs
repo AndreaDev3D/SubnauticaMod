@@ -32,6 +32,7 @@ namespace AD3D_HabitatSolution.ModularBase
         public GameObject[] Frames, JointLow, JointHigh, Solid;  // per side (JointHigh null when the joint is one part)
         public GameObject[] Edges;                               // per side, the slab-edge cap (kit only), may be null
         public GameObject[] EdgeEndL, EdgeEndR;                  // per side, the cap's ends over a stub corner (kit 3.1 only; L at corner s, R at s-1)
+        public GameObject[] SaddleL, SaddleR;                    // per side, MB_JointSaddleL / R: an Open side's ends at a post corner (optional, kit only; L at corner s, R at s-1)
         public GameObject[] Seals;                               // per side, MB_StoreySeal: a walled side under a stacked module (kit 3.1 only)
         public GameObject[] Collars;                             // per corner, MB_StoreyCollar: a cap under a stacked post (kit 3.1 only)
         public GameObject[] PostsUpper;                          // per corner, MB_PostUpper: a post on the post below (optional, kit only)
@@ -521,6 +522,10 @@ namespace AD3D_HabitatSolution.ModularBase
                 // kit 3.1: the edge's ends over a four-way stub corner (L at the side's +x end, corner s; R at corner s-1)
                 Show(At(EdgeEndL, s), edge && !CornerPost[s]);
                 Show(At(EdgeEndR, s), edge && !CornerPost[(s + 3) % 4]);
+                // kit detail pass (delivery 2): an Open side's ends whose corner keeps its post get the saddle that
+                // closes the reveal between the two paired posts (the same corner test and turn as the edge ends)
+                Show(At(SaddleL, s), open && CornerPost[s]);
+                Show(At(SaddleR, s), open && CornerPost[(s + 3) % 4]);
                 // kit 3.1: a walled side (it has a SideFrame) under a module on top closes the slot between the beams;
                 // kit fix pass 3: an Open side too, where the module on top is walled over it (it has no neighbour
                 // there: one module stacked on a pair or a square), else the storey void between the joint's top (3.30)
@@ -564,6 +569,7 @@ namespace AD3D_HabitatSolution.ModularBase
             PlaceInsidePlate(finished);
             Show(PlateCeiling, !roofOpen);
             PlaceCeilingPlate(roofPartial);
+            PlaceLights(roofPartial);
             KeepPose();
             Show(Feet, _onGround && Below == null);
             if (Shell != null)
@@ -650,6 +656,26 @@ namespace AD3D_HabitatSolution.ModularBase
             {
                 PlateCeiling.transform.localPosition = position;
                 PlateCeiling.transform.localRotation = turn * ModulePrefab.CeilingPlateRotation;
+            }
+        }
+
+        // The two point lights under two of the ceiling's four light fixtures, on a diagonal (kit detail pass delivery 1:
+        // one troffer per quarter, ModulePrefab.LightPosition): quadrants 0 and 2, or 1 and 3 when the first pair has a
+        // ladder opening (its quarter has no fixture) or an open quarter over it and the other pair has neither.
+        private void PlaceLights(bool roofPartial)
+        {
+            if (Lights == null)
+                return;
+            bool hatch = RoofState == SlabState.Hatch && RoofQuadrant >= 0;
+            bool Clear(int q) => !(hatch && RoofQuadrant == q) && !(roofPartial && RoofOpenQ[q]);
+            int first = Clear(0) && Clear(2) ? 0 : Clear(1) && Clear(3) ? 1 : 0;
+            var t = Lights.transform;
+            for (int i = 0; i < t.childCount && i < 2; i++)
+            {
+                var position = ModulePrefab.LightPosition(first + 2 * i);
+                var light = t.GetChild(i);
+                if ((light.localPosition - position).sqrMagnitude > 0.0001f)
+                    light.localPosition = position;
             }
         }
 

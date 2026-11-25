@@ -47,7 +47,11 @@ namespace AD3D_HabitatSolution.ModularBase
         public static readonly string[] Legacy = { PostStub, SideJoint };
         // optional parts (stage 4): used when the kit has them, never reported missing
         public const string PostUpper = "MB_PostUpper";   // MB_Post without its swelling foot, for a post standing on a post
-        public static readonly string[] Optional = { PostUpper };
+        // kit detail pass, delivery 2: the saddle closing the reveal between the two paired posts at an end of an Open
+        // side (fix 3b item 4); side parts on -Y like the edge ends, L at the side's Blender -X end (Unity +x, corner s),
+        // R at its +X end (corner s - 1); drawn from the kit only, shown at an end whose corner keeps its post
+        public const string JointSaddleL = "MB_JointSaddleL", JointSaddleR = "MB_JointSaddleR";
+        public static readonly string[] Optional = { PostUpper, JointSaddleL, JointSaddleR };
         // stage 4, proposed (stage4-report.md): drawn from the kit when it has them, else plain boxes; not counted as
         // missing table parts until the kit that brings them makes them table parts
         public const string FloorQuarter = "MB_FloorQuarter", RoofQuarter = "MB_RoofQuarter", FloorCut = "MB_FloorCut";
@@ -241,22 +245,32 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             // the revision 3.1 bounds the modeller states (Blender x / y / z turned into module space: x = -Bx, y = Bz,
             // z = -By); a part that is off is named, as the code places it by those numbers
-            ExpectBounds(SideJointLow, new Vector3(-2.20f, 0f, 2.20f), new Vector3(2.20f, 0.30f, 2.50f), ref fix);
+            // (detail pass delivery 1: the joint line takes the low half to 2.189, 0.3025)
+            ExpectBounds(SideJointLow, new Vector3(-2.20f, 0f, 2.189f), new Vector3(2.20f, 0.3025f, 2.50f), ref fix);
             ExpectBounds(SideJointHigh, new Vector3(-2.20f, 3.20f, 2.20f), new Vector3(2.20f, 3.30f, 2.50f), ref fix);
-            // kit fix pass 3 numbers (habitat-solution.md, "Bounds moved in fix pass 3")
+            // kit fix pass 3 numbers (habitat-solution.md, "Bounds moved in fix pass 3"), and those the detail pass
+            // delivery 1 moved ("Bounds moved in delivery 1": the caps' crown to 3.468, the lands to 2.500, the new
+            // collar ribs from 3.262, the new stub cap to 1.759)
             ExpectBounds(OpenFloorEdge, new Vector3(-2.20f, -0.30f, 2.445f), new Vector3(2.20f, 0.30f, 2.50f), ref fix);
             ExpectBounds(OpenFloorEdgeEndL, new Vector3(2.20f, -0.30f, 2.4224f), new Vector3(2.50f, 0.30f, 2.50f), ref fix);
             ExpectBounds(OpenFloorEdgeEndR, new Vector3(-2.50f, -0.30f, 2.4224f), new Vector3(-2.20f, 0.30f, 2.50f), ref fix);
             ExpectBounds(OpenFloorTrim, new Vector3(-1.825f, -0.29f, 2.16f), new Vector3(1.825f, 0.30f, 2.20f), ref fix);
             ExpectBounds(StoreySeal, new Vector3(-1.90f, 3.27f, 2.20f), new Vector3(1.90f, 3.503f, 2.29f), ref fix);
-            ExpectBounds(StoreyCollar, new Vector3(1.7756f, 3.246f, 1.7756f), new Vector3(2.5035f, 3.503f, 2.5035f), ref fix);
-            ExpectBounds(PostStubLow, new Vector3(1.7805f, 0f, 1.7805f), new Vector3(2.50f, 0.30f, 2.50f), ref fix);
-            ExpectBounds(PostStubHigh, new Vector3(1.7756f, 3.20f, 1.7756f), new Vector3(2.5035f, 3.495f, 2.5035f), ref fix);
-            ExpectBounds(Post, new Vector3(1.73f, 0f, 1.73f), new Vector3(2.5035f, 3.495f, 2.5035f), ref fix);
-            ExpectBounds(PostUpper, new Vector3(1.73f, 0f, 1.73f), new Vector3(2.5035f, 3.495f, 2.5035f), ref fix);
-            // the dividers, modelled along Blender +X (Unity -X) from the node; their skirting reaches 0.15 across
+            ExpectBounds(StoreyCollar, new Vector3(1.7834f, 3.262f, 1.7834f), new Vector3(2.4991f, 3.503f, 2.4991f), ref fix);
+            ExpectBounds(PostStubLow, new Vector3(1.7805f, 0f, 1.7805f), new Vector3(2.50f, 0.299f, 2.50f), ref fix);
+            ExpectBounds(PostStubHigh, new Vector3(1.759f, 3.20f, 1.759f), new Vector3(2.50f, 3.468f, 2.50f), ref fix);
+            ExpectBounds(Post, new Vector3(1.73f, 0f, 1.73f), new Vector3(2.50f, 3.468f, 2.50f), ref fix);
+            ExpectBounds(PostUpper, new Vector3(1.73f, 0f, 1.73f), new Vector3(2.50f, 3.468f, 2.50f), ref fix);
+            // the slabs (delivery 1: the ceiling's troffers hang to 3.1658, the roof's beacon and rails reach 3.479;
+            // the hatch roof has no beacon or rails)
+            ExpectBounds(Floor, new Vector3(-2.20f, 0.05f, -2.20f), new Vector3(2.20f, 0.3025f, 2.20f), ref fix);
+            ExpectBounds(FloorHatch, new Vector3(-2.20f, -0.304f, -2.20f), new Vector3(2.20f, 0.33f, 2.20f), ref fix);
+            ExpectBounds(Roof, new Vector3(-2.20f, 3.1658f, -2.20f), new Vector3(2.20f, 3.479f, 2.20f), ref fix);
+            ExpectBounds(RoofHatch, new Vector3(-2.20f, 3.1658f, -2.20f), new Vector3(2.20f, 3.34f, 2.20f), ref fix);
+            // the dividers, modelled along Blender +X (Unity -X) from the node; their skirting reaches 0.15 across (the
+            // inner door's casing bases 0.156)
             ExpectBounds(InnerWall, new Vector3(-2.20f, 0.295f, -0.15f), new Vector3(-0.08f, 3.20f, 0.15f), ref fix);
-            ExpectBounds(InnerDoor, new Vector3(-2.20f, 0.295f, -0.15f), new Vector3(-0.08f, 3.20f, 0.15f), ref fix);
+            ExpectBounds(InnerDoor, new Vector3(-2.20f, 0.295f, -0.156f), new Vector3(-0.08f, 3.20f, 0.156f), ref fix);
             ExpectBounds(InnerTail, new Vector3(-2.42f, 0.295f, -0.15f), new Vector3(-2.20f, 3.20f, 0.15f), ref fix);
             ExpectBounds(InnerPost, new Vector3(-0.1785f, 0.297f, -0.1785f), new Vector3(0.1785f, 3.20f, 0.1785f), ref fix);
             // the ladder in the table's +X +Y quadrant (Unity -X -Z), on the opening's edge toward the module's middle
@@ -265,16 +279,45 @@ namespace AD3D_HabitatSolution.ModularBase
             ExpectBounds(FloorQuarter, new Vector3(-2.20f, 0f, -2.20f), new Vector3(0f, 0.30f, 0f), ref fix);
             ExpectBounds(RoofQuarter, new Vector3(-2.20f, 3.20f, -2.20f), new Vector3(0f, 3.50f, 0f), ref fix);
             ExpectBounds(OpenFloorTrimHalf, new Vector3(0f, -0.29f, 2.16f), new Vector3(1.825f, 0.30f, 2.20f), ref fix);
-            // the Bubble Door's steps (optional, next kit delivery): side 0, from the threshold (2.95) out to about 4.2,
-            // down to the ground under the feet (-0.15); reported, as the code places its colliders by those numbers
+            // the Bubble Door's steps (detail pass delivery 1): side 0, from the threshold's edge (2.94 .. 2.95) out to
+            // 4.20, down to the ground under the feet (-0.15), 1.40 wide; reported, as the code places its colliders by
+            // those numbers
             if (_parts.TryGetValue(DoorSteps, out var steps) && TryBounds(steps, out var stepsBounds))
             {
                 var lo = Vector3.Min(_fix * stepsBounds.min, _fix * stepsBounds.max);
                 var hi = Vector3.Max(_fix * stepsBounds.min, _fix * stepsBounds.max);
                 fix += $"; MB_DoorSteps spans {lo} .. {hi}";
-                if (Mathf.Abs(hi.z - D.StepsFoot) > 0.15f || Mathf.Abs(lo.y - D.FeetBottom) > 0.10f || lo.z < D.WallOuter - 0.1f || hi.x > D.StepsHalfWidth + 0.15f)
-                    fix += $" -- WARNING: expected out to z {D.StepsFoot:0.00}, down to y {D.FeetBottom:0.00}, x within +-{D.StepsHalfWidth + 0.15f:0.00} (the colliders' ramp and rails)";
+                if (Mathf.Abs(hi.z - D.StepsFoot) > 0.15f || Mathf.Abs(lo.y - D.FeetBottom) > 0.10f || Mathf.Abs(lo.z - D.DoorThresholdOuter) > 0.10f ||
+                    hi.x > D.StepsHalfWidth + 0.15f || lo.x < -D.StepsHalfWidth - 0.15f)
+                    fix += $" -- WARNING: expected from z {D.DoorThresholdOuter:0.00} out to {D.StepsFoot:0.00}, down to y {D.FeetBottom:0.00}, x within +-{D.StepsHalfWidth + 0.15f:0.00} (the colliders' ramp and rails)";
             }
+            // the joint saddles (delivery 2): on side 0 (+Z) at the cell face, L at the +x end, R at the -x end
+            foreach (var saddle in new[] { JointSaddleL, JointSaddleR })
+            {
+                if (!_parts.TryGetValue(saddle, out var part) || !TryBounds(part, out var b))
+                    continue;
+                var c = _fix * b.center;
+                fix += $"; {saddle} at {c}";
+                bool right = saddle == JointSaddleR;
+                if ((right ? c.x > -1.5f : c.x < 1.5f) || c.z < 1.8f)
+                    fix += $" -- WARNING: expected at the {(right ? "-x" : "+x")} end of side 0 (+Z), by the paired posts (the corner {(right ? "s - 1" : "s")} test depends on it)";
+            }
+            // the kit's materials as the game shader took them (Nautilus: "cutout" in the name = alpha clip, "transparent"
+            // = blended; a glow when the material had _EMISSION on), by name
+            var kinds = new SortedDictionary<string, string>();
+            foreach (var material in copies.Values)
+            {
+                var name = material.name.Replace(" (habitat kit)", "").Replace(" (Instance)", "");
+                if (kinds.ContainsKey(name))
+                    continue;
+                var kind = material.IsKeywordEnabled("MARMO_ALPHA_CLIP") ? "cutout" : material.renderQueue >= 3000 ? "transparent" : "opaque";
+                if (material.IsKeywordEnabled("MARMO_EMISSION"))
+                    kind += ", glow";
+                if (material.HasProperty("_MainTex") && material.mainTextureScale != Vector2.one)
+                    kind += $", tiling {material.mainTextureScale}";
+                kinds[name] = kind;
+            }
+            fix += $"; materials ({copies.Count} copies): {string.Join(", ", kinds.Select(p => $"{p.Key} ({p.Value})").ToArray())}";
             KitState = $"{KitName} (revision 3 cut) found: {Table.Length - missing.Count} of {Table.Length} table parts" +
                 (missing.Count > 0 ? $"; MISSING (plain boxes, or nothing for the parts drawn from the kit only): {string.Join(", ", missing.ToArray())}" : "") +
                 (proposed.Count > 0 ? $"; one-piece parts present: {string.Join(", ", proposed.ToArray())}" : "") +
@@ -640,6 +683,8 @@ namespace AD3D_HabitatSolution.ModularBase
                 case StoreyCollar:
                 case OpenFloorEdgeEndL:
                 case OpenFloorEdgeEndR:
+                case JointSaddleL:
+                case JointSaddleR:
                     // never made as plain boxes (ModulePrefab draws them only from the kit): the plain beams and posts
                     // reach 3.50 and close the slot, the plain joint and stub boxes close the cell face
                     break;

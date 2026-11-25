@@ -17,7 +17,7 @@ namespace AD3D_HabitatSolution.ModularBase
     //                     the control plates (the module's only colliders)
     //     BuildTarget     a trigger on the Useable layer covering the cell, live only while the module is unfinished,
     //                     so the builder can aim at it (also from inside the neighbour it is built against)
-    //     Lights          two point lights, on while the habitat has power
+    //     Lights          two point lights under two of the ceiling's four fixtures, on while the habitat has power
     //     PowerPool       HabitatPowerPool: the other modules' generators, as one inbound source of this relay
     //     InsideSpawn     RespawnPoint
     //   (at run time: WaterClip, and an unparented HabitatShell with every wall the player touches)
@@ -31,6 +31,12 @@ namespace AD3D_HabitatSolution.ModularBase
         // pass B3: ModuleController.PlaceInsidePlate turns it onto another post corner when Stairs stand at corner 2
         public static readonly Vector3 InsidePlatePosition = new Vector3(-D.Post + 0.03f - 0.01f, 1.40f, -(D.Post + D.WallInner) / 2f);
         public static readonly Quaternion InsidePlateRotation = Quaternion.LookRotation(Vector3.right);
+        // the ceiling's light fixtures (kit detail pass delivery 1, mk_detail.ceiling_details): one troffer per quarter,
+        // centred at (+-1.12, +-1.12) (the Louvre faces of MB_Roof, read from the FBX: 3.166 .. 3.172); a point light 0.30
+        // under the ceiling below the fixture of quadrant q (ModuleController.PlaceLights picks two on a diagonal)
+        public const float FixtureOffset = 1.12f;
+        public static Vector3 LightPosition(int quadrant) =>
+            D.SideRotation(quadrant % 4) * new Vector3(-FixtureOffset, D.Ceiling - 0.30f, -FixtureOffset);
 
         private static GameObject _subDamageSoundsTemplate;
         private static GameObject _powerPreviewTemplate;
@@ -68,6 +74,9 @@ namespace AD3D_HabitatSolution.ModularBase
             // piece is instantiated, and an empty array then fails every index (it stopped the whole habitat update)
             bool hasPostUpper = ModuleParts.HasArt(ModuleParts.PostUpper);
             var postsUpper = new GameObject[4];
+            // kit detail pass, delivery 2, optional: the saddles at an Open side's post ends (kit only, no collider)
+            var saddleL = new GameObject[4];
+            var saddleR = new GameObject[4];
             for (int i = 0; i < 4; i++)
             {
                 if (hasPostUpper)
@@ -79,7 +88,9 @@ namespace AD3D_HabitatSolution.ModularBase
                 edgeEndR[i] = ModuleParts.HasArt(ModuleParts.OpenFloorEdgeEndR) ? ModuleParts.Create(ModuleParts.OpenFloorEdgeEndR, model, i, out _) : null;
                 seals[i] = ModuleParts.HasArt(ModuleParts.StoreySeal) ? ModuleParts.Create(ModuleParts.StoreySeal, model, i, out _) : null;
                 collars[i] = ModuleParts.HasArt(ModuleParts.StoreyCollar) ? ModuleParts.Create(ModuleParts.StoreyCollar, model, i, out _) : null;
-                foreach (var go in new[] { edgeEndL[i], edgeEndR[i], seals[i], collars[i] })
+                saddleL[i] = ModuleParts.HasArt(ModuleParts.JointSaddleL) ? ModuleParts.Create(ModuleParts.JointSaddleL, model, i, out _) : null;
+                saddleR[i] = ModuleParts.HasArt(ModuleParts.JointSaddleR) ? ModuleParts.Create(ModuleParts.JointSaddleR, model, i, out _) : null;
+                foreach (var go in new[] { edgeEndL[i], edgeEndR[i], seals[i], collars[i], saddleL[i], saddleR[i] })
                     if (go != null)
                         go.SetActive(false);
             }
@@ -130,10 +141,10 @@ namespace AD3D_HabitatSolution.ModularBase
             var guard = buildTarget.gameObject.AddComponent<BuildGuard>();   // a child: SetState(false) leaves it running
 
             var lights = Child(root.transform, "Lights");
-            foreach (var x in new[] { -1.2f, 1.2f })
+            foreach (int q in new[] { 0, 2 })
             {
                 var light = Child(lights, "Light").gameObject.AddComponent<Light>();
-                light.transform.localPosition = new Vector3(x, D.Ceiling - 0.30f, 0f);
+                light.transform.localPosition = LightPosition(q);   // under a fixture; moved by ModuleController.PlaceLights
                 light.type = LightType.Point;
                 light.range = HabitatLighting.LightRange;
                 light.intensity = HabitatLighting.StageThreeLight * HabitatLighting.RoomFactor;   // set live by HabitatLighting
@@ -203,6 +214,8 @@ namespace AD3D_HabitatSolution.ModularBase
             controller.Edges = edges;
             controller.EdgeEndL = edgeEndL;
             controller.EdgeEndR = edgeEndR;
+            controller.SaddleL = saddleL;
+            controller.SaddleR = saddleR;
             controller.Seals = seals;
             controller.Collars = collars;
             controller.PostsUpper = postsUpper;
