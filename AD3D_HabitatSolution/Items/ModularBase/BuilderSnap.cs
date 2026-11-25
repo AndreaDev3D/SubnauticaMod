@@ -759,6 +759,9 @@ namespace AD3D_HabitatSolution.ModularBase
                 if (deck != null)
                     return SnapPlatformRailing(deck, point, out reason);
             }
+            // a railing anywhere else: its ghost as the prefab draws it (a deck's snap moves and stretches it)
+            if (kind == FittingKind.Railing && Builder.GetGhostModel() != null)
+                FittingController.PoseRailing(Builder.GetGhostModel().transform, Vector3.zero, D.Half);
             if (m == null || !m.IsFinished)
             {
                 var own = HabitatSystem.PlayerModule;

@@ -59,7 +59,7 @@ namespace AD3D_HabitatSolution.ModularBase
         // base) seen from a room whose ceiling quarter at that corner is open (an Open Floor gallery above); a corner
         // part like MB_StoreyCollar (Blender -X -Y corner), owned by the lower module, z 3.20 .. 3.80; kit only
         public const string PostSleeve = "MB_PostSleeve";
-        public static readonly string[] Optional = { PostUpper, JointSaddleL, JointSaddleR, StairsLining, PostSleeve };
+        public static readonly string[] Optional = { PostUpper, JointSaddleL, JointSaddleR, StairsLining, PostSleeve, PlatformUtility };
         // stage 4, proposed (stage4-report.md): drawn from the kit when it has them, else plain boxes; not counted as
         // missing table parts until the kit that brings them makes them table parts
         public const string FloorQuarter = "MB_FloorQuarter", RoofQuarter = "MB_RoofQuarter", FloorCut = "MB_FloorCut";
@@ -85,6 +85,10 @@ namespace AD3D_HabitatSolution.ModularBase
         public const string PlatformLegTop = "PF_LegTop", PlatformLegShaft = "PF_LegShaft", PlatformLegFoot = "PF_LegFoot";
         public static readonly string[] Proposed6 = { PlatformDeck, PlatformRim, PlatformRimEndL, PlatformRimEndR, PlatformJoint, PlatformCornerOuter,
             PlatformCornerInner, PlatformCornerFlat, PlatformLegTop, PlatformLegShaft, PlatformLegFoot };
+        // the machinery box and pipes under one piece of a group (the art review's fix pass: out of PF_Deck), in the
+        // platform frame, reaching about 0.8 m under the deck's underside; kit only (no plain stand-in), shown by
+        // PlatformSystem.PlaceUtility
+        public const string PlatformUtility = "PF_Utility";
 
         public static readonly Vector3 MembranePivot = new Vector3(0f, (D.DoorBottom + D.DoorTop) / 2f, D.Membrane);
 
@@ -370,6 +374,13 @@ namespace AD3D_HabitatSolution.ModularBase
             // the joint saddles (delivery 2), side 0: L at the +x end (Blender -X), R at the -x end, 70 mm wide
             ExpectBounds(JointSaddleL, new Vector3(1.93f, 0.2945f, 2.39f), new Vector3(2.00f, 3.2055f, 2.50f), ref fix);
             ExpectBounds(JointSaddleR, new Vector3(-2.00f, 0.2945f, 2.39f), new Vector3(-1.93f, 3.2055f, 2.50f), ref fix);
+            // the Base Platform's parts (habitat-solution.md, "Base platform (v1 + leg fix, 2026-11-25)"), in the platform
+            // frame (origin at the cell's middle at the deck top; side 0 and corner 0 as modelled). Log only, as every row
+            // here (a part that is off is named; it is still drawn). Only the parts the art review's fix pass leaves as
+            // they are; the deck, rim, rim ends, corners, utility and the grown legs get rows with the modeller's final
+            // numbers.
+            ExpectBounds(PlatformJoint, new Vector3(-2.25f, -0.003f, 2.47f), new Vector3(2.25f, 0.004f, 2.50f), ref fix);
+            ExpectBounds(PlatformCornerFlat, new Vector3(2.25f, -0.003f, 2.25f), new Vector3(2.50f, 0.004f, 2.50f), ref fix);
             // the Bubble Door's steps (detail pass delivery 1): side 0, from the threshold's edge (2.94 .. 2.95) out to
             // 4.20, down to the ground under the feet (-0.15), 1.40 wide; reported, as the code places its colliders by
             // those numbers

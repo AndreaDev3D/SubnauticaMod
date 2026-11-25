@@ -1009,7 +1009,10 @@ namespace AD3D_HabitatSolution.ModularBase
         // the vehicle's mesh renderers (the hull as seen), in its own frame: enabled MeshRenderers and SkinnedMeshRenderers
         // on active objects, from their meshes' bounds; particles, trails, lines, sprites, canvases, light cones
         // (VFXVolumetricLight, a Light, a volumetric or particle shader) and the player left out
-        public static bool MeasureSeen(Vehicle v, out Bounds bounds)
+        public static bool MeasureSeen(Vehicle v, out Bounds bounds) => MeasureSeen(v, out bounds, null);
+
+        // parts: when given, each renderer counted and its own box (the "hull as seen" diagnostic)
+        private static bool MeasureSeen(Vehicle v, out Bounds bounds, List<(Renderer renderer, Bounds box)> parts)
         {
             bounds = default;
             bool any = false;
@@ -1043,10 +1046,15 @@ namespace AD3D_HabitatSolution.ModularBase
                         continue;
                     mb = filter.sharedMesh.bounds;
                 }
+                var own = new Bounds();
                 for (int k = 0; k < 8; k++)
                 {
                     var corner = v.transform.InverseTransformPoint(space.TransformPoint(mb.center + Vector3.Scale(mb.extents,
                         new Vector3((k & 1) == 0 ? -1 : 1, (k & 2) == 0 ? -1 : 1, (k & 4) == 0 ? -1 : 1))));
+                    if (k == 0)
+                        own = new Bounds(corner, Vector3.zero);
+                    else
+                        own.Encapsulate(corner);
                     if (!any)
                     {
                         bounds = new Bounds(corner, Vector3.zero);
@@ -1055,8 +1063,50 @@ namespace AD3D_HabitatSolution.ModularBase
                     else
                         bounds.Encapsulate(corner);
                 }
+                parts?.Add((r, own));
             }
             return any;
+        }
+
+        // Diagnostic (the 1051 log): the hull as seen measured about 16 m on every axis at the captures, all made while
+        // piloted, and 3.87 / 2.78 / 4.07 m at the re-docks after a load (not piloted). Once per vehicle and piloting
+        // state, the renderers whose own box reaches more than 1 m past the colliders' box: its path under the vehicle,
+        // kind, mesh, shader, layer and box, to name what to leave out. Log only: nothing is left out on this.
+        private static readonly HashSet<string> _oversizeLogged = new HashSet<string>();
+
+        private static void LogOversizeRenderers(Vehicle v, Bounds colliders, Bounds hull)
+        {
+            var grow = hull.size - colliders.size;
+            if (grow.x <= 2f && grow.y <= 2f && grow.z <= 2f)
+                return;
+            string key = $"{v.GetInstanceID()}:{v.GetPilotingMode()}";
+            if (!_oversizeLogged.Add(key))
+                return;
+            var parts = new List<(Renderer renderer, Bounds box)>();
+            MeasureSeen(v, out _, parts);
+            var big = parts.Where(p => p.box.min.x < colliders.min.x - 1f || p.box.min.y < colliders.min.y - 1f || p.box.min.z < colliders.min.z - 1f
+                    || p.box.max.x > colliders.max.x + 1f || p.box.max.y > colliders.max.y + 1f || p.box.max.z > colliders.max.z + 1f)
+                .OrderByDescending(p => p.box.size.sqrMagnitude).ToList();
+            var sb = new System.Text.StringBuilder($"hull as seen of the {v.GetName()} ({v.GetType().Name}, piloted {v.GetPilotingMode()}): {hull.size.x:0.00} x {hull.size.y:0.00} x {hull.size.z:0.00} m " +
+                $"against colliders {colliders.size.x:0.00} x {colliders.size.y:0.00} x {colliders.size.z:0.00} m; {parts.Count} renderer(s) counted, {big.Count} reach over 1 m past the colliders:");
+            foreach (var (r, box) in big.Take(6))
+            {
+                string mesh = r is SkinnedMeshRenderer skin ? (skin.sharedMesh != null ? skin.sharedMesh.name : "-") + $" (skinned, root bone '{(skin.rootBone != null ? skin.rootBone.name : "-")}')"
+                    : r.GetComponent<MeshFilter>() is MeshFilter f && f.sharedMesh != null ? f.sharedMesh.name : "-";
+                var material = r.sharedMaterial;
+                sb.Append($" ['{PathUnder(r.transform, v.transform)}' {r.GetType().Name}, mesh {mesh}, shader '{(material != null && material.shader != null ? material.shader.name : "-")}', " +
+                    $"layer {LayerMask.LayerToName(r.gameObject.layer)}, box {box.size.x:0.00} x {box.size.y:0.00} x {box.size.z:0.00} at {box.center}]");
+            }
+            ModularBaseSystem.Log(sb.ToString());
+        }
+
+        private static string PathUnder(Transform t, Transform root)
+        {
+            var names = new List<string>();
+            for (var c = t; c != null && c != root; c = c.parent)
+                names.Add(c.name);
+            names.Reverse();
+            return string.Join("/", names);
         }
 
         // Dugong pass: what is fitted across the bay. The colliders (size) for height and length; for the width the hull
@@ -1072,6 +1122,17 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             box = size;
             bool seen = MeasureSeen(v, out var hull);
+            if (seen)
+            {
+                try
+                {
+                    LogOversizeRenderers(v, size, hull);
+                }
+                catch (Exception ex)
+                {
+                    ModularBaseSystem.WarnLimited("dock.oversize", $"hull as seen diagnostic failed: {ex.Message}");
+                }
+            }
             if (seen && hull.size.x < size.size.x)
                 box.SetMinMax(new Vector3(hull.min.x, size.min.y, size.min.z), new Vector3(hull.max.x, size.max.y, size.max.z));
             measures = $"colliders {size.size.x:0.00} x {size.size.y:0.00} x {size.size.z:0.00} m (centre {size.center}), " +

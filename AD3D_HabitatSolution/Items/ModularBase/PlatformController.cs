@@ -26,6 +26,7 @@ namespace AD3D_HabitatSolution.ModularBase
         public GameObject[] Rims, Joints, RimEndL, RimEndR;            // per side
         public GameObject[] CornerOuter, CornerInner, CornerFlat;      // per corner
         public Transform[] Legs, Shafts, Feet;                         // per corner: the leg's pivot, its shaft, its foot pad
+        public GameObject Utility;                                     // PF_Utility, when the kit has it (else none)
 
         public const float LegNone = -1f, LegUnmeasured = -2f;
 
@@ -218,8 +219,19 @@ namespace AD3D_HabitatSolution.ModularBase
                 OwnsLeg[s] = false;
             }
             Group = null;
+            ShowUtility(false);
             ApplyLayout();
         }
+
+        public void ShowUtility(bool on)
+        {
+            if (Utility != null && Utility.activeSelf != on)
+                Utility.SetActive(on);
+        }
+
+        // room under the deck at each of the four leg spots for PF_Utility: measured, and not up in the deck; nothing
+        // within the legs' reach counts as room (a piece over a drop)
+        public bool RoomUnder(float clearance) => LegLength.All(l => l == LegNone || l >= clearance);
 
         public void ApplyLayout()
         {
@@ -250,7 +262,9 @@ namespace AD3D_HabitatSolution.ModularBase
 
         // A leg at "local" (platform space, the deck top's level) reaching "length" under the deck's underside: the top
         // collar under the deck, the foot pad's underside LegSink into the ground, the shaft between them (its art is
-        // 1 m long downwards from its pivot, scaled in y). Hidden for no ground or ground up in the deck.
+        // 1 m long downwards from its pivot, scaled in y). Hidden for no ground or ground up in the deck. A leg shorter
+        // than LegShortest has no collar: the shaft runs from the deck's underside (inside the rim under a rim) to the
+        // pad. Drawing only: the length, the colliders and the support rule are the same either way.
         public static void PoseLeg(Transform leg, Transform shaft, Transform foot, Vector3 local, float length)
         {
             if (leg == null)
@@ -261,14 +275,20 @@ namespace AD3D_HabitatSolution.ModularBase
                 leg.gameObject.SetActive(show);
             if (!show)
                 return;
+            bool collar = length >= D.LegShortest;
+            var top = leg.Find(ModuleParts.PlatformLegTop);
+            if (top != null && top.gameObject.activeSelf != collar)
+                top.gameObject.SetActive(collar);
             if (foot != null)
                 foot.localPosition = new Vector3(0f, -(length + D.LegSink), 0f);
-            float shaftLength = length + D.LegSink - D.LegTopHeight - D.LegFootHeight;
+            float shaftTop = collar ? -D.LegTopHeight : 0f;
+            float shaftLength = length + D.LegSink - D.LegFootHeight + shaftTop;
             if (shaft != null)
             {
                 bool any = shaftLength > 0.01f;
                 if (shaft.gameObject.activeSelf != any)
                     shaft.gameObject.SetActive(any);
+                shaft.localPosition = new Vector3(0f, shaftTop, 0f);
                 shaft.localScale = new Vector3(1f, Mathf.Max(shaftLength, 0.01f), 1f);
             }
         }
@@ -361,6 +381,8 @@ namespace AD3D_HabitatSolution.ModularBase
                 sb.Append($"{k}:{(OwnsLeg[k] ? "own" : "shared")} {length} ({LegGround[k]}) ");
             }
             sb.Append($"; colliders {(Shell != null ? Shell.Pieces.ToString() : "none")}");
+            if (Utility != null)
+                sb.Append($"; utility box {(Utility.activeSelf ? "shown" : RoomUnder(D.UtilityClearance) ? "on another piece" : $"hidden (under {D.UtilityClearance:0.00} m of room)")}");
             return sb.ToString().TrimEnd();
         }
     }
@@ -416,7 +438,7 @@ namespace AD3D_HabitatSolution.ModularBase
                     continue;
                 var at = p.LegLocal[k];
                 float top = -D.DeckThick, bottom = top - length;
-                Box("Leg", PlatformPart.Leg, new Vector3(at.x, (top + bottom) / 2f, at.z), new Vector3(2f * D.LegShaftHalf + 0.1f, length, 2f * D.LegShaftHalf + 0.1f));
+                Box("Leg", PlatformPart.Leg, new Vector3(at.x, (top + bottom) / 2f, at.z), new Vector3(D.LegColliderWidth, length, D.LegColliderWidth));
                 Box("Foot", PlatformPart.Foot, new Vector3(at.x, bottom - D.LegSink + D.LegFootHeight / 2f, at.z), new Vector3(2f * D.LegFootHalf, D.LegFootHeight, 2f * D.LegFootHalf));
             }
             return true;
@@ -485,6 +507,7 @@ namespace AD3D_HabitatSolution.ModularBase
                     Recompute();
                 // the ground under the legs, each piece every 5 s (terrain that loads late or changes); never from a pose
                 // that is not real yet (a piece read back at the origin)
+                bool legsChanged = false;
                 foreach (var p in PlatformController.All)
                 {
                     if (p == null || !p.IsFinished || !p.PoseIsReal || Time.time < p.NextLegs)
@@ -495,8 +518,11 @@ namespace AD3D_HabitatSolution.ModularBase
                         p.ApplyLayout();
                         p.BuildShell();
                         ScheduleReport($"the legs of Base Platform {p.Id} changed");
+                        legsChanged = true;
                     }
                 }
+                if (legsChanged)
+                    PlaceUtility();
                 if (_reportAt >= 0f && Time.time >= _reportAt)
                 {
                     _reportAt = -1f;
@@ -741,6 +767,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 else
                     p.ShowLone();
             }
+            PlaceUtility();
 
             DeriveRailings();
             foreach (var f in FittingController.All)
@@ -768,6 +795,20 @@ namespace AD3D_HabitatSolution.ModularBase
                 ModularBaseSystem.Log($"platform group #{id}: gone");
                 _lastLines.Remove(id);
                 ScheduleReport("the platforms changed");
+            }
+        }
+
+        // PF_Utility (the machinery box, kit only) under one piece per group: the first of its pieces (by identifier,
+        // the group's own order) with room under it (RoomUnder(UtilityClearance)); none when no piece has the room.
+        // Derived, never saved.
+        public static void PlaceUtility()
+        {
+            foreach (var group in Groups)
+            {
+                var chosen = group.Pieces.FirstOrDefault(p => p != null && p.Utility != null && p.RoomUnder(D.UtilityClearance));
+                foreach (var p in group.Pieces)
+                    if (p != null)
+                        p.ShowUtility(p == chosen);
             }
         }
 
@@ -1021,6 +1062,8 @@ namespace AD3D_HabitatSolution.ModularBase
 
         // The posts of the railings on decks (HabitatSystem.DeriveDividers clears them with the others first): a post at
         // each end, one per node, the railing with the smaller identifier showing it
+        // Each railing is drawn where DeckRailPose puts it (its saved segment is on the cell line), and the posts are
+        // shared by the points as drawn: rails that meet there agree on the point by that rule.
         public static void DeriveRailings()
         {
             var claimed = new HashSet<Vector3Int>();
@@ -1029,12 +1072,70 @@ namespace AD3D_HabitatSolution.ModularBase
                 .OrderBy(f => f.FullId, StringComparer.Ordinal).ToList())
             {
                 f.ShowTail = f.ShowNearPost = f.ShowFarPost = false;
+                DeckRailPose(f.Platform, f.NodeWorld, f.transform.rotation * D.SegmentDir, out var shift, out float length);
+                f.SetDeckPose(Quaternion.Inverse(f.transform.rotation) * shift, length);
                 if (!f.IsFinished)
                     continue;
-                f.ShowNearPost = claimed.Add(Key(f.NodeWorld));
-                f.ShowFarPost = claimed.Add(Key(f.FarWorld));
+                f.ShowNearPost = claimed.Add(Key(f.DrawnNodeWorld));
+                f.ShowFarPost = claimed.Add(Key(f.DrawnFarWorld));
             }
         }
+
+        // Where a railing on piece p's segment (from nodeWorld along dirWorld, on the cell lines) is drawn: on an outer
+        // side, DeckRailInset in from the cell line (shift, world), so its posts stand on the rim's flat top; and its
+        // length to the far end:
+        //   a half line (the centre to a side's middle): 2.38 when that side is outer, else 2.50;
+        //   an edge on an outer side, to the corner: 2.38 at an outer corner (the next side outer), 2.50 where the
+        //   outline runs straight on along the next piece's rim, 2.62 at an inner corner (the next piece has a piece
+        //   beside it across this side: the rail goes on 0.12 into its deck to meet the rail coming the other way on
+        //   that piece's side, unless a module stands on it);
+        //   an edge on a shared side (on the joint): 2.38 where the joint meets a straight outer edge (the next side of
+        //   both pieces outer), else to the grid point.
+        // The drawn far point is the same for every rail that meets there by this rule, so the posts are shared by it.
+        public static void DeckRailPose(PlatformController p, Vector3 nodeWorld, Vector3 dirWorld, out Vector3 shift, out float length)
+        {
+            shift = Vector3.zero;
+            length = D.Half;
+            if (p == null)
+                return;
+            var local = p.transform.InverseTransformPoint(nodeWorld);
+            float gx = Mathf.Round(local.x / D.Half), gz = Mathf.Round(local.z / D.Half);
+            var u = p.transform.InverseTransformDirection(dirWorld);
+            int dir = -1;
+            for (int s = 0; s < 4; s++)
+                if (Vector3.Dot(u, D.SideDir[s]) > 0.99f)
+                    dir = s;
+            if (dir < 0)
+                return;
+            float inset = D.DeckRailInset;
+            if (gx == 0f && gz == 0f)
+            {
+                if (p.Neighbour[dir] == null)
+                    length = D.Half - inset;
+                return;
+            }
+            int face = D.SideOf(new Vector3(gx, 0f, gz));
+            var across = p.Neighbour[face];
+            var next = p.Neighbour[dir];
+            var faceWorld = p.transform.TransformDirection(D.SideDir[face]);
+            if (across == null)
+            {
+                shift = -faceWorld * inset;
+                if (next == null)
+                    length = D.Half - inset;
+                else if (SideNeighbour(next, faceWorld) != null && !ModuleOnDeck(next))
+                    length = D.Half + inset;
+            }
+            else if (next == null && SideNeighbour(across, p.transform.TransformDirection(D.SideDir[dir])) == null)
+                length = D.Half - inset;
+        }
+
+        // the piece beside p in that world direction (its derived neighbour)
+        private static PlatformController SideNeighbour(PlatformController p, Vector3 worldDir) =>
+            p == null ? null : p.Neighbour[p.SideToward(p.transform.position + worldDir * D.Half)];
+
+        private static bool ModuleOnDeck(PlatformController p) =>
+            p != null && ModuleController.All.Any(m => m != null && OnDeck(p, m.transform.position - Vector3.up * D.GroundLift));
 
         // A finished railing on a deck carries its own colliders (on a module they are in the owner's HabitatShell): as
         // HabitatShell.Guard, the part up to the art's height on Default and the part above it, to 1.5 m, on the guard
@@ -1044,6 +1145,9 @@ namespace AD3D_HabitatSolution.ModularBase
             if (f == null)
                 return;
             var holder = f.transform.Find(RailCollidersName);
+            // off a deck (into a module, or on no deck): drawn as saved again (a module's railing is never posed)
+            if (f.Platform == null && f.DeckPosed)
+                f.SetDeckPose(Vector3.zero, D.Half);
             bool want = f.IsFinished && f.Module == null && f.Platform != null;
             if (!want)
             {
@@ -1051,18 +1155,27 @@ namespace AD3D_HabitatSolution.ModularBase
                     UnityEngine.Object.Destroy(holder.gameObject);
                 return;
             }
+            // with the rail as drawn (DeckShift across, DeckLength long): kept while that is unchanged
             if (holder != null)
-                return;
+            {
+                var first = holder.childCount > 0 ? holder.GetChild(0).GetComponent<BoxCollider>() : null;
+                if ((holder.localPosition - f.DeckShift).sqrMagnitude < 1e-6f && first != null && Mathf.Abs(first.size.z - f.DeckLength) < 1e-3f)
+                    return;
+                holder.name = RailCollidersName + " (old)";
+                UnityEngine.Object.Destroy(holder.gameObject);
+            }
             holder = new GameObject(RailCollidersName).transform;
             holder.SetParent(f.transform, false);
+            holder.localPosition = f.DeckShift;
             holder.localRotation = Quaternion.LookRotation(D.SegmentDir);
             int top = HabitatShell.GuardTopLayer;
             float low = top >= 0 ? D.RailingHeight : D.RailingFallbackHeight;
-            RailBox(holder, "Railing", new Vector3(0f, D.FloorTop + low / 2f, D.Half / 2f), new Vector3(2f * D.RailingHalfThick, low, D.Half), LayerID.Default);
+            float run = f.DeckLength;
+            RailBox(holder, "Railing", new Vector3(0f, D.FloorTop + low / 2f, run / 2f), new Vector3(2f * D.RailingHalfThick, low, run), LayerID.Default);
             if (top >= 0)
             {
                 float high = D.RailingColliderHeight - D.RailingHeight;
-                RailBox(holder, "RailingTop", new Vector3(0f, D.FloorTop + D.RailingHeight + high / 2f, D.Half / 2f), new Vector3(2f * D.RailingHalfThick, high, D.Half), top);
+                RailBox(holder, "RailingTop", new Vector3(0f, D.FloorTop + D.RailingHeight + high / 2f, run / 2f), new Vector3(2f * D.RailingHalfThick, high, run), top);
             }
         }
 

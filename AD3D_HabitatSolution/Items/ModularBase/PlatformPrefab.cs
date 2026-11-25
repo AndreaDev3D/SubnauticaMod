@@ -81,6 +81,12 @@ namespace AD3D_HabitatSolution.ModularBase
                 controller.Shafts[k] = shaft;
                 controller.Feet[k] = foot;
             }
+            // the machinery box under one piece of a group: kit only, hidden until PlatformSystem.PlaceUtility shows it
+            if (ModuleParts.HasArt(ModuleParts.PlatformUtility))
+            {
+                controller.Utility = ModuleParts.Create(ModuleParts.PlatformUtility, model, -1, out _);
+                controller.Utility.SetActive(false);
+            }
 
             // what the builder aims at to take it down: round the deck and its rims, 2 cm over the deck top (so it is hit
             // before the deck's own collider from above); a Useable trigger, which the builder's own raycasts ignore

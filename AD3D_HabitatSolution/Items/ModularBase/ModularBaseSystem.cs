@@ -396,9 +396,25 @@ namespace AD3D_HabitatSolution.ModularBase
         public const float BandLow = -0.32f, BandHigh = -0.18f, BandProud = 0.02f;      // its orange band, on the outer face
         public const float JointWidth = 0.03f;                                          // each piece's half of a joint strip
         // a leg under each grid point: at the point, or LegInset in from the deck's outline; a top collar under the
-        // deck, a shaft stretched to the ground, a foot pad sunk LegSink into it
-        public const float LegInset = 0.35f, LegTopHalf = 0.30f, LegTopHeight = 0.25f, LegShaftHalf = 0.20f;
+        // deck, a shaft stretched to the ground, a foot pad sunk LegSink into it. LegInset 0.40 (was 0.35): the fat-leg
+        // kit's collar is 0.7534 across (r 0.3767), so a lone leg's flange ends at 2.4767, inside the rim's outer face
+        // (2.50, its band 2.52); at 0.35 it stood 7 mm past the band. The art review's fix pass centres a drum (r about
+        // 0.50) of PF_CornerOuter / PF_RimEndL / R on this leg axis, over the grown collar (about 0.90 across). The
+        // plain boxes keep the table's sizes below.
+        public const float LegInset = 0.40f, LegTopHalf = 0.30f, LegTopHeight = 0.25f, LegShaftHalf = 0.20f;
         public const float LegFootHalf = 0.45f, LegFootHeight = 0.15f, LegSink = 0.05f;
+        // the leg's collision box across (was 2 x LegShaftHalf + 0.1 = 0.50): the grown shaft is about 0.64 across
+        public const float LegColliderWidth = 0.64f;
+        // PF_Utility is drawn under a piece only with at least this much room between the deck's underside and the
+        // ground at each of its four leg spots (the box reaches about 0.8 m down)
+        public const float UtilityClearance = 0.90f;
+        // a leg shorter than this has no room for the collar over the foot pad (from 0.35 the pad would rise into it):
+        // it is drawn as the pad on the ground and the shaft from the deck's underside down to the pad, no collar
+        // (under 0.11 the pad alone); what it stands on and how it is measured do not change
+        public const float LegShortest = 0.45f;
+        // a railing on a deck's outer edge stands on the rim's flat top (0.005 over the deck, 2.25 .. 2.47 from the
+        // centre), DeckRailInset in from the cell line: the modeller's 2.38 (habitat-solution.md, "Base platform")
+        public const float DeckRailInset = 0.12f;
         public const float LegReach = 20f;          // a leg finds the ground at most this far under the deck
         // the first piece: the deck top DeckDefaultLift over the aimed point, DeckStep per rotate-key step, from
         // DeckStepsDown steps lower to DeckStepsUp steps higher (0.25 .. 4.0 m over the aimed point)

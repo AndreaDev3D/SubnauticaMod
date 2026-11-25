@@ -111,7 +111,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 if (!aimed)
                 {
                     LastResult = "platform: aiming at nothing";
-                    return Refuse("Aim at the sea floor where the Base Platform goes", out reason);
+                    return Refuse($"Aim at the sea floor, a foundation or a Base Platform, within {MaxDistance:0} m", out reason);
                 }
                 float lift = D.DeckDefaultLift + steps * D.DeckStep;
                 position = new Vector3(aimPoint.x, aimPoint.y + lift, aimPoint.z);
@@ -161,11 +161,14 @@ namespace AD3D_HabitatSolution.ModularBase
         }
 
         // A first piece within 15 m of a module or a platform takes that grid: its yaw and the nearest cell; its height
-        // locks to a module's ground level (where its feet stand) or a platform's deck when it is within 0.6 m
+        // locks to a platform's deck when it is within 0.6 m, or to a module's ground level (where the feet of its stack's
+        // ground-floor module stand) within DeckDefaultLift + DeckStep: the deck's default height over a foundation's
+        // top or ground at the habitat's level, so it comes level with the habitat without the rotate keys (two steps
+        // up let it go)
         private static string GridSnap(ref Vector3 position, ref Quaternion rotation)
         {
             Transform anchor = null;
-            float lockTo = float.NaN;
+            float lockTo = float.NaN, lockWithin = 0.6f;
             string what = null;
             float best = 15f;
             foreach (var m in ModuleController.All)
@@ -176,9 +179,13 @@ namespace AD3D_HabitatSolution.ModularBase
                 float flat = new Vector2(d.x, d.z).magnitude;
                 if (flat < best && Mathf.Abs(d.y) < 10f)
                 {
+                    var bottom = m;
+                    for (int i = 0; i < 8 && bottom.Below != null; i++)
+                        bottom = bottom.Below;
                     best = flat;
                     anchor = m.transform;
-                    lockTo = m.transform.position.y - D.GroundLift;
+                    lockTo = bottom.transform.position.y - D.GroundLift;
+                    lockWithin = D.DeckDefaultLift + D.DeckStep;
                     what = $"module {m.Id}";
                 }
             }
@@ -193,6 +200,7 @@ namespace AD3D_HabitatSolution.ModularBase
                     best = flat;
                     anchor = p.transform;
                     lockTo = p.DeckTop;
+                    lockWithin = 0.6f;
                     what = $"Base Platform {p.Id}";
                 }
             }
@@ -204,7 +212,7 @@ namespace AD3D_HabitatSolution.ModularBase
             position = anchor.position + anchor.rotation * local;
             rotation = anchor.rotation;
             string locked = "";
-            if (Mathf.Abs(position.y - lockTo) <= 0.6f)
+            if (Mathf.Abs(position.y - lockTo) <= lockWithin)
             {
                 position.y = lockTo;
                 locked = ", height locked to its level";
@@ -301,8 +309,8 @@ namespace AD3D_HabitatSolution.ModularBase
                     continue;
                 }
                 if (inCell && m.Below == null && Mathf.Abs(m.transform.position.y - D.GroundLift - deckTop) <= 1.0f)
-                    return $"Module {m.Id} stands here {(m.transform.position.y - D.GroundLift > deckTop ? "higher" : "lower")}: a platform goes under a module only at its ground level " +
-                        $"(deck top {m.transform.position.y - D.GroundLift:0.00}, now {deckTop:0.00})";
+                    return $"Module {m.Id} stands in this cell: aim beside it (a deck goes under a module only at the module's ground level, " +
+                        $"{Mathf.Abs(m.transform.position.y - D.GroundLift - deckTop):0.00} m {(m.transform.position.y - D.GroundLift > deckTop ? "higher" : "lower")} than this one)";
                 return $"Module {m.Id} is in the way";
             }
             foreach (var bay in DockBayController.All)
@@ -356,6 +364,10 @@ namespace AD3D_HabitatSolution.ModularBase
                 var module = ModuleOf(go);
                 return module != null && Mathf.Abs(module.transform.position.y - D.GroundLift - deckTop) <= 0.05f;
             });
+            // a vanilla seabase (its foundation, a room, a corridor) in the deck: at a habitat's ground level over its
+            // foundation the deck's slab would sit inside the foundation, 1 cm under its top
+            if (found.Any(o => o.GetComponentInParent<global::Base>() != null))
+                return "The deck would cut into the seabase here (its foundation or a room): build the Base Platform beside it";
             if (found.Count > 0)
                 return "Something is in the way: " + string.Join(", ", found.Take(3).Select(o =>
                 {
@@ -499,6 +511,13 @@ namespace AD3D_HabitatSolution.ModularBase
             PlacePosition = RailOrigin(deck, node);
             PlaceRotation = deck.transform.rotation * Quaternion.Euler(0f, Mathf.Round(yaw / 90f) * 90f, 0f);
             PlacementTarget = null;
+            // the ghost drawn where the finished railing will be (on the rim's flat top of an outer side)
+            var ghost = Builder.GetGhostModel();
+            if (ghost != null)
+            {
+                PlatformSystem.DeckRailPose(deck, PlacePosition, deck.transform.TransformDirection(D.SideDir[dir]), out var shift, out float length);
+                FittingController.PoseRailing(ghost.transform, Quaternion.Inverse(PlaceRotation) * shift, length);
+            }
             LastResult = $"Railing: on Base Platform {deck.Id}, " + (node.sqrMagnitude < 0.01f ? $"half line to side {dir}" : $"edge of side {D.SideOf(node)} dir {dir}");
         }
 

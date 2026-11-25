@@ -56,6 +56,51 @@ namespace AD3D_HabitatSolution.ModularBase
 
         // derived by HabitatSystem.Recompute
         [NonSerialized] public bool ShowTail, ShowNearPost, ShowFarPost;
+        // a Railing on a deck (PlatformSystem.DeriveRailings): where it is drawn against its saved segment, in its own
+        // frame: moved DeckShift across (onto the rim's flat top of an outer side) and DeckLength long; a module's
+        // railing always (0, 0, 0) and D.Half, as saved
+        [NonSerialized] public Vector3 DeckShift;
+        [NonSerialized] public float DeckLength = D.Half;
+
+        public bool DeckPosed => DeckShift != Vector3.zero || Mathf.Abs(DeckLength - D.Half) > 1e-4f;
+        public Vector3 DrawnNodeWorld => transform.position + transform.rotation * DeckShift;
+        public Vector3 DrawnFarWorld => transform.position + transform.rotation * (DeckShift + D.SegmentDir * DeckLength);
+
+        // the railing drawn moved and stretched along its run (the model, the Constructable's build copy while it is
+        // being built, or the builder's ghost): the art and the near post moved across, the rail scaled along its run
+        // about the node, the far post at the end, the aim target with them. (0, 0, 0) and D.Half: the prefab's layout.
+        public static void PoseRailing(Transform model, Vector3 shift, float length)
+        {
+            if (model == null)
+                return;
+            var art = model.Find("Art");
+            if (art != null)
+            {
+                art.localPosition = shift;
+                var rail = art.Find(ModuleParts.Railing);
+                if (rail != null)
+                {
+                    // the rail's run in the art's frame is the kit's own axis (the art is turned from it onto SegmentDir)
+                    var a = ModuleParts.SegmentAxis;
+                    float s = length / D.Half - 1f;
+                    rail.localScale = new Vector3(1f + s * Mathf.Abs(a.x), 1f + s * Mathf.Abs(a.y), 1f + s * Mathf.Abs(a.z));
+                }
+            }
+            var far = model.Find("Far");
+            if (far != null)
+                far.localPosition = shift + D.SegmentDir * length;
+            foreach (Transform child in model)
+                if (child.name == "AimTarget")
+                    child.localPosition = shift;
+        }
+
+        public void SetDeckPose(Vector3 shift, float length)
+        {
+            DeckShift = shift;
+            DeckLength = length;
+            PoseRailing(Model, shift, length);
+            PoseRailing(BuildCopy, shift, length);
+        }
 
         private bool _destroyed;
         private float _nextSecond;
