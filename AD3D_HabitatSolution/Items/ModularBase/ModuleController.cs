@@ -77,6 +77,7 @@ namespace AD3D_HabitatSolution.ModularBase
         public bool InteriorSkyShown { get; private set; }
         public string FeetState { get; private set; } = "not checked";
         private bool _onGround;
+        private bool _flatOnDeck;   // standing flat on an upper deck (CheckFeet): no feet
         private Vector3 _feetCheckedAt = Vector3.positiveInfinity;
         private bool _wasFinished;   // seen finished: a change to unfinished after that is a take-down
 
@@ -393,6 +394,9 @@ namespace AD3D_HabitatSolution.ModularBase
                 var top = ModuleOnTop();
                 if (top != null)
                     return $"Module {top.Id} stands on this one: remove it first";
+                // upper-storey decks: a Base Platform on its roof (it would hang in the water)
+                if (PlatformSystem.DeckOnRoof(this) != null)
+                    return "A Base Platform lies on this module's roof: remove the platform first";
             }
             if (player != null)
             {
@@ -506,6 +510,9 @@ namespace AD3D_HabitatSolution.ModularBase
         {
             bool finished = IsFinished;
             bool floorOpen = finished && FloorState == SlabState.Open, roofOpen = finished && RoofState == SlabState.Open;
+            // upper-storey decks: a Base Platform's cap on the roof (no module on top) closes the storey slot as a module
+            // on top would: the seals on the walled sides, and on an Open side whose neighbour has no cap of its own
+            bool capped = finished && Above == null && PlatformSystem.CapOn(this) != null;
             for (int s = 0; s < 4; s++)
             {
                 var state = finished ? Sides[s] : SideState.Solid;
@@ -533,7 +540,8 @@ namespace AD3D_HabitatSolution.ModularBase
                 // kit fix pass 3: an Open side too, where the module on top is walled over it (it has no neighbour
                 // there: one module stacked on a pair or a square), else the storey void between the joint's top (3.30)
                 // and the upper module (3.50) is open to the sea. Lower open + upper open: no seal.
-                Show(At(Seals, s), finished && Above != null && (!open || UpperWalledOver(s)));
+                Show(At(Seals, s), (finished && Above != null && (!open || UpperWalledOver(s)))
+                    || (capped && (!open || n == null || PlatformSystem.CapOn(n) == null)));
                 Show(At(PlatesOutside, s), state == SideState.Solid || state == SideState.Window || state == SideState.Door);
             }
             // kit last pass: the corners a lined stair's lining stands at (both ends of its outer side): it brings its own
@@ -590,7 +598,7 @@ namespace AD3D_HabitatSolution.ModularBase
             PlaceCeilingPlate(roofPartial);
             PlaceLights(roofPartial);
             KeepPose();
-            Show(Feet, _onGround && Below == null);
+            Show(Feet, _onGround && Below == null && !_flatOnDeck);
             if (Shell != null)
                 Shell.Rebuild();
             FitClip();
@@ -829,7 +837,11 @@ namespace AD3D_HabitatSolution.ModularBase
 
         // a Bubble Door on side "side" may bring its steps down: the module is on the ground, and when that ground is a
         // platform's deck, the cell in front is a deck at the same height or real ground within the steps' reach
-        public bool StepsDownOn(int side) => StandsOnGround && (Platform == null || PlatformSystem.StepsLand(this, side));
+        // Upper-storey decks: a module standing flat on an upper deck takes the same rule (StepsLand knows the deck's
+        // level); a stacked module's door has steps only onto an upper deck in front at its floor's level. The steps are
+        // the same either way, placed from the door: they drop 0.30 to an upper deck, their bottom tread under it.
+        public bool StepsDownOn(int side) => (StandsOnGround && (Platform == null || PlatformSystem.StepsLand(this, side)))
+            || (IsFinished && Below != null && PlatformSystem.UpperDeckInFront(this, side));
 
         // a platform under it was built, changed or removed: its feet are looked at again (KeepPose, within a second)
         public void RecheckFeet() => _feetCheckedAt = Vector3.positiveInfinity;
@@ -1042,7 +1054,7 @@ namespace AD3D_HabitatSolution.ModularBase
         {
             if (Feet == null)
                 return;
-            bool ground = false;
+            bool ground = false, flat = false;
             string what = "nothing within 0.6 m below";
             PlatformController platform = null;
             var start = transform.position - transform.up * 0.01f;
@@ -1059,10 +1071,23 @@ namespace AD3D_HabitatSolution.ModularBase
                 what = platform != null ? $"the deck of Base Platform {platform.Id} {hit.distance:0.00} m below" : $"'{hit.collider.name}' {hit.distance:0.00} m below";
                 break;
             }
+            // upper-storey decks: a module on one stands flat on it, its origin on the deck top (the ray above starts
+            // inside the deck's box and does not see it): on the ground, no feet
+            if (!ground)
+            {
+                var upper = PlatformSystem.DeckForModuleAt(transform.position);
+                if (upper != null && upper.Upper)
+                {
+                    ground = flat = true;
+                    platform = upper;
+                    what = $"flat on the upper-storey deck of Base Platform {upper.Id} (no feet)";
+                }
+            }
             Platform = platform;
             _onGround = ground;
+            _flatOnDeck = flat;
             _feetCheckedAt = transform.position;
-            Feet.SetActive(ground && Below == null);
+            Feet.SetActive(ground && Below == null && !flat);
             FeetState = (ground ? "ground: " : "no ground: ") + what;
         }
 

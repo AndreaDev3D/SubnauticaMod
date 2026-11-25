@@ -35,7 +35,20 @@ namespace AD3D_HabitatSolution.ModularBase
             var controller = root.AddComponent<PlatformController>();
             controller.Model = model;
 
-            Part(ModuleParts.PlatformDeck, model, -1, PlainDeck);
+            controller.Deck = Part(ModuleParts.PlatformDeck, model, -1, PlainDeck);
+            // upper-storey decks: the thin cap a piece over a room draws instead (hidden until then)
+            controller.Cap = Part(ModuleParts.PlatformCap, model, -1, PlainCap);
+            controller.Cap.SetActive(false);
+            // the corner drums: kit only (no plain stand-in), one per corner, placed on the leg axis by the controller
+            controller.Drums = new GameObject[4];
+            if (ModuleParts.HasArt(ModuleParts.PlatformDrum))
+                for (int k = 0; k < 4; k++)
+                {
+                    controller.Drums[k] = ModuleParts.Create(ModuleParts.PlatformDrum, model, -1, out _);
+                    controller.Drums[k].name = ModuleParts.PlatformDrum + "_" + k;
+                    controller.Drums[k].transform.localPosition = PlatformController.LoneLegSpot(k);
+                    controller.Drums[k].SetActive(false);
+                }
             controller.Rims = new GameObject[4];
             controller.Joints = new GameObject[4];
             controller.RimEndL = new GameObject[4];
@@ -148,6 +161,12 @@ namespace AD3D_HabitatSolution.ModularBase
             float size = D.Cell - 0.02f;
             m.Box(ModuleParts.Walkway(), new Vector3(0f, -0.025f, 0f), new Vector3(size, 0.05f, size));
             m.Box(ModuleParts.Navy(), new Vector3(0f, -(D.DeckThick + 0.05f) / 2f, 0f), new Vector3(size, D.DeckThick - 0.05f, size));
+        }
+
+        // the cap over a room: a thin walk surface over the whole cell
+        private static void PlainCap(KitMesh m)
+        {
+            m.Box(ModuleParts.Walkway(), new Vector3(0f, (D.CapBottom + D.CapTop) / 2f, 0f), new Vector3(D.Cell, D.CapTop - D.CapBottom, D.Cell));
         }
 
         // side 0's rolled edge between its two corner squares, with the orange band on its outer face

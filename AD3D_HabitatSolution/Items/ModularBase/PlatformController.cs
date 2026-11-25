@@ -27,6 +27,8 @@ namespace AD3D_HabitatSolution.ModularBase
         public GameObject[] CornerOuter, CornerInner, CornerFlat;      // per corner
         public Transform[] Legs, Shafts, Feet;                         // per corner: the leg's pivot, its shaft, its foot pad
         public GameObject Utility;                                     // PF_Utility, when the kit has it (else none)
+        public GameObject Deck, Cap;                                   // PF_Deck; PF_DeckCap (a piece over a room)
+        public GameObject[] Drums;                                     // PF_LegDrum per corner, kit only (entries may be null)
 
         public const float LegNone = -1f, LegUnmeasured = -2f;
 
@@ -45,6 +47,14 @@ namespace AD3D_HabitatSolution.ModularBase
         [NonSerialized] public readonly float[] LegLength = { LegUnmeasured, LegUnmeasured, LegUnmeasured, LegUnmeasured };
         [NonSerialized] public readonly string[] LegGround = { "not measured", "not measured", "not measured", "not measured" };
         [NonSerialized] public float NextLegs;
+        // upper-storey decks (derived by PlatformSystem.Recompute, never saved): the deck top is on a storey line of a
+        // habitat (Upper); the room whose roof top is the deck top, in this cell (Room: the piece draws only its cap and
+        // stands on it); per side, a room beside whose storey spans the deck's slab (AgainstRoom: no rim, no drum, the
+        // legs kept LegInsetWall from its wall); per corner, the drum on this piece's leg there (DrumAt)
+        [NonSerialized] public bool Upper;
+        [NonSerialized] public ModuleController Room;
+        [NonSerialized] public readonly bool[] AgainstRoom = new bool[4];
+        [NonSerialized] public readonly bool[] DrumAt = new bool[4];
 
         public PlatformShell Shell { get; private set; }
 
@@ -86,6 +96,11 @@ namespace AD3D_HabitatSolution.ModularBase
         public Vector3 CellCentre(int s) => transform.position + transform.rotation * (D.SideDir[s] * D.Cell);
         public int SideToward(Vector3 world) => D.SideOf(transform.InverseTransformPoint(world));
         public bool AnyGrounded => LegLength.Any(l => l >= 0f);
+        public bool Capped => Room != null;
+        // it holds itself up: on a room's roof, or a leg on the ground
+        public bool Stands => Capped || AnyGrounded;
+        // how far over the deck top a module on it has its origin: on its feet on a ground deck, flat on an upper one
+        public float ModuleLift => Upper ? 0f : D.GroundLift;
 
         // a world point over (or under) this piece's footprint, "margin" outside its faces (negative: inside)
         public bool Over(Vector3 world, float margin)
@@ -217,8 +232,14 @@ namespace AD3D_HabitatSolution.ModularBase
                 Neighbour[s] = null;
                 Corners[s] = CornerKind.Outer;
                 OwnsLeg[s] = false;
+                AgainstRoom[s] = false;
+                DrumAt[s] = false;
             }
             Group = null;
+            // a piece being built over a room already shows its cap, not a deck in the room's roof
+            bool real = PoseIsReal;
+            Upper = real && PlatformSystem.OnStoreyLine(transform.position, transform.rotation);
+            Room = real ? PlatformSystem.RoomUnder(transform.position, transform.rotation) : null;
             ShowUtility(false);
             ApplyLayout();
         }
@@ -233,24 +254,85 @@ namespace AD3D_HabitatSolution.ModularBase
         // within the legs' reach counts as room (a piece over a drop)
         public bool RoomUnder(float clearance) => LegLength.All(l => l == LegNone || l >= clearance);
 
+        // A side against a room (upper decks) is drawn as a joint: the room's wall is there, no rim. A piece over a room
+        // (Capped) draws only its cap, and nothing at all while a module stands on it (that module's floor is there).
         public void ApplyLayout()
         {
+            bool cap = Capped, carried = cap && PlatformSystem.ModuleOnDeck(this);
+            Show(Deck, !cap);
+            Show(Cap, cap && !carried);
             for (int s = 0; s < 4; s++)
             {
-                bool outer = Neighbour[s] == null;
-                Set(Rims, s, outer);
-                Set(Joints, s, !outer);
-                Set(RimEndL, s, Corners[s] == CornerKind.RimAlongK);
-                Set(RimEndR, s, Corners[(s + 3) % 4] == CornerKind.RimAlongNext);
+                bool outer = Neighbour[s] == null && !AgainstRoom[s];
+                Set(Rims, s, !cap && outer);
+                Set(Joints, s, !cap && !outer);
+                Set(RimEndL, s, !cap && Corners[s] == CornerKind.RimAlongK);
+                Set(RimEndR, s, !cap && Corners[(s + 3) % 4] == CornerKind.RimAlongNext);
             }
             for (int k = 0; k < 4; k++)
             {
-                Set(CornerOuter, k, Corners[k] == CornerKind.Outer);
-                Set(CornerInner, k, Corners[k] == CornerKind.Inner);
-                Set(CornerFlat, k, Corners[k] == CornerKind.Flat);
+                Set(CornerOuter, k, !cap && Corners[k] == CornerKind.Outer);
+                Set(CornerInner, k, !cap && Corners[k] == CornerKind.Inner);
+                Set(CornerFlat, k, !cap && Corners[k] == CornerKind.Flat);
                 if (Legs != null && k < Legs.Length)
                     PoseLeg(Legs[k], Shafts != null && k < Shafts.Length ? Shafts[k] : null, Feet != null && k < Feet.Length ? Feet[k] : null,
-                        LegLocal[k], IsFinished && OwnsLeg[k] ? LegLength[k] : LegNone);
+                        LegLocal[k], IsFinished && OwnsLeg[k] && !cap ? LegLength[k] : LegNone);
+                var drum = Drums != null && k < Drums.Length ? Drums[k] : null;
+                if (drum != null)
+                {
+                    bool on = IsFinished && DrumAt[k] && !cap;
+                    if (on)
+                        drum.transform.localPosition = new Vector3(LegLocal[k].x, 0f, LegLocal[k].z);
+                    Show(drum, on);
+                }
+            }
+            FitAimTarget(cap, carried);
+        }
+
+        private static void Show(GameObject go, bool on)
+        {
+            if (go != null && go.activeSelf != on)
+                go.SetActive(on);
+        }
+
+        // the builder's aim target (a Useable trigger round the deck): over a room only round the cap, never down in the
+        // room under it (from inside, the ceiling must not aim at the piece); none under a module standing on it (the
+        // module's floor and its Ladder Hatch are aimed at there)
+        private void FitAimTarget(bool cap, bool carried)
+        {
+            var aim = Model != null ? Model.Find("AimTarget") : null;
+            var box = aim != null ? aim.GetComponent<BoxCollider>() : null;
+            if (box == null)
+                return;
+            if (box.enabled == carried)
+                box.enabled = !carried;
+            float bottom = cap ? D.CapColliderBottom : D.RimBottom;
+            var center = new Vector3(0f, (bottom + 0.02f) / 2f, 0f);
+            if ((box.center - center).sqrMagnitude > 1e-6f)
+            {
+                box.center = center;
+                box.size = new Vector3(D.Cell, 0.02f - bottom, D.Cell);
+            }
+        }
+
+        // the builder's ghost (a copy of the model): the lone deck, or the cap alone for a piece over a room
+        public static void ShowGhostCap(Transform ghost, bool cap)
+        {
+            if (ghost == null)
+                return;
+            for (int i = 0; i < ghost.childCount; i++)
+            {
+                var c = ghost.GetChild(i);
+                string n = c.name;
+                bool on;
+                if (n.StartsWith(ModuleParts.PlatformCap))
+                    on = cap;
+                else if (n.StartsWith(ModuleParts.PlatformDeck) || n.StartsWith(ModuleParts.PlatformRim + "_") || n.StartsWith(ModuleParts.PlatformCornerOuter))
+                    on = !cap;
+                else
+                    continue;
+                if (c.gameObject.activeSelf != on)
+                    c.gameObject.SetActive(on);
             }
         }
 
@@ -313,7 +395,8 @@ namespace AD3D_HabitatSolution.ModularBase
             bool changed = false;
             for (int k = 0; k < 4; k++)
             {
-                float length = PlatformSystem.GroundUnder(this, transform.TransformPoint(LegLocal[k]), out string what);
+                string what = Capped ? $"none: on the roof of module {Room.Id}" : null;
+                float length = Capped ? LegNone : PlatformSystem.GroundUnder(this, transform.TransformPoint(LegLocal[k]), out what);
                 LegGround[k] = what;
                 float before = LegLength[k];
                 if ((before < 0f) != (length < 0f) || Mathf.Abs(before - length) > 0.02f)
@@ -365,11 +448,12 @@ namespace AD3D_HabitatSolution.ModularBase
         {
             var sb = new StringBuilder();
             sb.Append($"Base Platform {Id} at {transform.position} yaw {transform.eulerAngles.y:0}: {(IsFinished ? "finished" : "UNFINISHED")}");
+            sb.Append(Capped ? $"; upper storey, on the roof of module {Room.Id} (cap {(Cap != null && Cap.activeSelf ? "shown" : "hidden: a module stands on it")})" : Upper ? "; upper storey" : "; ground deck");
             if (!IsFinished)
                 return sb.ToString();
             sb.Append("; sides ");
             for (int s = 0; s < 4; s++)
-                sb.Append($"{s}:{(Neighbour[s] != null ? "joint->" + Neighbour[s].Id : "rim")} ");
+                sb.Append($"{s}:{(Neighbour[s] != null ? "joint->" + Neighbour[s].Id : AgainstRoom[s] ? "against a room" : "rim")} ");
             sb.Append("; corners ");
             for (int k = 0; k < 4; k++)
                 sb.Append($"{k}:{Corners[k]} ");
@@ -378,7 +462,7 @@ namespace AD3D_HabitatSolution.ModularBase
             {
                 float l = LegLength[k];
                 string length = l == LegUnmeasured ? "not measured" : l < 0f ? "no ground within reach" : l == 0f ? "the ground is in the deck" : $"{l:0.00} m";
-                sb.Append($"{k}:{(OwnsLeg[k] ? "own" : "shared")} {length} ({LegGround[k]}) ");
+                sb.Append($"{k}:{(OwnsLeg[k] ? "own" : "shared")} {length} ({LegGround[k]}){(DrumAt[k] ? " drum" : "")} ");
             }
             sb.Append($"; colliders {(Shell != null ? Shell.Pieces.ToString() : "none")}");
             if (Utility != null)
@@ -418,8 +502,9 @@ namespace AD3D_HabitatSolution.ModularBase
             var p = Platform;
             if (p == null)
                 return false;
-            var sb = new StringBuilder(deckOnly ? "deck only;" : "");
-            for (int k = 0; k < 4 && !deckOnly; k++)
+            bool cap = p.Capped, carried = cap && PlatformSystem.ModuleOnDeck(p);
+            var sb = new StringBuilder(carried ? "cap under a module;" : cap ? "cap;" : deckOnly ? "deck only;" : "");
+            for (int k = 0; k < 4 && !deckOnly && !cap; k++)
                 sb.Append(p.OwnsLeg[k] ? $"{p.LegLength[k]:0.00}@{p.LegLocal[k].x:0.00},{p.LegLocal[k].z:0.00};" : "-;");
             string key = sb.ToString();
             if (key == _key && _content != null)
@@ -430,6 +515,15 @@ namespace AD3D_HabitatSolution.ModularBase
             _content = new GameObject("Colliders").transform;
             _content.SetParent(transform, false);
             Pieces = 0;
+            // over a room: the cap's thin box, its top over the room's roof collider (an aim from above meets the cap);
+            // none under a module standing on it (a Ladder Hatch between the two must stay open)
+            if (carried)
+                return true;
+            if (cap)
+            {
+                Box("Deck", PlatformPart.Deck, new Vector3(0f, (D.CapColliderBottom + D.CapTop) / 2f, 0f), new Vector3(D.Cell, D.CapTop - D.CapColliderBottom, D.Cell));
+                return true;
+            }
             Box("Deck", PlatformPart.Deck, new Vector3(0f, -D.DeckThick / 2f, 0f), new Vector3(D.Cell, D.DeckThick, D.Cell));
             for (int k = 0; k < 4 && !deckOnly; k++)
             {
@@ -601,6 +695,143 @@ namespace AD3D_HabitatSolution.ModularBase
             return null;
         }
 
+        // ---------------------------------------------------------------- storeys (upper-storey decks)
+
+        // Is a deck top at (position, rotation) on a storey line of a habitat: a module (any state, in place) on the same
+        // grid (quarter turns, the cell's centre on its 5 m grid) whose origin is k storeys (k >= 1) under the deck top.
+        // A ground-floor module's storey lines are those of its whole habitat, so a deck beside an upper module or a
+        // module on an upper deck finds them through the modules under them. Derived, never saved; a ground deck (its
+        // top GroundLift under a module's origin) never is one.
+        public static bool OnStoreyLine(Vector3 position, Quaternion rotation)
+        {
+            foreach (var m in ModuleController.All)
+            {
+                if (m == null || !m.PoseIsReal || !QuarterTurns(rotation, m.transform.rotation))
+                    continue;
+                var local = m.transform.InverseTransformPoint(position);
+                if (Mathf.Abs(local.x - D.Cell * Mathf.Round(local.x / D.Cell)) > 0.1f || Mathf.Abs(local.z - D.Cell * Mathf.Round(local.z / D.Cell)) > 0.1f)
+                    continue;
+                float rise = position.y - m.transform.position.y;
+                int k = Mathf.RoundToInt(rise / D.Storey);
+                if (k >= 1 && Mathf.Abs(rise - k * D.Storey) < 0.05f)
+                    return true;
+            }
+            return false;
+        }
+
+        // the lift of a module on a deck at (position, rotation) before the piece is there (the builder)
+        public static float ModuleLiftAt(Vector3 position, Quaternion rotation) => OnStoreyLine(position, rotation) ? 0f : D.GroundLift;
+
+        // the module (any state, in place) in this cell whose roof top is the deck top here: the piece lies on its roof
+        public static ModuleController RoomUnder(Vector3 position, Quaternion rotation)
+        {
+            foreach (var m in ModuleController.All)
+            {
+                if (m == null || !m.PoseIsReal || !QuarterTurns(rotation, m.transform.rotation))
+                    continue;
+                var d = m.transform.position - position;
+                if (new Vector2(d.x, d.z).sqrMagnitude < 0.01f && Mathf.Abs(m.transform.position.y + D.Storey - position.y) < 0.05f)
+                    return m;
+            }
+            return null;
+        }
+
+        // a module (any state, in place) whose storey spans the slab of a deck with this top: its walls and top beams
+        // are beside the slab (an upper deck's slab lies in the top of the storey under it)
+        public static bool SpansSlab(ModuleController m, float deckTop) =>
+            m != null && m.transform.position.y < deckTop - 0.01f && m.transform.position.y + D.Storey > deckTop + D.RimBottom - 0.05f;
+
+        // the module in the cell beside (position, rotation) on side s whose storey spans the slab: the room the deck's
+        // side stands against
+        public static ModuleController RoomBeside(Vector3 position, Quaternion rotation, int s)
+        {
+            var cell = position + rotation * (D.SideDir[s] * D.Cell);
+            foreach (var m in ModuleController.All)
+            {
+                if (m == null || !m.PoseIsReal || !QuarterTurns(rotation, m.transform.rotation))
+                    continue;
+                var d = m.transform.position - cell;
+                if (new Vector2(d.x, d.z).sqrMagnitude < 0.01f && SpansSlab(m, position.y))
+                    return m;
+            }
+            return null;
+        }
+
+        // An upper deck's leg spot (world) kept LegInsetWall from the wall of any room whose storey spans the slab: the
+        // spot is pushed straight out from a wall it is closer to than that (outside the room's cell, beside one of
+        // its sides). The same world point for every piece that shares it. moved: it was pushed.
+        public static Vector3 ClearOfRooms(Vector3 spot, float deckTop, out bool moved)
+        {
+            moved = false;
+            foreach (var m in ModuleController.All)
+            {
+                if (m == null || !m.PoseIsReal || !SpansSlab(m, deckTop))
+                    continue;
+                var l = m.transform.InverseTransformPoint(spot);
+                float ax = Mathf.Abs(l.x), az = Mathf.Abs(l.z), reach = D.Half + D.LegInsetWall - 0.001f;
+                if (ax >= reach || az >= reach)
+                    continue;
+                // beside a side (the other axis within the room's span): out from that side
+                if (ax >= D.Half - 0.01f && az < D.Half + 0.02f)
+                    l.x = Mathf.Sign(l.x) * (D.Half + D.LegInsetWall);
+                else if (az >= D.Half - 0.01f && ax < D.Half + 0.02f)
+                    l.z = Mathf.Sign(l.z) * (D.Half + D.LegInsetWall);
+                else
+                    continue;
+                spot = m.transform.TransformPoint(l);
+                moved = true;
+            }
+            return spot;
+        }
+
+        // a finished upper deck (or a ground deck at the module's ground level) a module at this origin would stand on:
+        // what lets a module stand beside an upper one with no module under it
+        public static PlatformController DeckForModuleAt(Vector3 origin)
+        {
+            foreach (var p in PlatformController.All)
+                if (p != null && p.IsFinished && p.PoseIsReal && p.Over(origin, -0.5f) && Mathf.Abs(origin.y - p.ModuleLift - p.DeckTop) < 0.05f)
+                    return p;
+            return null;
+        }
+
+        // the piece (finished, in place) lying on module m's roof with its cap shown (no module stands on it): the room
+        // looks as under a stacked module (its storey seals)
+        public static PlatformController CapOn(ModuleController m)
+        {
+            if (m == null)
+                return null;
+            var top = m.transform.TransformPoint(new Vector3(0f, D.Storey, 0f));
+            foreach (var p in PlatformController.All)
+                if (p != null && p.IsFinished && p.PoseIsReal && p.Over(top, -0.5f) && Mathf.Abs(p.DeckTop - top.y) < 0.05f && !ModuleOnDeck(p))
+                    return p;
+            return null;
+        }
+
+        // the piece (any state, in place) on module m's roof: m cannot be taken down under it
+        public static PlatformController DeckOnRoof(ModuleController m)
+        {
+            if (m == null)
+                return null;
+            var top = m.transform.TransformPoint(new Vector3(0f, D.Storey, 0f));
+            foreach (var p in PlatformController.All)
+                if (p != null && p.PoseIsReal && p.Over(top, -0.5f) && Mathf.Abs(p.DeckTop - top.y) < 0.05f)
+                    return p;
+            return null;
+        }
+
+        // a finished upper deck in front of module m's side s at its floor's level (the module's origin): a Bubble Door
+        // of an upper room has its steps down onto it (their bottom tread under the deck: they drop 0.30, not 0.45)
+        public static bool UpperDeckInFront(ModuleController m, int s)
+        {
+            if (m == null)
+                return false;
+            var cell = m.CellOrigin(s);
+            foreach (var p in PlatformController.All)
+                if (p != null && p.IsFinished && p.PoseIsReal && p.Upper && p.Over(cell, -0.5f) && Mathf.Abs(p.DeckTop - cell.y) < 0.05f)
+                    return true;
+            return false;
+        }
+
         public static void Recompute()
         {
             _dirty = false;
@@ -672,17 +903,32 @@ namespace AD3D_HabitatSolution.ModularBase
                 Groups.Add(group);
             }
 
-            // the corners
+            // the storeys: an upper deck, the room under a piece, the rooms beside its sides (upper decks only: a ground
+            // deck's sides keep their rims beside a module, as before)
+            foreach (var p in pieces)
+            {
+                bool wasUpper = p.Upper;
+                p.Upper = OnStoreyLine(p.transform.position, p.transform.rotation);
+                if (p.Upper != wasUpper)
+                    FeetAbove(p);   // a module on it stands flat (upper) or on its feet (ground): looked at again
+                p.Room = RoomUnder(p.transform.position, p.transform.rotation);
+                for (int s = 0; s < 4; s++)
+                    p.AgainstRoom[s] = p.Upper && !p.Capped && RoomBeside(p.transform.position, p.transform.rotation, s) != null;
+            }
+
+            // the corners (a side against a room counts as shared: no rim along it)
             foreach (var p in pieces)
                 for (int k = 0; k < 4; k++)
                 {
-                    bool a = p.Neighbour[k] == null, b = p.Neighbour[(k + 1) % 4] == null;
+                    bool a = p.Neighbour[k] == null && !p.AgainstRoom[k], b = p.Neighbour[(k + 1) % 4] == null && !p.AgainstRoom[(k + 1) % 4];
                     if (a && b)
                         p.Corners[k] = PlatformController.CornerKind.Outer;
                     else if (a)
                         p.Corners[k] = PlatformController.CornerKind.RimAlongK;
                     else if (b)
                         p.Corners[k] = PlatformController.CornerKind.RimAlongNext;
+                    else if (p.Neighbour[k] == null || p.Neighbour[(k + 1) % 4] == null)
+                        p.Corners[k] = PlatformController.CornerKind.Flat;   // a room on one side or both: the joint strips meet
                     else
                     {
                         var diagonal = p.transform.TransformPoint((D.SideDir[k] + D.SideDir[(k + 1) % 4]) * D.Cell);
@@ -702,8 +948,17 @@ namespace AD3D_HabitatSolution.ModularBase
                     var l = anchor.InverseTransformPoint(world);
                     return new Vector2Int(Mathf.RoundToInt(l.x / D.Half), Mathf.RoundToInt(l.z / D.Half));
                 }
-                var points = new Dictionary<Vector2Int, List<(PlatformController piece, int corner)>>();
+                // a piece on a room's roof has no legs and is no quadrant of a point: its neighbours' legs stand clear of
+                // the room (ClearOfRooms)
                 foreach (var p in group.Pieces)
+                    for (int k = 0; k < 4; k++)
+                    {
+                        p.DrumAt[k] = false;
+                        if (p.Capped)
+                            p.OwnsLeg[k] = false;
+                    }
+                var points = new Dictionary<Vector2Int, List<(PlatformController piece, int corner)>>();
+                foreach (var p in group.Pieces.Where(q => !q.Capped))
                     for (int k = 0; k < 4; k++)
                     {
                         var key = Key(p.CornerWorld(k));
@@ -746,6 +1001,13 @@ namespace AD3D_HabitatSolution.ModularBase
                         }
                         var spot = p.transform.InverseTransformPoint(point) + new Vector3(ox, 0f, oz);
                         spot.y = 0f;
+                        // an upper deck: clear of the rooms whose storey spans its slab (their bands and beams)
+                        bool moved = false;
+                        if (p.Upper)
+                        {
+                            spot = p.transform.InverseTransformPoint(ClearOfRooms(p.transform.TransformPoint(spot), p.DeckTop, out moved));
+                            spot.y = 0f;
+                        }
                         if ((p.LegLocal[k] - spot).sqrMagnitude > 1e-4f)
                         {
                             p.LegLocal[k] = spot;
@@ -753,6 +1015,9 @@ namespace AD3D_HabitatSolution.ModularBase
                             p.NextLegs = 0f;   // measured again at once (this Tick)
                         }
                         p.OwnsLeg[k] = p == owner;
+                        // the drum on the leg axis at an outer grid point (a lone corner, an edge joint): not where pieces
+                        // stand all round or at an inner corner, not by a room
+                        p.DrumAt[k] = p == owner && quadrants.Count <= 2 && !moved && !p.AgainstRoom[k] && !p.AgainstRoom[(k + 1) % 4];
                     }
                 }
             }
@@ -805,7 +1070,7 @@ namespace AD3D_HabitatSolution.ModularBase
         {
             foreach (var group in Groups)
             {
-                var chosen = group.Pieces.FirstOrDefault(p => p != null && p.Utility != null && p.RoomUnder(D.UtilityClearance));
+                var chosen = group.Pieces.FirstOrDefault(p => p != null && p.Utility != null && !p.Capped && p.RoomUnder(D.UtilityClearance));
                 foreach (var p in group.Pieces)
                     if (p != null)
                         p.ShowUtility(p == chosen);
@@ -816,8 +1081,9 @@ namespace AD3D_HabitatSolution.ModularBase
 
         // From the deck top at this point down: the length of a leg from the deck's underside to the ground (0: the ground
         // is up in the deck here; LegNone: nothing within LegReach), and what it stands on. The ground is anything
-        // static: terrain, rocks, a vanilla base, another group's deck; never the player, a vehicle, a creature, an item,
-        // a moving body, our modules, bays, steps, railings or this group's own colliders.
+        // static: terrain, rocks, a vanilla base, another group's deck, a module's roof under the deck (upper-storey
+        // decks); never the player, a vehicle, a creature, an item, a moving body, bays, steps, railings or this group's
+        // own colliders. A deck's column never holds a Dock Bay's volume (BuilderSnap refuses it).
         public static float GroundUnder(PlatformController self, Vector3 deckPoint, out string what)
         {
             var from = deckPoint + Vector3.up * 0.3f;
@@ -826,6 +1092,18 @@ namespace AD3D_HabitatSolution.ModularBase
             Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
             foreach (var hit in hits)
             {
+                // upper-storey decks: a leg never runs through a module; under the deck's underside one stands on it
+                // (its roof: the ray comes down onto it from above)
+                if (hit.point.y < bottom - 0.01f && !hit.collider.isTrigger)
+                {
+                    var shell = hit.collider.GetComponentInParent<ShellPiece>();
+                    var module = shell != null ? shell.Module : hit.collider.GetComponentInParent<ModuleController>();
+                    if (module != null)
+                    {
+                        what = $"the roof of module {module.Id}";
+                        return bottom - hit.point.y;
+                    }
+                }
                 if (!Counts(self, hit.collider))
                     continue;
                 if (hit.point.y >= bottom - 0.01f)
@@ -910,9 +1188,9 @@ namespace AD3D_HabitatSolution.ModularBase
             if (m == null)
                 return false;
             var cell = m.CellOrigin(s);
-            float deck = cell.y - D.GroundLift;
+            // a deck in front at the module's level: GroundLift under its origin (a ground deck), or at it (an upper one)
             foreach (var p in PlatformController.All)
-                if (p != null && p.IsFinished && p.PoseIsReal && Mathf.Abs(p.DeckTop - deck) < 0.05f && p.Over(cell, -0.5f))
+                if (p != null && p.IsFinished && p.PoseIsReal && Mathf.Abs(p.DeckTop + p.ModuleLift - cell.y) < 0.05f && p.Over(cell, -0.5f))
                     return true;
             var r = m.transform.rotation * D.SideRotation(s);
             var foot = m.transform.position + r * new Vector3(0f, D.FeetBottom, D.StepsFoot);
@@ -933,12 +1211,16 @@ namespace AD3D_HabitatSolution.ModularBase
                 if (m == null)
                     continue;
                 var ground = m.transform.position - Vector3.up * D.GroundLift;
-                if (p.Over(ground, 0.1f) && Mathf.Abs(ground.y - p.DeckTop) < 0.6f)
+                if (p.Over(ground, 0.1f) && ground.y - p.DeckTop < 0.6f && ground.y - p.DeckTop > -0.6f - D.GroundLift)
                     m.RecheckFeet();
             }
         }
 
         private static bool OnDeck(PlatformController p, Vector3 groundPoint) => p.Over(groundPoint, -0.5f) && Mathf.Abs(groundPoint.y - p.DeckTop) < 0.1f;
+
+        // a module with its origin here stands on piece p: on its feet on a ground deck, flat on an upper one
+        public static bool ModuleOn(PlatformController p, Vector3 origin) =>
+            p != null && p.Over(origin, -0.5f) && Mathf.Abs(origin.y - p.ModuleLift - p.DeckTop) < 0.1f;
 
         // why a finished piece cannot be taken down, or null
         public static string WhyNotRemovable(PlatformController p)
@@ -946,8 +1228,8 @@ namespace AD3D_HabitatSolution.ModularBase
             if (p == null || !p.IsFinished || !p.PoseIsReal)
                 return null;
             foreach (var m in ModuleController.All)
-                if (m != null && OnDeck(p, m.transform.position - Vector3.up * D.GroundLift))
-                    return $"Module {m.Id} stands on this platform: remove it first";
+                if (m != null && ModuleOn(p, m.transform.position))
+                    return "A Habitat Module stands on this Base Platform: remove the module first";
             foreach (var bay in DockBayController.All)
             {
                 if (bay == null || !bay.PoseIsReal)
@@ -973,10 +1255,10 @@ namespace AD3D_HabitatSolution.ModularBase
             if (p.Group != null)
                 foreach (var q in p.Group.Pieces)
                 {
-                    if (q == null || q == p || q.AnyGrounded)
+                    if (q == null || q == p || q.Stands)
                         continue;
-                    if (!q.Neighbour.Any(n => n != null && n != p && n.AnyGrounded))
-                        return $"Removing it would leave Base Platform {q.Id} with nothing to stand on (no leg of its own on the ground, and no piece beside it that has one): remove that piece first";
+                    if (!q.Neighbour.Any(n => n != null && n != p && n.Stands))
+                        return "Removing it would leave the piece beside it hanging (no leg of its own on the ground or a roof, and no other piece beside it that stands): remove that piece first";
                 }
             return null;
         }
@@ -1134,8 +1416,8 @@ namespace AD3D_HabitatSolution.ModularBase
         private static PlatformController SideNeighbour(PlatformController p, Vector3 worldDir) =>
             p == null ? null : p.Neighbour[p.SideToward(p.transform.position + worldDir * D.Half)];
 
-        private static bool ModuleOnDeck(PlatformController p) =>
-            p != null && ModuleController.All.Any(m => m != null && OnDeck(p, m.transform.position - Vector3.up * D.GroundLift));
+        public static bool ModuleOnDeck(PlatformController p) =>
+            p != null && ModuleController.All.Any(m => m != null && ModuleOn(p, m.transform.position));
 
         // A finished railing on a deck carries its own colliders (on a module they are in the owner's HabitatShell): as
         // HabitatShell.Guard, the part up to the art's height on Default and the part above it, to 1.5 m, on the guard
@@ -1212,12 +1494,14 @@ namespace AD3D_HabitatSolution.ModularBase
                         onGround++;
                     }
                 }
-            var modules = ModuleController.All.Where(m => m != null && g.Pieces.Any(p => OnDeck(p, m.transform.position - Vector3.up * D.GroundLift))).Select(m => m.Id).ToList();
+            var modules = ModuleController.All.Where(m => m != null && g.Pieces.Any(p => ModuleOn(p, m.transform.position))).Select(m => m.Id).ToList();
             var bays = DockBayController.All.Where(b => b != null && b.PoseIsReal && g.Pieces.Any(p => Enumerable.Range(0, 2).Any(j =>
                 OnDeck(p, DockBayController.CellCentre(b.transform.position, b.transform.rotation, j) - Vector3.up * D.GroundLift)))).Select(b => b.Id).ToList();
             int railings = FittingController.All.Count(f => f != null && f.Kind == FittingKind.Railing && f.Module == null && f.Platform != null && g.Pieces.Contains(f.Platform));
-            bool supported = g.Pieces.All(p => p.AnyGrounded || p.Neighbour.Any(n => n != null && n.AnyGrounded));
-            return $"{g.Name}: {g.Pieces.Count} piece(s) ({string.Join(", ", g.Pieces.Select(p => p.Id))}), deck top y {first.DeckTop:0.00}, yaw {first.transform.eulerAngles.y:0}; " +
+            bool supported = g.Pieces.All(p => p.Stands || p.Neighbour.Any(n => n != null && n.Stands));
+            int capped = g.Pieces.Count(p => p.Capped);
+            return $"{g.Name}: {g.Pieces.Count} piece(s) ({string.Join(", ", g.Pieces.Select(p => p.Id))}), deck top y {first.DeckTop:0.00}, yaw {first.transform.eulerAngles.y:0}, " +
+                $"{(first.Upper ? $"upper storey ({capped} on a room's roof)" : "ground")}; " +
                 $"{drawn} leg(s) drawn (one per grid point on the ground; corner rays: {inDeck} with the ground up in the deck, {none} over nothing within {D.LegReach:0} m" +
                 (unmeasured > 0 ? $", {unmeasured} not measured yet" : "") + $"); {(supported ? "every piece stands" : "NOT every piece has ground under it or beside it")}; " +
                 $"modules on it: {(modules.Count > 0 ? string.Join(", ", modules) : "none")}; Dock Bays on it: {(bays.Count > 0 ? string.Join(", ", bays) : "none")}; railings: {railings}";

@@ -246,8 +246,8 @@ namespace AD3D_HabitatSolution.ModularBase
                 backs.Add(b);
                 if (!b.IsFinished)
                     return $"Finish module {b.Id} first: the Dock Bay stands against it";
-                if (b.Below != null)
-                    return "The Dock Bay goes against the ground floor: this module stands on another";
+                if (b.Below != null || (b.Platform != null && b.Platform.Upper))
+                    return "The Dock Bay goes against the ground floor: this module stands on another, or on an upper-storey Base Platform";
                 int t = b.SideToward(CellCentre(origin, rotation, j));
                 var p = b.Panels[t];
                 if (p != null && p.Kind == PanelKind.Door)

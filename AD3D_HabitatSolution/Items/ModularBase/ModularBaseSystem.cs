@@ -389,8 +389,9 @@ namespace AD3D_HabitatSolution.ModularBase
         public const float ClampHeadThick = 0.25f, ClampRetracted = 6.20f;
 
         // stage 6, the Base Platform, in the PLATFORM frame: origin at the middle of its 5 x 5 m cell at the DECK TOP, +Z
-        // side 0, corner k between sides k and k + 1 (corner 0 at +X +Z), as a module's. A module on a platform stands
-        // with its origin GroundLift over the deck (its feet on it); a railing's origin is FloorTop under the deck top.
+        // side 0, corner k between sides k and k + 1 (corner 0 at +X +Z), as a module's. A module on a ground deck stands
+        // with its origin GroundLift over the deck (its feet on it), on an upper deck with its origin on the deck top (see
+        // CapBottom); a railing's origin is FloorTop under the deck top.
         public const float DeckThick = 0.50f;
         public const float RimWidth = 0.25f, RimBottom = -0.55f, RimProud = 0.005f;      // the rolled edge of an outer side
         public const float BandLow = -0.32f, BandHigh = -0.18f, BandProud = 0.02f;      // its orange band, on the outer face
@@ -420,6 +421,14 @@ namespace AD3D_HabitatSolution.ModularBase
         // DeckStepsDown steps lower to DeckStepsUp steps higher (0.25 .. 4.0 m over the aimed point)
         public const float DeckDefaultLift = 1.0f, DeckStep = 0.25f;
         public const int DeckStepsDown = 3, DeckStepsUp = 12;
+        // upper-storey decks: a deck whose top is on a storey line (a ground-floor module's origin + k x Storey, k >= 1,
+        // on its grid) is "upper": a module on it stands with its origin on the deck top, as a stacked one (no feet).
+        // Over a room (its roof top at the deck top) a piece draws only a thin cap, CapBottom .. CapTop: clear of the
+        // room's roof details (3.479) and post caps (3.49) in the room's frame; its collider reaches CapColliderBottom.
+        public const float CapBottom = -0.008f, CapTop = 0.005f, CapColliderBottom = -0.03f;
+        // on an upper deck, a leg within reach of a room's wall (a module beside whose storey spans the deck's slab)
+        // stands LegInsetWall from that wall: the grown collar (r 0.45) stays clear of the room's band (2.52)
+        public const float LegInsetWall = 0.48f;
 
         // the player counts as inside a module while his position is in this box (per side: up to the membrane plane,
         // or to the cell face where the side is a connection), with a margin for the module he is already in

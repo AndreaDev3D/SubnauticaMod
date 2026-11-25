@@ -270,9 +270,10 @@ namespace AD3D_HabitatSolution.ModularBase
             var bay = BayInCell(position, rotation);
             if (bay != null)
                 return Refuse($"Dock Bay {bay.Id} stands there: nothing is built in or over it", out reason);
-            // no overhangs: beside a module that stands on another, the new one needs a finished module under it too
-            if (!up && anchor.Below != null && ModuleAt(position - rotation * Vector3.up * D.Storey, true) == null)
-                return Refuse("Nothing to stand on: build the module under that spot first (no overhangs)", out reason);
+            // no overhangs: beside a module that stands on another, the new one needs a finished module under it too, or
+            // (upper-storey decks) a finished Base Platform at that storey to stand on
+            if (!up && Upstairs(anchor) && ModuleAt(position - rotation * Vector3.up * D.Storey, true) == null && PlatformSystem.DeckForModuleAt(position) == null)
+                return Refuse("Nothing to stand on: build the module under that spot first, or a Base Platform at this storey (no overhangs)", out reason);
             // a module finished around the player must give him a way out
             if (PlayerInCell(position, rotation) && !CellReachesDoor(position, rotation))
                 return Refuse(up ? "Move out of the spot first: the module on top would close you in (its floor is solid until a Ladder Hatch is built)"
@@ -306,6 +307,9 @@ namespace AD3D_HabitatSolution.ModularBase
                 return Refuse("Something is in the way: " + string.Join(", ", obstacles.Take(3).Select(o => o.name.Replace("(Clone)", ""))), out reason);
             return true;
         }
+
+        // a module above the ground: on another, or flat on an upper-storey deck (what is beside it needs something under it)
+        private static bool Upstairs(ModuleController m) => m.Below != null || (m.Platform != null && m.Platform.Upper);
 
         // a Dock Bay whose volume a module cell at (position, rotation) would meet
         private static DockBayController BayInCell(Vector3 position, Quaternion rotation) =>
@@ -397,8 +401,8 @@ namespace AD3D_HabitatSolution.ModularBase
                     if (m.IsFinished && m.Neighbour[s] != null)
                         continue;
                     var cell = m.CellOrigin(s);
-                    if (m.Below != null && ModuleAt(cell - m.transform.up * D.Storey, true) == null)
-                        continue;   // no overhangs
+                    if (Upstairs(m) && ModuleAt(cell - m.transform.up * D.Storey, true) == null && PlatformSystem.DeckForModuleAt(cell) == null)
+                        continue;   // no overhangs (an upper deck there is something to stand on)
                     var flat = new Vector2(cell.x - aim.x, cell.z - aim.z).magnitude;
                     if (flat < bestDistance && Mathf.Abs(aim.y - cell.y) < D.Storey)
                     {
@@ -495,7 +499,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 float best = 8f;
                 foreach (var o in ModuleController.All)
                 {
-                    if (o == null || o.Below != null)
+                    if (o == null || Upstairs(o))
                         continue;
                     float d = new Vector2(o.transform.position.x - point.x, o.transform.position.z - point.z).magnitude;
                     if (d < best && Mathf.Abs(o.transform.position.y - point.y) < D.Storey)
@@ -510,9 +514,9 @@ namespace AD3D_HabitatSolution.ModularBase
                 LastResult = "dock bay: no module near the aim";
                 return Refuse("Aim at the ground-floor outer wall of a Habitat Module: the Dock Bay stands against it", out reason);
             }
-            if (m.Below != null)
+            if (Upstairs(m))
             {
-                LastResult = $"dock bay: module {m.Id} stands on another";
+                LastResult = $"dock bay: module {m.Id} stands on another or on an upper-storey deck";
                 return Refuse("The Dock Bay goes against the ground floor: aim at a module standing on the sea floor", out reason);
             }
             var places = DockBayController.Candidates(m, point);
@@ -611,7 +615,7 @@ namespace AD3D_HabitatSolution.ModularBase
             bool facesBay = DockBayController.FacingBay(m, s, out var bay, out int bayCell);
             if (kind == PanelKind.DockMembrane)
             {
-                if (m.Below != null)
+                if (Upstairs(m))
                     return Refuse("The Dock Membrane goes on a ground-floor wall, into a Dock Bay", out reason);
                 if (!facesBay)
                     return Refuse("Build a Dock Bay against this wall first: the Dock Membrane opens into it", out reason);
@@ -672,6 +676,11 @@ namespace AD3D_HabitatSolution.ModularBase
             foreach (var col in Physics.OverlapBox(physCentre, physHalf, rotation, LayerMaskValue, QueryTriggerInteraction.Ignore))
             {
                 if (col == null || col.GetComponentInParent<Player>() != null || col.GetComponentInParent<DoorStepsTag>() != null)
+                    continue;
+                // upper-storey decks: the deck the steps come down onto lies at the door's module origin, inside this
+                // box (their bottom tread under it); a deck is never in the steps' way
+                var deckPiece = col.GetComponent<PlatformPiece>();
+                if (deckPiece != null && deckPiece.Part == PlatformPart.Deck)
                     continue;
                 if (ModuleOf(col.gameObject) == m)
                     continue;

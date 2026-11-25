@@ -59,7 +59,7 @@ namespace AD3D_HabitatSolution.ModularBase
         // base) seen from a room whose ceiling quarter at that corner is open (an Open Floor gallery above); a corner
         // part like MB_StoreyCollar (Blender -X -Y corner), owned by the lower module, z 3.20 .. 3.80; kit only
         public const string PostSleeve = "MB_PostSleeve";
-        public static readonly string[] Optional = { PostUpper, JointSaddleL, JointSaddleR, StairsLining, PostSleeve, PlatformUtility };
+        public static readonly string[] Optional = { PostUpper, JointSaddleL, JointSaddleR, StairsLining, PostSleeve, PlatformUtility, PlatformDrum };
         // stage 4, proposed (stage4-report.md): drawn from the kit when it has them, else plain boxes; not counted as
         // missing table parts until the kit that brings them makes them table parts
         public const string FloorQuarter = "MB_FloorQuarter", RoofQuarter = "MB_RoofQuarter", FloorCut = "MB_FloorCut";
@@ -83,8 +83,15 @@ namespace AD3D_HabitatSolution.ModularBase
         public const string PlatformDeck = "PF_Deck", PlatformRim = "PF_Rim", PlatformRimEndL = "PF_RimEndL", PlatformRimEndR = "PF_RimEndR";
         public const string PlatformJoint = "PF_Joint", PlatformCornerOuter = "PF_CornerOuter", PlatformCornerInner = "PF_CornerInner", PlatformCornerFlat = "PF_CornerFlat";
         public const string PlatformLegTop = "PF_LegTop", PlatformLegShaft = "PF_LegShaft", PlatformLegFoot = "PF_LegFoot";
+        // upper-storey decks: the thin cap a piece over a room draws instead of its deck (5 x 5, y -0.008 .. +0.005 in the
+        // platform frame: over the room's roof details, 3.479, and post caps, 3.49; the room's MB_StoreySeal closes the
+        // slot under it); kit or a plain thin box
+        public const string PlatformCap = "PF_DeckCap";
         public static readonly string[] Proposed6 = { PlatformDeck, PlatformRim, PlatformRimEndL, PlatformRimEndR, PlatformJoint, PlatformCornerOuter,
-            PlatformCornerInner, PlatformCornerFlat, PlatformLegTop, PlatformLegShaft, PlatformLegFoot };
+            PlatformCornerInner, PlatformCornerFlat, PlatformLegTop, PlatformLegShaft, PlatformLegFoot, PlatformCap };
+        // the corner drum (r about 0.50, its pivot at its top centre, top +0.005, down to -0.55) on the leg axis at an
+        // outer grid point (a lone corner, an edge joint); kit only, no plain stand-in (PlatformSystem.Recompute: DrumAt)
+        public const string PlatformDrum = "PF_LegDrum";
         // the machinery box and pipes under one piece of a group (the art review's fix pass: out of PF_Deck), in the
         // platform frame, reaching about 0.8 m under the deck's underside; kit only (no plain stand-in), shown by
         // PlatformSystem.PlaceUtility
@@ -381,6 +388,8 @@ namespace AD3D_HabitatSolution.ModularBase
             // numbers.
             ExpectBounds(PlatformJoint, new Vector3(-2.25f, -0.003f, 2.47f), new Vector3(2.25f, 0.004f, 2.50f), ref fix);
             ExpectBounds(PlatformCornerFlat, new Vector3(2.25f, -0.003f, 2.25f), new Vector3(2.50f, 0.004f, 2.50f), ref fix);
+            // the cap over a room, as specified to the modeller (Dims.CapBottom .. CapTop)
+            ExpectBounds(PlatformCap, new Vector3(-D.Half, D.CapBottom, -D.Half), new Vector3(D.Half, D.CapTop, D.Half), ref fix);
             // the Bubble Door's steps (detail pass delivery 1): side 0, from the threshold's edge (2.94 .. 2.95) out to
             // 4.20, down to the ground under the feet (-0.15), 1.40 wide; reported, as the code places its colliders by
             // those numbers
