@@ -1,9 +1,9 @@
 ManifestFileVersion: 0
-CRC: 1141855621
+CRC: 1021950065
 Hashes:
   AssetFileHash:
     serializedVersion: 2
-    Hash: 26749c490f9c00592e82ef7c583ca3be
+    Hash: b3f170e195cb7a663ae9619e4a2ed696
   TypeTreeHash:
     serializedVersion: 2
     Hash: bb28e223b524cc6b7637a7337cb8f8b5
@@ -32,6 +32,7 @@ Assets:
 - Assets/Habitat Solution/Icons/Habitat_PeeperStew.png
 - Assets/Habitat Solution/Prefabs/Habitat_VendingMachine.prefab
 - Assets/Habitat Solution/Prefabs/Habitat_Fridge.prefab
+- Assets/Habitat Solution/Icons/Habitat_ModuleStairs.png
 - Assets/Habitat Solution/Icons/Habitat_VendingMachine.png
 - Assets/Habitat Solution/Icons/Habitat_BreederTank.png
 - Assets/Habitat Solution/Prefabs/Habitat_PlantGrower.prefab
@@ -60,6 +61,7 @@ Assets:
 - Assets/Habitat Solution/Icons/Habitat_Module.png
 - Assets/Habitat Solution/Prefabs/Habitat_Laboratory.prefab
 - Assets/Habitat Solution/Icons/Habitat_Desalinator.png
+- Assets/Habitat Solution/Icons/Habitat_ModuleOpenFloor.png
 - Assets/Habitat Solution/Icons/Habitat_Shower.png
 - Assets/Habitat Solution/Prefabs/Habitat_ModuleKit.prefab
 - Assets/Habitat Solution/Icons/Habitat_PotatoMash.png
@@ -68,6 +70,7 @@ Assets:
 - Assets/Habitat Solution/Icons/Habitat_ModuleArch.png
 - Assets/Habitat Solution/Prefabs/Habitat_WashBasin.prefab
 - Assets/Habitat Solution/Prefabs/Food/Habitat_PeeperNigiriBento.prefab
+- Assets/Habitat Solution/Icons/Habitat_ModuleRailing.png
 - Assets/Habitat Solution/Icons/Habitat_ModuleInnerWall.png
 - Assets/Habitat Solution/Prefabs/Food/Habitat_ReefMakiBento.prefab
 - Assets/Habitat Solution/Prefabs/Food/Habitat_BladderfishBroth.prefab
