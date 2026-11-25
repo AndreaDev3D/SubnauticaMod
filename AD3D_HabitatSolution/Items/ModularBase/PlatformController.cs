@@ -49,8 +49,8 @@ namespace AD3D_HabitatSolution.ModularBase
         [NonSerialized] public float NextLegs;
         // upper-storey decks (derived by PlatformSystem.Recompute, never saved): the deck top is on a storey line of a
         // habitat (Upper); the room whose roof top is the deck top, in this cell (Room: the piece draws only its cap and
-        // stands on it); per side, a room beside whose storey spans the deck's slab (AgainstRoom: no rim, no drum, the
-        // legs kept LegInsetWall from its wall); per corner, the drum on this piece's leg there (DrumAt)
+        // stands on it); per side, a room or Dock Bay beside at the slab's height, on any deck (AgainstRoom: a joint, no
+        // rim; RoomBeside); per corner, the drum on this piece's leg there (DrumAt)
         [NonSerialized] public bool Upper;
         [NonSerialized] public ModuleController Room;
         [NonSerialized] public readonly bool[] AgainstRoom = new bool[4];
@@ -257,9 +257,30 @@ namespace AD3D_HabitatSolution.ModularBase
                 Utility.SetActive(on);
         }
 
-        // room under the deck at each of the four leg spots for PF_Utility: measured, and not up in the deck; nothing
-        // within the legs' reach counts as room (a piece over a drop)
-        public bool RoomUnder(float clearance) => LegLength.All(l => l == LegNone || l >= clearance);
+        // room for PF_Utility under this piece (MeasureLegs): at the box's own footprint (its four corners and middle),
+        // UtilityClearance between the deck's underside and the ground; nothing within the legs' reach counts as room
+        // (a piece over a drop). Never on a piece over a room.
+        [NonSerialized] public bool UtilityRoom;
+
+        // the box's footprint in the platform frame (the kit: x -1.665 .. 1.41, z 0.35 .. 1.25)
+        private static readonly Vector3[] UtilityFootprint =
+        {
+            new Vector3(-1.665f, 0f, 0.35f), new Vector3(1.41f, 0f, 0.35f), new Vector3(-1.665f, 0f, 1.25f), new Vector3(1.41f, 0f, 1.25f),
+            new Vector3(-0.1275f, 0f, 0.80f)
+        };
+
+        private bool MeasureUtilityRoom()
+        {
+            if (Utility == null || Capped)
+                return false;
+            foreach (var at in UtilityFootprint)
+            {
+                float length = PlatformSystem.GroundUnder(this, transform.TransformPoint(at), out _);
+                if (length != LegNone && length < D.UtilityClearance)
+                    return false;
+            }
+            return true;
+        }
 
         // A side against a room (upper decks) is drawn as a joint: the room's wall is there, no rim. A piece over a room
         // (Capped) draws only its cap, and nothing at all while a module stands on it (that module's floor is there).
@@ -412,6 +433,12 @@ namespace AD3D_HabitatSolution.ModularBase
                     changed = true;
                 }
             }
+            bool room = MeasureUtilityRoom();
+            if (room != UtilityRoom)
+            {
+                UtilityRoom = room;
+                changed = true;
+            }
             return changed;
         }
 
@@ -473,7 +500,7 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             sb.Append($"; colliders {(Shell != null ? Shell.Pieces.ToString() : "none")}");
             if (Utility != null)
-                sb.Append($"; utility box {(Utility.activeSelf ? "shown" : RoomUnder(D.UtilityClearance) ? "on another piece" : $"hidden (under {D.UtilityClearance:0.00} m of room)")}");
+                sb.Append($"; utility box {(Utility.activeSelf ? "shown" : Capped ? "hidden (on a room's roof)" : UtilityRoom ? "on another piece" : $"hidden (under {D.UtilityClearance:0.00} m of room under its footprint)")}");
             return sb.ToString().TrimEnd();
         }
     }
@@ -781,14 +808,26 @@ namespace AD3D_HabitatSolution.ModularBase
             return null;
         }
 
-        // a module (any state, in place) whose storey spans the slab of a deck with this top: its walls and top beams
-        // are beside the slab (an upper deck's slab lies in the top of the storey under it)
-        public static bool SpansSlab(ModuleController m, float deckTop) =>
-            m != null && m.transform.position.y < deckTop - 0.01f && m.transform.position.y + D.Storey > deckTop + D.RimBottom - 0.05f;
+        // A module's (any state, in place) height: from the ground its feet stand on (GroundLift under its origin) to
+        // its roof top. TouchesSlab: it reaches the height of a deck's slab with this top (its rim, -0.55 .. +0.005):
+        // the room under a cap or beside an upper deck (its roof at the deck top), a ground module at the deck's level
+        // (its feet on the deck top), one standing higher or lower whose storey spans the slab.
+        public static bool TouchesSlab(ModuleController m, float deckTop) =>
+            m != null && m.transform.position.y - D.GroundLift < deckTop + D.RimProud + 0.015f && m.transform.position.y + D.Storey > deckTop + D.RimBottom;
 
-        // the module in the cell beside (position, rotation) on side s whose storey spans the slab: the room the deck's
-        // side stands against
-        public static ModuleController RoomBeside(Vector3 position, Quaternion rotation, int s)
+        // a Dock Bay's reserved volume reaches the slab's height
+        private static bool TouchesSlab(DockBayController b, float deckTop) =>
+            b != null && b.transform.position.y + DockBayController.VolumeBottom < deckTop + D.RimProud + 0.015f && b.transform.position.y + DockBayController.VolumeTop > deckTop + D.RimBottom;
+
+        // LegsBeside: a module reaching under the deck's underside, within the legs' reach: a leg beside it runs past
+        // its walls, posts and feet (a ground module wholly over the deck top does not)
+        private static bool LegsBeside(ModuleController m, float deckTop) =>
+            m != null && m.transform.position.y - D.GroundLift < deckTop - D.DeckThick - 0.01f && m.transform.position.y + D.Storey > deckTop - D.DeckThick - D.LegReach;
+
+        // Side s of a deck at (position, rotation) stands against a room: a module in the cell beside, or a Dock Bay
+        // over that cell, at the slab's height (kit fix pass 1: the rim and its band reach 68 mm past the cell line, so
+        // a rim is drawn only on a side with nothing beside it; against a room the side is a joint)
+        public static bool RoomBeside(Vector3 position, Quaternion rotation, int s)
         {
             var cell = position + rotation * (D.SideDir[s] * D.Cell);
             foreach (var m in ModuleController.All)
@@ -796,37 +835,98 @@ namespace AD3D_HabitatSolution.ModularBase
                 if (m == null || !m.PoseIsReal || !QuarterTurns(rotation, m.transform.rotation))
                     continue;
                 var d = m.transform.position - cell;
-                if (new Vector2(d.x, d.z).sqrMagnitude < 0.01f && SpansSlab(m, position.y))
-                    return m;
+                if (new Vector2(d.x, d.z).sqrMagnitude < 0.01f && TouchesSlab(m, position.y))
+                    return true;
             }
-            return null;
+            foreach (var b in DockBayController.All)
+            {
+                if (b == null || !b.PoseIsReal || !TouchesSlab(b, position.y))
+                    continue;
+                for (int j = 0; j < 2; j++)
+                {
+                    var d = DockBayController.CellCentre(b.transform.position, b.transform.rotation, j) - cell;
+                    if (new Vector2(d.x, d.z).sqrMagnitude < 0.01f)
+                        return true;
+                }
+            }
+            return false;
         }
 
-        // An upper deck's leg spot (world) kept LegInsetWall from the wall of any room whose storey spans the slab: the
-        // spot is pushed straight out from a wall it is closer to than that (outside the room's cell, beside one of
-        // its sides). The same world point for every piece that shares it. moved: it was pushed.
+        // A room (a module, a cap's room, a Dock Bay) at the slab's height in one of the four cells round a grid point
+        // (world): the point gets no drum (it would stand in the room's beam; kit fix pass 1)
+        public static bool RoomAtPoint(Vector3 point, float deckTop)
+        {
+            foreach (var m in ModuleController.All)
+            {
+                if (m == null || !m.PoseIsReal || !TouchesSlab(m, deckTop))
+                    continue;
+                var l = m.transform.InverseTransformPoint(point);
+                if (Mathf.Abs(l.x) < D.Half + 0.1f && Mathf.Abs(l.z) < D.Half + 0.1f)
+                    return true;
+            }
+            foreach (var b in DockBayController.All)
+            {
+                if (b == null || !b.PoseIsReal || !TouchesSlab(b, deckTop))
+                    continue;
+                var l = b.transform.InverseTransformPoint(point);
+                if (Mathf.Abs(l.x) < D.BayHalfLength + 0.1f && Mathf.Abs(l.z) < D.BayHalfDepth + 0.1f)
+                    return true;
+            }
+            return false;
+        }
+
+        // A deck's leg spot (world) kept LegInsetWall from the wall of any room a leg beside it would run past
+        // (LegsBeside; any deck, ground or upper): the spot is pushed straight out from a wall it is closer to than
+        // that (outside the room's cell, beside one of its sides). The same world point for every piece that shares it.
+        // moved: it was pushed.
         public static Vector3 ClearOfRooms(Vector3 spot, float deckTop, out bool moved)
         {
             moved = false;
             foreach (var m in ModuleController.All)
             {
-                if (m == null || !m.PoseIsReal || !SpansSlab(m, deckTop))
+                if (m == null || !m.PoseIsReal || !LegsBeside(m, deckTop))
                     continue;
-                var l = m.transform.InverseTransformPoint(spot);
-                float ax = Mathf.Abs(l.x), az = Mathf.Abs(l.z), reach = D.Half + D.LegInsetWall - 0.001f;
-                if (ax >= reach || az >= reach)
-                    continue;
-                // beside a side (the other axis within the room's span): out from that side
-                if (ax >= D.Half - 0.01f && az < D.Half + 0.02f)
-                    l.x = Mathf.Sign(l.x) * (D.Half + D.LegInsetWall);
-                else if (az >= D.Half - 0.01f && ax < D.Half + 0.02f)
-                    l.z = Mathf.Sign(l.z) * (D.Half + D.LegInsetWall);
-                else
-                    continue;
-                spot = m.transform.TransformPoint(l);
-                moved = true;
+                // a room whose roof is under the deck's underside: a spot on its cell line stands on that roof's edge,
+                // it is not pushed off (only a spot beside it is)
+                if (m.transform.position.y + D.Storey <= deckTop - D.DeckThick + 0.01f)
+                {
+                    var l = m.transform.InverseTransformPoint(spot);
+                    if (Mathf.Abs(l.x) <= D.Half + 0.01f && Mathf.Abs(l.z) <= D.Half + 0.01f)
+                        continue;
+                }
+                moved |= PushOut(m.transform, D.Half, D.Half, ref spot);
             }
+            // a Dock Bay's reserved volume (no leg in it, the collar and foot included)
+            foreach (var b in DockBayController.All)
+                if (b != null && b.PoseIsReal && b.transform.position.y + DockBayController.VolumeBottom < deckTop - D.DeckThick - 0.01f
+                    && b.transform.position.y + DockBayController.VolumeTop > deckTop - D.DeckThick - D.LegReach)
+                    moved |= PushOut(b.transform, D.BayHalfLength, D.BayHalfDepth, ref spot);
             return spot;
+        }
+
+        // two quadrants of a grid point (bit 0: +x, bit 1: +z) side by side, not diagonal
+        private static bool SideBySide(HashSet<int> two)
+        {
+            var q = two.ToArray();
+            return (q[0] & 1) == (q[1] & 1) || (q[0] & 2) == (q[1] & 2);
+        }
+
+        // a spot within LegInsetWall of a side of the footprint (half extents hx, hz about t) and beside it (the other
+        // axis within the footprint's span): pushed straight out from that side
+        private static bool PushOut(Transform t, float hx, float hz, ref Vector3 spot)
+        {
+            var l = t.InverseTransformPoint(spot);
+            float ax = Mathf.Abs(l.x), az = Mathf.Abs(l.z);
+            if (ax >= hx + D.LegInsetWall - 0.001f || az >= hz + D.LegInsetWall - 0.001f)
+                return false;
+            if (ax >= hx - 0.01f && az < hz + 0.02f)
+                l.x = Mathf.Sign(l.x) * (hx + D.LegInsetWall);
+            else if (az >= hz - 0.01f && ax < hx + 0.02f)
+                l.z = Mathf.Sign(l.z) * (hz + D.LegInsetWall);
+            else
+                return false;
+            spot = t.TransformPoint(l);
+            return true;
         }
 
         // a finished deck a module at this origin stands on: flat on it (the origin on the deck top: an upper deck) or
@@ -981,8 +1081,8 @@ namespace AD3D_HabitatSolution.ModularBase
                 Groups.Add(group);
             }
 
-            // the storeys: an upper deck, the room under a piece, the rooms beside its sides (upper decks only: a ground
-            // deck's sides keep their rims beside a module, as before)
+            // the storeys: an upper deck, the room under a piece, the rooms beside its sides (any deck, kit fix pass 1: a
+            // rim only on a side with nothing beside it)
             // A group is judged as one (its pieces share a deck top): held by a module standing on one of its pieces
             // (flat on it: upper; on its feet: ground), so a storey line coming or going never changes what a module
             // stands on (review of f612295); else upper when any of its pieces is on a storey line. A piece on a room's
@@ -1015,7 +1115,7 @@ namespace AD3D_HabitatSolution.ModularBase
             foreach (var p in pieces)
             {
                 for (int s = 0; s < 4; s++)
-                    p.AgainstRoom[s] = p.Upper && !p.Capped && RoomBeside(p.transform.position, p.transform.rotation, s) != null;
+                    p.AgainstRoom[s] = !p.Capped && RoomBeside(p.transform.position, p.transform.rotation, s);
             }
 
             // the corners (a side against a room counts as shared: no rim along it)
@@ -1103,13 +1203,10 @@ namespace AD3D_HabitatSolution.ModularBase
                         }
                         var spot = p.transform.InverseTransformPoint(point) + new Vector3(ox, 0f, oz);
                         spot.y = 0f;
-                        // an upper deck: clear of the rooms whose storey spans its slab (their bands and beams)
-                        bool moved = false;
-                        if (p.Upper)
-                        {
-                            spot = p.transform.InverseTransformPoint(ClearOfRooms(p.transform.TransformPoint(spot), p.DeckTop, out moved));
-                            spot.y = 0f;
-                        }
+                        // any deck: clear of the rooms a leg beside them would run past (their posts, side frames and
+                        // feet; kit fix pass 1: the fat collar and foot)
+                        spot = p.transform.InverseTransformPoint(ClearOfRooms(p.transform.TransformPoint(spot), p.DeckTop, out bool moved));
+                        spot.y = 0f;
                         if ((p.LegLocal[k] - spot).sqrMagnitude > 1e-4f)
                         {
                             p.LegLocal[k] = spot;
@@ -1117,9 +1214,12 @@ namespace AD3D_HabitatSolution.ModularBase
                             p.NextLegs = 0f;   // measured again at once (this Tick)
                         }
                         p.OwnsLeg[k] = p == owner;
-                        // the drum on the leg axis at an outer grid point (a lone corner, an edge joint): not where pieces
-                        // stand all round or at an inner corner, not by a room
-                        p.DrumAt[k] = p == owner && quadrants.Count <= 2 && !moved && !p.AgainstRoom[k] && !p.AgainstRoom[(k + 1) % 4];
+                        // the drum on the leg axis at an outer grid point (kit fix pass 1, mk_scene.platform_plan): a lone
+                        // corner (one piece) or an edge joint of two pieces side by side; not at an inner corner (three),
+                        // a middle point (four) or between two diagonal pieces (the leg on the point); not where a room, a
+                        // cap's room or a Dock Bay touches the point; not on a leg pushed clear of a room
+                        bool outerPoint = quadrants.Count == 1 || (quadrants.Count == 2 && SideBySide(quadrants));
+                        p.DrumAt[k] = p == owner && outerPoint && !moved && !RoomAtPoint(point, p.DeckTop);
                     }
                 }
             }
@@ -1166,13 +1266,13 @@ namespace AD3D_HabitatSolution.ModularBase
         }
 
         // PF_Utility (the machinery box, kit only) under one piece per group: the first of its pieces (by identifier,
-        // the group's own order) with room under it (RoomUnder(UtilityClearance)); none when no piece has the room.
+        // the group's own order) with room under its footprint (UtilityRoom); none when no piece has the room.
         // Derived, never saved.
         public static void PlaceUtility()
         {
             foreach (var group in Groups)
             {
-                var chosen = group.Pieces.FirstOrDefault(p => p != null && p.Utility != null && !p.Capped && p.RoomUnder(D.UtilityClearance));
+                var chosen = group.Pieces.FirstOrDefault(p => p != null && p.Utility != null && !p.Capped && p.UtilityRoom);
                 foreach (var p in group.Pieces)
                     if (p != null)
                         p.ShowUtility(p == chosen);
@@ -1589,7 +1689,9 @@ namespace AD3D_HabitatSolution.ModularBase
         {
             var first = g.Pieces[0];
             int drawn = 0, onGround = 0, inDeck = 0, none = 0, unmeasured = 0;
-            foreach (var p in g.Pieces)
+            // a piece on a room's roof has no legs: its corners are not counted (the 20:10 log counted its four as "over
+            // nothing")
+            foreach (var p in g.Pieces.Where(q => !q.Capped))
                 for (int k = 0; k < 4; k++)
                 {
                     float l = p.LegLength[k];

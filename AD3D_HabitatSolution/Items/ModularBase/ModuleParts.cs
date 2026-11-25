@@ -89,11 +89,12 @@ namespace AD3D_HabitatSolution.ModularBase
         public const string PlatformCap = "PF_DeckCap";
         public static readonly string[] Proposed6 = { PlatformDeck, PlatformRim, PlatformRimEndL, PlatformRimEndR, PlatformJoint, PlatformCornerOuter,
             PlatformCornerInner, PlatformCornerFlat, PlatformLegTop, PlatformLegShaft, PlatformLegFoot, PlatformCap };
-        // the corner drum (r about 0.50, its pivot at its top centre, top +0.005, down to -0.55) on the leg axis at an
-        // outer grid point (a lone corner, an edge joint); kit only, no plain stand-in (PlatformSystem.Recompute: DrumAt)
+        // the corner drum (r 0.54, its pivot at its top centre on the deck top, its open top 6 mm under it, down to
+        // -0.55) on the leg axis at an outer grid point (a lone corner, an edge joint); kit only, no plain stand-in
+        // (PlatformSystem.Recompute: DrumAt)
         public const string PlatformDrum = "PF_LegDrum";
         // the machinery box and pipes under one piece of a group (the art review's fix pass: out of PF_Deck), in the
-        // platform frame, reaching about 0.8 m under the deck's underside; kit only (no plain stand-in), shown by
+        // platform frame, reaching 1.10 m under the deck's underside (y -1.60); kit only (no plain stand-in), shown by
         // PlatformSystem.PlaceUtility
         public const string PlatformUtility = "PF_Utility";
 
@@ -383,12 +384,23 @@ namespace AD3D_HabitatSolution.ModularBase
             ExpectBounds(JointSaddleR, new Vector3(-2.00f, 0.2945f, 2.39f), new Vector3(-1.93f, 3.2055f, 2.50f), ref fix);
             // the Base Platform's parts (habitat-solution.md, "Base platform (v1 + leg fix, 2026-11-25)"), in the platform
             // frame (origin at the cell's middle at the deck top; side 0 and corner 0 as modelled). Log only, as every row
-            // here (a part that is off is named; it is still drawn). Only the parts the art review's fix pass leaves as
-            // they are; the deck, rim, rim ends, corners, utility and the grown legs get rows with the modeller's final
-            // numbers.
+            // here (a part that is off is named; it is still drawn). The modeller's final numbers after fix pass 1 (kit
+            // md5 60c20410, 58 meshes): the rim and its band stand 68 mm past the cell line (2.568); the leg parts and
+            // the drum in their own pivot frames (top centre; the foot's bottom centre)
+            ExpectBounds(PlatformDeck, new Vector3(-2.48f, -0.58f, -2.48f), new Vector3(2.48f, 0.026f, 2.48f), ref fix);
+            ExpectBounds(PlatformRim, new Vector3(-2.25f, -0.55f, 2.25f), new Vector3(2.25f, 0.005f, 2.568f), ref fix);
+            ExpectBounds(PlatformRimEndL, new Vector3(2.25f, -0.55f, 2.25f), new Vector3(2.50f, 0.005f, 2.568f), ref fix);
+            ExpectBounds(PlatformRimEndR, new Vector3(-2.50f, -0.55f, 2.25f), new Vector3(-2.25f, 0.005f, 2.568f), ref fix);
             ExpectBounds(PlatformJoint, new Vector3(-2.25f, -0.003f, 2.47f), new Vector3(2.25f, 0.004f, 2.50f), ref fix);
+            ExpectBounds(PlatformCornerOuter, new Vector3(2.25f, -0.55f, 2.25f), new Vector3(2.568f, 0.005f, 2.568f), ref fix);
+            ExpectBounds(PlatformCornerInner, new Vector3(2.25f, -0.55f, 2.25f), new Vector3(2.50f, 0.005f, 2.50f), ref fix);
             ExpectBounds(PlatformCornerFlat, new Vector3(2.25f, -0.003f, 2.25f), new Vector3(2.50f, 0.004f, 2.50f), ref fix);
-            // the cap over a room, as specified to the modeller (Dims.CapBottom .. CapTop)
+            ExpectBounds(PlatformLegTop, new Vector3(-0.448f, -0.25f, -0.448f), new Vector3(0.448f, 0f, 0.448f), ref fix);
+            ExpectBounds(PlatformLegShaft, new Vector3(-0.3185f, -1f, -0.3185f), new Vector3(0.3185f, 0f, 0.3185f), ref fix);
+            ExpectBounds(PlatformLegFoot, new Vector3(-0.572f, 0f, -0.572f), new Vector3(0.572f, 0.15f, 0.572f), ref fix);
+            ExpectBounds(PlatformDrum, new Vector3(-0.538f, -0.55f, -0.538f), new Vector3(0.538f, -0.006f, 0.538f), ref fix);
+            ExpectBounds(PlatformUtility, new Vector3(-1.665f, -1.60f, 0.35f), new Vector3(1.41f, -0.497f, 1.25f), ref fix);
+            // the cap over a room (Dims.CapBottom .. CapTop)
             ExpectBounds(PlatformCap, new Vector3(-D.Half, D.CapBottom, -D.Half), new Vector3(D.Half, D.CapTop, D.Half), ref fix);
             // the Bubble Door's steps (detail pass delivery 1): side 0, from the threshold's edge (2.94 .. 2.95) out to
             // 4.20, down to the ground under the feet (-0.15), 1.40 wide; reported, as the code places its colliders by

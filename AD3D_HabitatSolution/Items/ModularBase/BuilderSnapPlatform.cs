@@ -287,7 +287,7 @@ namespace AD3D_HabitatSolution.ModularBase
         private static string GridSnap(ref Vector3 position, ref Quaternion rotation, Vector3 aimPoint, int steps, bool overSeabase)
         {
             Transform anchor = null;
-            float lockTo = float.NaN, lockWithin = 0.6f;
+            float lockTo = float.NaN, lockWithin = 0.6f, stackBase = float.NaN;
             string what = null;
             float best = 15f;
             foreach (var m in ModuleController.All)
@@ -304,6 +304,7 @@ namespace AD3D_HabitatSolution.ModularBase
                     best = flat;
                     anchor = m.transform;
                     lockTo = bottom.transform.position.y - D.GroundLift;
+                    stackBase = bottom.transform.position.y;
                     lockWithin = D.DeckDefaultLift + D.DeckStep;
                     what = $"module {m.Id}";
                     if (overSeabase || aimPoint.y > lockTo - D.DeckThick)
@@ -322,6 +323,7 @@ namespace AD3D_HabitatSolution.ModularBase
                     anchor = p.transform;
                     lockTo = p.DeckTop;
                     lockWithin = 0.6f;
+                    stackBase = float.NaN;
                     what = $"Base Platform {p.Id}";
                 }
             }
@@ -340,6 +342,19 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             else if (float.IsNaN(lockTo))
                 locked = overSeabase ? ", height free (over a seabase)" : ", height free (the aimed point is above the deck's underside at the habitat's level)";
+            // anchored to a module: a height within StoreyLineSnap of one of its stack's storey lines (k >= 1, the
+            // roof tops) is that line (the 20:10 log: a deck 4.0 m over a foundation, the rotate keys' end, came 0.35 m
+            // over the rooms' roof line and stayed a ground deck)
+            if (!float.IsNaN(stackBase))
+            {
+                int k = Mathf.RoundToInt((position.y - stackBase) / D.Storey);
+                float line = stackBase + k * D.Storey;
+                if (k >= 1 && Mathf.Abs(position.y - line) <= D.StoreyLineSnap && Mathf.Abs(position.y - line) > 0.001f)
+                {
+                    locked += $", {position.y - line:+0.00;-0.00} m off storey line {k}: on it";
+                    position.y = line;
+                }
+            }
             return $", on the grid of {what}{locked}";
         }
 
@@ -362,12 +377,10 @@ namespace AD3D_HabitatSolution.ModularBase
                     lengths[k] = PlatformController.LegNone;
                     continue;
                 }
-                if (upper)
-                {
-                    var clear = PlatformSystem.ClearOfRooms(position + rotation * spots[k], position.y, out _);
-                    spots[k] = Quaternion.Inverse(rotation) * (clear - position);
-                    spots[k].y = 0f;
-                }
+                // clear of the rooms beside (any deck, as PlatformSystem.Recompute)
+                var clear = PlatformSystem.ClearOfRooms(position + rotation * spots[k], position.y, out _);
+                spots[k] = Quaternion.Inverse(rotation) * (clear - position);
+                spots[k].y = 0f;
                 var corner = position + rotation * (D.SideRotation(k) * new Vector3(D.Half, 0f, D.Half));
                 if (CornerShared(corner, position.y, rotation))
                 {

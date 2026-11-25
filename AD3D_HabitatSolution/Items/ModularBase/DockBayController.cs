@@ -1011,6 +1011,10 @@ namespace AD3D_HabitatSolution.ModularBase
         // (VFXVolumetricLight, a Light, a volumetric or particle shader) and the player left out
         public static bool MeasureSeen(Vehicle v, out Bounds bounds) => MeasureSeen(v, out bounds, null);
 
+        // the layer of the vehicles' water clip proxies (-1 when the game has none by that name)
+        private static int _clipProxyLayer = -2;
+        private static int ClipProxyLayer => _clipProxyLayer != -2 ? _clipProxyLayer : (_clipProxyLayer = LayerMask.NameToLayer("BaseClipProxy"));
+
         // parts: when given, each renderer counted and its own box (the "hull as seen" diagnostic)
         private static bool MeasureSeen(Vehicle v, out Bounds bounds, List<(Renderer renderer, Bounds box)> parts)
         {
@@ -1026,6 +1030,11 @@ namespace AD3D_HabitatSolution.ModularBase
                 var material = r.sharedMaterial;
                 string shader = material != null && material.shader != null ? material.shader.name : "";
                 if (shader.IndexOf("Volum", StringComparison.OrdinalIgnoreCase) >= 0 || shader.IndexOf("Particle", StringComparison.OrdinalIgnoreCase) >= 0)
+                    continue;
+                // the water clip proxy (the 20:10 log: the Dugong's 'DistanceFieldProxy', shader
+                // Custom/DistanceField/ClipDistanceField, layer BaseClipProxy, about 16 m on every axis, enabled while
+                // piloted): it clips the water, it is not the hull
+                if (r.gameObject.layer == ClipProxyLayer || shader.IndexOf("DistanceField", StringComparison.OrdinalIgnoreCase) >= 0)
                     continue;
                 // review D2: a skinned part by its localBounds (the posed skin, in its root bone's space, else its own),
                 // never the bind-pose mesh

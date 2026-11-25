@@ -407,8 +407,8 @@ namespace AD3D_HabitatSolution.ModularBase
         // the leg's collision box across (was 2 x LegShaftHalf + 0.1 = 0.50): the grown shaft is about 0.64 across
         public const float LegColliderWidth = 0.64f;
         // PF_Utility is drawn under a piece only with at least this much room between the deck's underside and the
-        // ground at each of its four leg spots (the box reaches about 0.8 m down)
-        public const float UtilityClearance = 0.90f;
+        // ground under the box's footprint (its pipe reaches 1.10 m under the underside, y -1.60: 5 cm to spare)
+        public const float UtilityClearance = 1.15f;
         // a leg shorter than this has no room for the collar over the foot pad (from 0.35 the pad would rise into it):
         // it is drawn as the pad on the ground and the shaft from the deck's underside down to the pad, no collar
         // (under 0.11 the pad alone); what it stands on and how it is measured do not change
@@ -426,12 +426,19 @@ namespace AD3D_HabitatSolution.ModularBase
         // Over a room (its roof top at the deck top) a piece draws only a thin cap, CapBottom .. CapTop: clear of the
         // room's roof details (3.479) and post caps (3.49) in the room's frame; its collider reaches CapColliderBottom.
         public const float CapBottom = -0.008f, CapTop = 0.005f, CapColliderBottom = -0.03f;
-        // on an upper deck, a leg within reach of a room's wall (a module beside whose storey spans the deck's slab)
-        // stands LegInsetWall from that wall: the grown collar (r 0.45) stays clear of the room's band (2.52)
-        public const float LegInsetWall = 0.48f;
+        // a leg within reach of a room's wall (a module beside that reaches under the deck's underside; any deck) stands
+        // LegInsetWall off that wall's cell line. From the kit (fix pass 1, md5 60c20410): the room's posts (2.5002),
+        // side frame (2.4995) and feet bulbs (r 0.3675 about 2.137, so 2.5045) all end at the line; the collar is r
+        // 0.448 and the foot r 0.572. The foot beside a room's corner foot needs 0.363 + d >= 0.572 + 0.3675 + 0.03,
+        // d >= 0.606; beside the posts and side frame d >= 0.602; the collar alone 0.478. 0.62: 4.5 cm clear of the
+        // bulb, 4.8 cm of the frame (the kit's proposal is 0.70)
+        public const float LegInsetWall = 0.62f;
         // a storey line is that of a module within this distance across the floor (a deck's own habitat, not a module
         // built far off on the same grid)
         public const float StoreyLineReach = 10f;
+        // a first piece anchored to a module whose height comes this close to a storey line of its stack is put on it
+        // (less than two rotate-key steps: the steps from the aimed point rarely land on the line)
+        public const float StoreyLineSnap = 0.40f;
 
         // the player counts as inside a module while his position is in this box (per side: up to the membrane plane,
         // or to the cell face where the side is a connection), with a margin for the module he is already in
