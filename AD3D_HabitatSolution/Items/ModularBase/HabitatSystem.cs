@@ -98,6 +98,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 UpdateSkies();
                 Hints();
                 HabitatDiagnostics.Tick();
+                CyclopsProbe.Tick();
             }
             catch (Exception ex)
             {
