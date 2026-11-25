@@ -282,8 +282,9 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             // the revision 3.1 bounds the modeller states (Blender x / y / z turned into module space: x = -Bx, y = Bz,
             // z = -By); a part that is off is named, as the code places it by those numbers
-            // (detail pass delivery 1: the joint line takes the low half to 2.189; delivery 2: the floaters to 0.3045)
-            ExpectBounds(SideJointLow, new Vector3(-2.20f, 0f, 2.189f), new Vector3(2.20f, 0.3045f, 2.50f), ref fix);
+            // (detail pass delivery 1: the joint line takes the low half to 2.189; delivery 2: the floaters to 0.3045,
+            // detail fix 2: to 0.306, 6 mm for a floater on a floater; the collar's low rib to 2.5015)
+            ExpectBounds(SideJointLow, new Vector3(-2.20f, 0f, 2.189f), new Vector3(2.20f, 0.306f, 2.50f), ref fix);
             ExpectBounds(SideJointHigh, new Vector3(-2.20f, 3.20f, 2.20f), new Vector3(2.20f, 3.30f, 2.50f), ref fix);
             // kit fix pass 3 numbers (habitat-solution.md, "Bounds moved in fix pass 3"), and those the detail pass
             // deliveries 1 and 2 moved ("Bounds moved in delivery 1 / 2": the lands to 2.5002, the new collar ribs from
@@ -293,14 +294,14 @@ namespace AD3D_HabitatSolution.ModularBase
             ExpectBounds(OpenFloorEdgeEndR, new Vector3(-2.50f, -0.30f, 2.4224f), new Vector3(-2.20f, 0.30f, 2.50f), ref fix);
             ExpectBounds(OpenFloorTrim, new Vector3(-1.825f, -0.29f, 2.16f), new Vector3(1.825f, 0.30f, 2.20f), ref fix);
             ExpectBounds(StoreySeal, new Vector3(-1.90f, 3.27f, 2.20f), new Vector3(1.90f, 3.503f, 2.29f), ref fix);
-            ExpectBounds(StoreyCollar, new Vector3(1.7834f, 3.262f, 1.7834f), new Vector3(2.4991f, 3.503f, 2.4991f), ref fix);
+            ExpectBounds(StoreyCollar, new Vector3(1.7834f, 3.262f, 1.7834f), new Vector3(2.5015f, 3.503f, 2.5015f), ref fix);
             ExpectBounds(PostStubLow, new Vector3(1.7805f, 0f, 1.7805f), new Vector3(2.50f, 0.3055f, 2.50f), ref fix);
             ExpectBounds(PostStubHigh, new Vector3(1.759f, 3.20f, 1.759f), new Vector3(2.5002f, 3.49f, 2.5002f), ref fix);
             ExpectBounds(Post, new Vector3(1.73f, 0f, 1.73f), new Vector3(2.5002f, 3.49f, 2.5002f), ref fix);
             ExpectBounds(PostUpper, new Vector3(1.73f, 0f, 1.73f), new Vector3(2.5002f, 3.49f, 2.5002f), ref fix);
             // the slabs (delivery 2: the ceiling's 60 mm fixtures hang to 3.137, the roof's beacon and rails reach
             // 3.479; the hatch roof has no beacon or rails)
-            ExpectBounds(Floor, new Vector3(-2.20f, 0.05f, -2.20f), new Vector3(2.20f, 0.3045f, 2.20f), ref fix);
+            ExpectBounds(Floor, new Vector3(-2.20f, 0.05f, -2.20f), new Vector3(2.20f, 0.306f, 2.20f), ref fix);
             ExpectBounds(FloorHatch, new Vector3(-2.20f, -0.304f, -2.20f), new Vector3(2.20f, 0.33f, 2.20f), ref fix);
             ExpectBounds(Roof, new Vector3(-2.20f, 3.137f, -2.20f), new Vector3(2.20f, 3.479f, 2.20f), ref fix);
             ExpectBounds(RoofHatch, new Vector3(-2.20f, 3.137f, -2.20f), new Vector3(2.20f, 3.34f, 2.20f), ref fix);
@@ -316,17 +317,20 @@ namespace AD3D_HabitatSolution.ModularBase
             // Blender +X +Y; the roof quarter with the halves of two fixtures, to 3.137), the cut cap on quadrant 0's +X
             // edge reaching 30 mm into it, the +x half of side 0's trim (ModulePrefab mirrors it for the -x half), the
             // railing along the divider axis from its node, its post at the node
-            ExpectBounds(FloorQuarter, new Vector3(-2.20f, 0.05f, -2.20f), new Vector3(0f, 0.3045f, 0f), ref fix);
+            ExpectBounds(FloorQuarter, new Vector3(-2.20f, 0.05f, -2.20f), new Vector3(0f, 0.306f, 0f), ref fix);
             ExpectBounds(RoofQuarter, new Vector3(-2.20f, 3.137f, -2.20f), new Vector3(0f, 3.34f, 0f), ref fix);
-            ExpectBounds(FloorCut, new Vector3(-0.03f, -0.30f, -2.20f), new Vector3(0f, 0.30f, 0f), ref fix);
+            ExpectBounds(FloorCut, new Vector3(-0.033f, -0.30f, -2.20f), new Vector3(0f, 0.30f, 0f), ref fix);
             ExpectBounds(OpenFloorTrimHalf, new Vector3(0f, -0.29f, 2.16f), new Vector3(1.825f, 0.30f, 2.20f), ref fix);
             ExpectBounds(Railing, new Vector3(-2.46f, 0.298f, -0.025f), new Vector3(-0.04f, 1.399f, 0.025f), ref fix);
             ExpectBounds(RailingPost, new Vector3(-0.0483f, 0.298f, -0.0483f), new Vector3(0.0483f, 1.442f, 0.0483f), ref fix);
             // the Stairs in the LOWER module's space, side 0's half (+Z), flight A climbing +X on the lane by the half
             // line (FittingPrefab's kit frame: the stairs frame at (0, 3.5, 1.1) turned to +X); the guard on the upper
             // floor round the opening
-            ExpectBounds(Stairs, new Vector3(-2.20f, 0.297f, -0.07f), new Vector3(2.20f, 4.80f, 2.20f), ref fix);
-            ExpectBounds(StairsGuard, new Vector3(-1.3428f, 3.798f, -0.085f), new Vector3(2.20f, 4.904f, 1.07f), ref fix);
+            // (detail fix 2: the lined stairs; the linings take the outer 0.2 m on the outer side and the far end, the
+            // guard's mid rail ends on a fourth post 8 mm clear of the middle wall's cap)
+            ExpectBounds(Stairs, new Vector3(-2.20f, 0.297f, -0.07f), new Vector3(1.995f, 4.809f, 1.995f), ref fix);
+            ExpectBounds(StairsGuard, new Vector3(-1.3428f, 3.798f, -0.085f), new Vector3(2.20f, 4.922f, 1.04f), ref fix);
+            ExpectBounds(StairsLining, new Vector3(-1.805f, 0.297f, -0.07f), new Vector3(2.266f, 4.721f, 2.196f), ref fix);
             // the joint saddles (delivery 2), side 0: L at the +x end (Blender -X), R at the -x end, 70 mm wide
             ExpectBounds(JointSaddleL, new Vector3(1.93f, 0.2945f, 2.39f), new Vector3(2.00f, 3.2055f, 2.50f), ref fix);
             ExpectBounds(JointSaddleR, new Vector3(-2.00f, 0.2945f, 2.39f), new Vector3(-1.93f, 3.2055f, 2.50f), ref fix);
@@ -372,8 +376,16 @@ namespace AD3D_HabitatSolution.ModularBase
             // which kit version's ceiling fixtures and stairs are in the bundle: the meshes are not readable (no Read/Write
             // on the FBX), so the version is told by the triangle counts the modeller lists (index counts are readable);
             // a count that cannot be read keeps today's kit (delivery 2)
+            // Detail fix 2: the kit that brought MB_StairsLining is the one with the troffers at the quadrant centres
+            // (MB_Roof 1,292 triangles in the modeller's count), so the lining's presence decides first and the counts
+            // only tell the kits before it apart (a count Unity reads differently can then never move this kit's lamps)
             int roofTris = KitTriangles(Roof), stairsTris = KitTriangles(Stairs);
-            if (roofTris == Delivery1RoofTriangles)
+            if (_parts.ContainsKey(StairsLining))
+            {
+                _fixturesAtEdges = false;
+                _fixtureOffset = D.HatchOffset;
+            }
+            else if (roofTris == Delivery1RoofTriangles)
             {
                 _fixturesAtEdges = false;
                 _fixtureOffset = 1.12f;
@@ -403,7 +415,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 _stairsLined = false;
                 lining = _parts.ContainsKey(Stairs) ? $"not lined (MB_Stairs {stairsTris} triangles, no MB_StairsLining)" : "not lined (plain boxes)";
             }
-            fix += $"; MB_Roof {roofTris} triangles: ceiling fixtures {(_fixturesAtEdges ? "at the edge midpoints" : "at the quadrant centres")}, {_fixtureOffset:0.00} out" +
+            fix += $"; MB_Roof {roofTris} triangles{(_parts.ContainsKey(StairsLining) ? " (kit with MB_StairsLining)" : "")}: ceiling fixtures {(_fixturesAtEdges ? "at the edge midpoints" : "at the quadrant centres")}, {_fixtureOffset:0.00} out" +
                 $"; stairs {lining}";
             KitState =$"{KitName} (revision 3 cut) found: {Table.Length - missing.Count} of {Table.Length} table parts" +
                 (missing.Count > 0 ? $"; MISSING (plain boxes, or nothing for the parts drawn from the kit only): {string.Join(", ", missing.ToArray())}" : "") +

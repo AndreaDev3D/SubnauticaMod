@@ -298,7 +298,22 @@ namespace AD3D_HabitatSolution.ModularBase
             for (int q = 0; q < 4; q++)
             {
                 var rq = D.SideRotation(q);
-                floorQuarters[q] = Hidden(ModuleParts.Create(ModuleParts.FloorQuarter, model, q, out _));
+                // kit detail fix 2: the floor's hexagon texture is mapped flat in the kit's x / y (MB_Floor and its
+                // quarter alike, u = x, v = y, a 1 m tile), so a quarter turned 90 or 270 degrees would turn the
+                // hexagons with it. Quadrants 1 and 3 are quadrant 0 MIRRORED (in z, in x) instead: the tile is
+                // symmetric about its edges (pointy-top rows, a hexagon centred on each edge), so a mirrored quarter
+                // shows the same field as MB_Floor; quadrant 2's half turn is both mirrors at once. The quarter's
+                // own lines are symmetric about its diagonal (only the 11 mm half-line strips overlap the other way).
+                // A negative scale flips the culling with it, as the trim halves below.
+                if (q % 2 == 1)
+                {
+                    var mirrored = ModuleParts.Create(ModuleParts.FloorQuarter, model, -1, out _);
+                    mirrored.name = $"{ModuleParts.FloorQuarter}_{q}";
+                    mirrored.transform.localScale = q == 1 ? new Vector3(1f, 1f, -1f) : new Vector3(-1f, 1f, 1f);
+                    floorQuarters[q] = Hidden(mirrored);
+                }
+                else
+                    floorQuarters[q] = Hidden(ModuleParts.Create(ModuleParts.FloorQuarter, model, q, out _));
                 roofQuarters[q] = Hidden(ModuleParts.Create(ModuleParts.RoofQuarter, model, q, out _));
                 for (int j = 0; j < 4; j++)
                 {

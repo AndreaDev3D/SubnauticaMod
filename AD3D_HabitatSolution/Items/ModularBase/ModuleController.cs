@@ -586,6 +586,35 @@ namespace AD3D_HabitatSolution.ModularBase
         // draws only its ceiling quarters. A wholly open floor gets the full trims on its walled sides.
         private void ApplyQuarters(bool floorPartial, bool roofPartial, bool floorOpen)
         {
+            // Kit detail fix 2: a LINED stair's walls get no trim (habitat-solution.md, "Detail fix 2 in short"): the
+            // outer lining covers the slab's edge along the whole outer side and the end lining the far end's half,
+            // both up to this floor's top, and the top landing (x -0.895 .. 1.10, to the wall) the start end's half,
+            // where a trim's top would lie in the landing's top. Per trim half (2q + j, as TrimHalves); a wholly open
+            // floor swaps a side's full trim for the half the stairs leave bare.
+            var covered = new bool[8];
+            var sideCovered = new bool[4];
+            if (StairsLayout.Lined)
+                foreach (var f in FloorFittings)
+                {
+                    if (f == null || f.Kind != FittingKind.Stairs || !f.IsFinished || f.Side < 0 || f.StairsDir < 0)
+                        continue;
+                    var module = f.Module != null ? f.Module.transform : transform;
+                    int outer = SideToward(module.TransformPoint(D.SideDir[f.Side] * D.Half));
+                    int far = SideToward(module.TransformPoint(D.SideDir[f.StairsDir] * D.Half));
+                    int start = SideToward(module.TransformPoint(-D.SideDir[f.StairsDir] * D.Half));
+                    for (int q = 0; q < 4; q++)
+                    {
+                        int a = (q + 3) % 4, b = (q + 2) % 4;
+                        if (a != outer && b != outer)
+                            continue;   // not one of the stairs' two quadrants (both touch the outer side)
+                        for (int j = 0; j < 2; j++)
+                        {
+                            int s = j == 0 ? a : b;
+                            if (s == outer || s == far || s == start)
+                                covered[2 * q + j] = sideCovered[s] = true;
+                        }
+                    }
+                }
             for (int q = 0; q < 4; q++)
             {
                 Show(At(FloorQuarters, q), floorPartial && !FloorOpenQ[q]);
@@ -598,11 +627,13 @@ namespace AD3D_HabitatSolution.ModularBase
                 Show(At(FloorCuts, 4 * q + 1), open && !FloorOpenQ[(q + 1) % 4]);
                 Show(At(FloorCuts, 4 * q + 2), open && sharedA);
                 Show(At(FloorCuts, 4 * q + 3), open && sharedB);
-                Show(At(TrimHalves, 2 * q), open && !sharedA);
-                Show(At(TrimHalves, 2 * q + 1), open && !sharedB);
+                bool restA = floorOpen && Sides[sideA] != SideState.Open && sideCovered[sideA];
+                bool restB = floorOpen && Sides[sideB] != SideState.Open && sideCovered[sideB];
+                Show(At(TrimHalves, 2 * q), ((open && !sharedA) || restA) && !covered[2 * q]);
+                Show(At(TrimHalves, 2 * q + 1), ((open && !sharedB) || restB) && !covered[2 * q + 1]);
             }
             for (int s = 0; s < 4; s++)
-                Show(At(OpenTrims, s), floorOpen && Sides[s] != SideState.Open);
+                Show(At(OpenTrims, s), floorOpen && Sides[s] != SideState.Open && !sideCovered[s]);
         }
 
         // The inside plate on a corner column's room face: corner 2 (-X/-Z) unless Stairs stand there (stage 4 fix pass
