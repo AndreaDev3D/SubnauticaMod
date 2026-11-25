@@ -113,8 +113,13 @@ namespace AD3D_HabitatSolution.ModularBase
                         continue;
                     sb.AppendLine($"  {p.Name} {p.Id} at {p.transform.position}: module {(p.Module != null ? p.Module.Id : "NONE")} side {p.Side}, {(p.IsFinished ? "finished" : "UNFINISHED")}, " +
                         $"parent '{(p.transform.parent != null ? p.transform.parent.name : "none")}'" +
-                        (p.Kind == PanelKind.Door ? $", membrane blocker {(p.Blocker != null ? "made" : "none")}, player motor collider ignores applied {p.IgnoredPlayerColliders} time(s)" : ""));
+                        (p.IsDoorway ? $", membrane blocker {(p.Blocker != null ? "made at " + p.Blocker.transform.position : "none")}, player motor collider ignores applied {p.IgnoredPlayerColliders} time(s)" : ""));
                 }
+
+                // stage 5: the Dock Bays
+                foreach (var bay in DockBayController.All)
+                    if (bay != null)
+                        sb.AppendLine("  " + bay.Describe());
 
                 foreach (var f in FittingController.All)
                 {

@@ -33,6 +33,8 @@ namespace AD3D_HabitatSolution.ModularBase
         public const string OpenFloorClassId = "Habitat_ModuleOpenFloor";
         public const string RailingClassId = "Habitat_ModuleRailing";
         public const string StairsClassId = "Habitat_ModuleStairs";
+        public const string DockBayClassId = "Habitat_ModuleDockBay";
+        public const string DockMembraneClassId = "Habitat_ModuleDockMembrane";
 
         public static TechType ModuleType { get; private set; }
         public static TechType WindowType { get; private set; }
@@ -44,6 +46,8 @@ namespace AD3D_HabitatSolution.ModularBase
         public static TechType OpenFloorType { get; private set; }
         public static TechType RailingType { get; private set; }
         public static TechType StairsType { get; private set; }
+        public static TechType DockBayType { get; private set; }
+        public static TechType DockMembraneType { get; private set; }
 
         public static void Register()
         {
@@ -87,11 +91,20 @@ namespace AD3D_HabitatSolution.ModularBase
                 "Stairs from a module up to the one stacked on it, in half of the room (2.5 x 5 m), with a guard upstairs. Aim at the ceiling of the lower module (or the upper floor) over the half where they go; the rotate keys turn which end they start from. For stacked Habitat Modules only (its icon is the game's ladder icon for now).",
                 new List<Ingredient> { new Ingredient(TechType.Titanium, 2) }, TechType.BaseLadder,
                 (id, type) => FittingPrefab.Build(id, type, FittingKind.Stairs));
+            // stage 5, the vehicle dock (icons borrowed until the kit brings them)
+            DockBayType = RegisterPiece(DockBayClassId, "Dock Bay",
+                "A roofed berth for two vehicles beside a habitat: build it on the sea floor against the outer walls of the ground floor (the rotate keys choose among the places that fit). Drive a Seamoth or a Prawn Suit in slowly under the roof and the clamp takes it, charges it from the habitat's power and lets you into the habitat through a Dock Membrane. Its icon is the moonpool's for now.",
+                new List<Ingredient> { new Ingredient(TechType.Titanium, 4), new Ingredient(TechType.CopperWire, 1) }, TechType.BaseMoonpool,
+                (id, type) => DockBayPrefab.Build(id, type));
+            DockMembraneType = RegisterPiece(DockMembraneClassId, "Dock Membrane",
+                "A wide entrance closed by a membrane, for a solid wall of a ground-floor Habitat Module that faces a Dock Bay: where you meet your docked vehicle. Click the membrane from inside to board it. Its icon is the upgrade console's for now.",
+                new List<Ingredient> { new Ingredient(TechType.Titanium, 2) }, TechType.BaseUpgradeConsole,
+                (id, type) => PanelPrefab.Build(id, type, PanelKind.DockMembrane));
             TestBoxStub.Register();
             BuilderSnap.Apply();
             Log($"registered {ModuleClassId} ({ModuleType}), {WindowClassId} ({WindowType}), {DoorClassId} ({DoorType}), {ArchClassId} ({ArchType}), " +
                 $"{InnerWallClassId} ({InnerWallType}), {InnerDoorClassId} ({InnerDoorType}), {LadderClassId} ({LadderType}), {OpenFloorClassId} ({OpenFloorType}), " +
-                $"{RailingClassId} ({RailingType}), {StairsClassId} ({StairsType}) " +
+                $"{RailingClassId} ({RailingType}), {StairsClassId} ({StairsType}), {DockBayClassId} ({DockBayType}), {DockMembraneClassId} ({DockMembraneType}) " +
                 $"in the Habitat Builder > Exterior modules; the stage 1 test box ({TestBoxStub.ClassId}) is a stub that removes itself from old saves");
         }
 
@@ -188,7 +201,8 @@ namespace AD3D_HabitatSolution.ModularBase
             _limited[key] = state;
         }
 
-        public static bool IsOurs(TechType type) => type != TechType.None && (type == ModuleType || type == WindowType || type == DoorType || IsFitting(type, out _));
+        public static bool IsOurs(TechType type) => type != TechType.None && (type == ModuleType || type == WindowType || type == DoorType
+            || type == DockBayType || type == DockMembraneType || IsFitting(type, out _));
 
         // Review fix F1: is a piece's transform its real pose yet? A piece read back from a save is made by Nautilus
         // (InstantiatePrefabAsync) active, unparented, at the world origin, and its Start can run before the saver gives
@@ -238,7 +252,8 @@ namespace AD3D_HabitatSolution.ModularBase
         }
     }
 
-    public enum PanelKind { Window, Door }
+    // DockMembrane (stage 5): the wide doorway onto a Dock Bay; a door in every rule (IsDoorway), with no steps
+    public enum PanelKind { Window, Door, DockMembrane }
 
     // The pieces placed inside a habitat (FittingController): saved as children of the module they belong to.
     public enum FittingKind { Arch, InnerWall, InnerDoor, Ladder, OpenFloor, Railing, Stairs }
@@ -334,6 +349,27 @@ namespace AD3D_HabitatSolution.ModularBase
         public const float StepsFoot = 4.20f, StepsWidth = 1.40f, StepsRailThick = 0.06f, StepsRailHeight = 0.90f;
         public const float StepsHalfWidth = StepsWidth / 2f + StepsRailThick;
         public const float ConnectionHalfWidth = 1.5f, ConnectionTop = 2.70f;
+        // stage 5, the Dock Membrane: the Arch's opening (3.0 x 2.4 from the floor) with the Bubble Door's membrane plane
+        public const float DockHalfWidth = ConnectionHalfWidth, DockBottom = FloorTop, DockTop = ConnectionTop;
+
+        // stage 5, the Dock Bay, in the BAY frame: origin in the middle of its 10 x 5 footprint at the height of the
+        // origin of the modules it stands against, +Z the open front (away from the habitat), the habitat's outer wall
+        // at z -2.5; its two cells (one slot each) centred at x -2.5 and +2.5. Two storeys high, posts at the four outer
+        // corners only (the module's MB_Post in each cell's outer corners: 1.73 .. 2.50 from the cell centre).
+        public const float BayHalfLength = Cell, BayHalfDepth = Half, BayHeight = 2f * Storey;
+        public const float BayRoofBottom = 6.70f, BayBeamBottom = 6.25f;
+        public const float BayCarriageBottom = 6.40f;      // the arm hangs from here (the carriage, under the roof)
+        public const float BayPadTop = 0.05f, BayPadHalf = 2.2f, BayPadThick = 0.20f;   // a pad per slot, on the ground (-0.15)
+        public const float BayClearance = 0.50f;           // a parked vehicle's lowest point over the pad
+        public const float BayPostX = 4.23f, BayPostZ = 1.73f;   // the corner posts take |x| 4.23 .. 5.0 and |z| 1.73 .. 2.5
+        public static readonly float[] SlotX = { -Half, Half };
+        // what a slot takes: the vehicle's colliders, level and facing the open front. A vehicle wider than SlotPostHalf
+        // either side would reach the corner posts' x range: it must be short enough to sit between them (|z| < 1.73).
+        // The back stops at SlotBack, clear of a Dock Membrane's collar (2.60 out of the module = bay z -2.40); a long
+        // vehicle reaches out of the open front.
+        public const float SlotMaxHalfWidth = 2.45f, SlotMaxLength = 5.6f, SlotMaxHeight = 5.5f, SlotBack = -2.35f;
+        public const float SlotPostHalf = 1.70f, SlotBetweenPosts = 3.40f;
+        public const float ClampHeadThick = 0.25f, ClampRetracted = 6.20f;
 
         // the player counts as inside a module while his position is in this box (per side: up to the membrane plane,
         // or to the cell face where the side is a connection), with a margin for the module he is already in

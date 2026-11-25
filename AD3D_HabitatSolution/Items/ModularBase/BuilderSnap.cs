@@ -9,15 +9,18 @@ using D = AD3D_HabitatSolution.ModularBase.Dims;
 
 namespace AD3D_HabitatSolution.ModularBase
 {
-    // Where the ghost of a Habitat Module, Module Window, Bubble Door or fitting (Module Arch, Inner Wall, Inner Door,
-    // Ladder Hatch, Open Floor) goes. The only Harmony patch of the modular base (stage 3 added none).
+    // Where the ghost of a Habitat Module, Module Window, Bubble Door, Dock Membrane, Dock Bay or fitting (Module Arch,
+    // Inner Wall, Inner Door, Ladder Hatch, Open Floor, Railing, Stairs) goes. The only Harmony patch of the modular base
+    // (stages 3 to 5 added none).
     //
     // Why a patch: for a plain Constructable (not a ConstructableBase), Builder.Update takes the place from the private
     // static Builder.UpdateAllowed (SetDefaultPlaceTransform, CheckAsSubModule, CheckSpace) and never asks the piece;
     // there is no hook to snap a ghost to a grid. The postfix acts only while Builder.prefab is one of our TechTypes and
     // then rewrites placePosition / placeRotation / placementTarget and the result. For anything else it reads
     // Builder.placementTarget (the collider the game's own aim hit) and, only when that object carries a DoorLeaf (an
-    // inner door's sliding leaf), sets the result to false with a message; otherwise it returns with nothing changed. It is applied by hand (not by Plugin's CreateAndPatchAll) so the modular base switch removes it.
+    // inner door's sliding leaf), sets the result to false with a message; and (stage 5), only while a Dock Bay exists,
+    // reads Builder.placePosition and sets the result to false when it lies in a bay's volume; otherwise it returns
+    // with nothing changed. It is applied by hand (not by Plugin's CreateAndPatchAll) so the modular base switch removes it.
     public static class BuilderSnap
     {
         private static FieldInfo _prefab, _placePosition, _placeRotation, _placementTarget, _placeLayerMask, _bounds, _placeMaxDistance;
@@ -86,16 +89,37 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             var tag = prefab.GetComponent<TechTag>();
             if (tag == null || !ModularBaseSystem.IsOurs(tag.type))
+            {
+                // stage 5: nothing of anyone else's in or on a Dock Bay (its slots, its roof, the storey over it). Only
+                // when a bay exists: one field read and a box test per bay.
+                if (__result && DockBayController.All.Count > 0)
+                {
+                    try
+                    {
+                        var bay = DockBayController.BayAtPoint(PlacePosition);
+                        if (bay != null)
+                        {
+                            __result = false;
+                            Report($"Nothing can be built in or on Dock Bay {bay.Id}: its slots are for vehicles");
+                        }
+                    }
+                    catch
+                    {
+                    }
+                }
                 return;
+            }
             try
             {
                 string reason;
                 if (tag.type == ModularBaseSystem.ModuleType)
                     __result = SnapModule(__result, out reason);
+                else if (tag.type == ModularBaseSystem.DockBayType)
+                    __result = SnapDockBay(out reason);
                 else if (ModularBaseSystem.IsFitting(tag.type, out var kind))
                     __result = SnapFitting(kind, out reason);
                 else
-                    __result = SnapPanel(tag.type == ModularBaseSystem.DoorType ? PanelKind.Door : PanelKind.Window, out reason);
+                    __result = SnapPanel(tag.type == ModularBaseSystem.DoorType ? PanelKind.Door : tag.type == ModularBaseSystem.DockMembraneType ? PanelKind.DockMembrane : PanelKind.Window, out reason);
                 Report(reason);
             }
             catch (Exception ex)
@@ -207,6 +231,9 @@ namespace AD3D_HabitatSolution.ModularBase
                 LastResult = vanilla ? "free placement" : "free placement refused by the game";
                 if (vanilla && PlayerInCell(PlacePosition, PlaceRotation))
                     return Refuse("Move out of the spot first: a module finished around you would have no way out", out reason);
+                var freeBay = vanilla ? BayInCell(PlacePosition, PlaceRotation) : null;
+                if (freeBay != null)
+                    return Refuse($"Dock Bay {freeBay.Id} stands there: nothing is built in or over it", out reason);
                 return vanilla;
             }
 
@@ -221,6 +248,10 @@ namespace AD3D_HabitatSolution.ModularBase
                 return Refuse(occupant.IsFinished ? "There is already a module there" : "A module is already being built there", out reason);
             if (up && !anchor.IsFinished)
                 return Refuse("Finish the module below first", out reason);
+            // stage 5: not in a Dock Bay's volume (its cells, its roof, the storey over it)
+            var bay = BayInCell(position, rotation);
+            if (bay != null)
+                return Refuse($"Dock Bay {bay.Id} stands there: nothing is built in or over it", out reason);
             // no overhangs: beside a module that stands on another, the new one needs a finished module under it too
             if (!up && anchor.Below != null && ModuleAt(position - rotation * Vector3.up * D.Storey, true) == null)
                 return Refuse("Nothing to stand on: build the module under that spot first (no overhangs)", out reason);
@@ -257,6 +288,10 @@ namespace AD3D_HabitatSolution.ModularBase
                 return Refuse("Something is in the way: " + string.Join(", ", obstacles.Take(3).Select(o => o.name.Replace("(Clone)", ""))), out reason);
             return true;
         }
+
+        // a Dock Bay whose volume a module cell at (position, rotation) would meet
+        private static DockBayController BayInCell(Vector3 position, Quaternion rotation) =>
+            DockBayController.BayOverlapping(position + rotation * new Vector3(0f, D.Storey / 2f, 0f), new Vector3(D.Half - 0.01f, D.Storey / 2f - 0.01f, D.Half - 0.01f), rotation);
 
         private static ModuleController ModuleAt(Vector3 world, bool finishedOnly) =>
             ModuleController.All.FirstOrDefault(m => m != null && (!finishedOnly || m.IsFinished) && (m.transform.position - world).sqrMagnitude < 0.25f);
@@ -410,13 +445,93 @@ namespace AD3D_HabitatSolution.ModularBase
             return go.GetComponentInParent<ModuleController>();
         }
 
+        // ---------------------------------------------------------------- dock bay (stage 5)
+
+        // Against the free outer side of a ground-floor module (the aimed one, else the nearest within 8 m of the aim),
+        // its back to the wall, with that module behind either of its two cells: the rotate keys pick. Built from
+        // outside only (from inside, Builder.TryPlace would parent it to the module).
+        private static bool SnapDockBay(out string reason)
+        {
+            reason = null;
+            PlacementTarget = null;
+            var player = Player.main;
+            if (player != null && player.currentSub != null)
+            {
+                LastResult = $"dock bay: the player is in '{player.currentSub.name}'";
+                return Refuse("Build the Dock Bay from outside, in the water by the habitat's ground-floor wall", out reason);
+            }
+            ModuleController m = null;
+            var point = PlacePosition;
+            if (Aim(MaxDistance, out var hit))
+            {
+                point = hit.point;
+                var piece = hit.collider.GetComponentInParent<ShellPiece>();
+                var blocker = hit.collider.GetComponent<MembraneBlockerTag>();
+                var panel = blocker != null ? blocker.Panel : hit.collider.GetComponentInParent<PanelController>();
+                m = piece != null ? piece.Module : panel != null ? panel.Module : hit.collider.GetComponentInParent<ModuleController>();
+            }
+            if (m == null)
+            {
+                float best = 8f;
+                foreach (var o in ModuleController.All)
+                {
+                    if (o == null || o.Below != null)
+                        continue;
+                    float d = new Vector2(o.transform.position.x - point.x, o.transform.position.z - point.z).magnitude;
+                    if (d < best && Mathf.Abs(o.transform.position.y - point.y) < D.Storey)
+                    {
+                        best = d;
+                        m = o;
+                    }
+                }
+            }
+            if (m == null)
+            {
+                LastResult = "dock bay: no module near the aim";
+                return Refuse("Aim at the ground-floor outer wall of a Habitat Module: the Dock Bay stands against it", out reason);
+            }
+            if (m.Below != null)
+            {
+                LastResult = $"dock bay: module {m.Id} stands on another";
+                return Refuse("The Dock Bay goes against the ground floor: aim at a module standing on the sea floor", out reason);
+            }
+            var places = DockBayController.Candidates(m, point);
+            if (places.Count == 0)
+            {
+                LastResult = $"dock bay: module {m.Id} has no free outer side";
+                return Refuse($"Module {m.Id} has no free outer wall for a Dock Bay", out reason);
+            }
+            int pick = RotateInput() % places.Count;
+            var place = places[pick];
+            PlacePosition = place.Position;
+            PlaceRotation = place.Rotation;
+            LastResult = $"dock bay: against module {m.Id} side {place.Side}, the module behind its cell {place.Cell} (place {pick + 1} of {places.Count})";
+            string why = DockBayController.WhyNotHere(place.Position, place.Rotation, null, out var backs);
+            if (why != null)
+                return Refuse(why, out reason);
+            // the game's space check at the snapped place, less the player, the back modules (and their panels) and
+            // a vehicle's player
+            var found = new List<GameObject>();
+            var bounds = _bounds.GetValue(null) as List<OrientedBounds>;
+            if (bounds != null && bounds.Count > 0)
+                Builder.CheckSpace(place.Position, place.Rotation, bounds, LayerMaskValue, null, found);
+            found.RemoveAll(go => go == null || go.GetComponentInParent<Player>() != null || backs.Contains(ModuleOf(go)));
+            if (found.Count > 0)
+                return Refuse("Something is in the way: " + string.Join(", ", found.Take(3).Select(o =>
+                {
+                    var v = o.GetComponentInParent<Vehicle>();
+                    return v != null ? $"the {v.GetName()}" : o.name.Replace("(Clone)", "");
+                })), out reason);
+            return true;
+        }
+
         // ---------------------------------------------------------------- window and door
 
         private static bool SnapPanel(PanelKind kind, out string reason)
         {
             reason = null;
             PlacementTarget = null;
-            string what = kind == PanelKind.Door ? "Bubble Door" : "Module Window";
+            string what = kind == PanelKind.Door ? "Bubble Door" : kind == PanelKind.DockMembrane ? "Dock Membrane" : "Module Window";
             var current = Player.main != null ? Player.main.currentSub : null;
             if (current != null && current.GetComponent<ModuleController>() == null)
             {
@@ -465,8 +580,21 @@ namespace AD3D_HabitatSolution.ModularBase
             if (m.Dividers.Any(f => f != null && f.Module == m && !f.OnModuleLine && f.FarSide == s))
                 return Refuse($"An inner wall ends at the middle of this wall: a {what} cannot go there", out reason);
             // Stairs stand against this wall (either storey): a door would open onto the flights or the well
-            if (kind == PanelKind.Door && StairsAgainst(m, s))
-                return Refuse("Stairs stand against this wall: a Bubble Door cannot go there", out reason);
+            if ((kind == PanelKind.Door || kind == PanelKind.DockMembrane) && StairsAgainst(m, s))
+                return Refuse($"Stairs stand against this wall: a {what} cannot go there", out reason);
+            // stage 5: the Dock Membrane is the way between a ground-floor room and a Dock Bay; the bay's wall takes no
+            // Bubble Door (its steps would come down in the slot)
+            bool facesBay = DockBayController.FacingBay(m, s, out var bay, out int bayCell);
+            if (kind == PanelKind.DockMembrane)
+            {
+                if (m.Below != null)
+                    return Refuse("The Dock Membrane goes on a ground-floor wall, into a Dock Bay", out reason);
+                if (!facesBay)
+                    return Refuse("Build a Dock Bay against this wall first: the Dock Membrane opens into it", out reason);
+                LastResult += $"; into Dock Bay {bay.Id} cell {bayCell}";
+            }
+            else if (kind == PanelKind.Door && facesBay)
+                return Refuse($"This wall faces Dock Bay {bay.Id}: build a Dock Membrane here instead", out reason);
             // kit fix pass 3: a door of a module on the ground gets steps down to the sea floor, 1.7 m out of the cell
             if (kind == PanelKind.Door && m.StandsOnGround)
             {
@@ -1052,8 +1180,8 @@ namespace AD3D_HabitatSolution.ModularBase
                     int side = x.SideToward(upper.transform.TransformPoint(D.SideDir[s] * D.Half));
                     if (x.Sides[side] == SideState.Open || x.Sides[side] == SideState.Arch || x.Neighbour[side] != null)
                         return "Stairs stand against walls: the wall behind them is open to the next module here";
-                    if (x.Panels[side] != null && x.Panels[side].Kind == PanelKind.Door)
-                        return "A Bubble Door is on the wall the stairs would stand against";
+                    if (x.Panels[side] != null && x.Panels[side].IsDoorway)
+                        return $"A {x.Panels[side].Name} is on the wall the stairs would stand against";
                     // fix pass B5: Neighbour[] links finished modules only; a module being built there opens the wall
                     // when it is finished
                     var behind = x.CellOrigin(side);

@@ -118,7 +118,9 @@ namespace AD3D_HabitatSolution.ModularBase
                         Around(holder, s, D.WindowHalfWidth, D.WindowBottom, D.WindowTop, y0, y1);
                         break;
                     case SideState.Door:
-                        Around(holder, s, D.DoorHalfWidth, D.DoorBottom, D.DoorTop, y0, y1);
+                        // a Bubble Door, or (stage 5) a Dock Membrane with the Arch's opening
+                        PanelController.Opening(m.Panels[s] != null ? m.Panels[s].Kind : PanelKind.Door, out float hw, out float d0, out float d1);
+                        Around(holder, s, hw, d0, d1, y0, y1);
                         break;
                     case SideState.Arch:
                         Around(holder, s, D.ConnectionHalfWidth, D.FloorTop, D.ConnectionTop, y0, y1);

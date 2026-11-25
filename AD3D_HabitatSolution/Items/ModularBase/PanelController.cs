@@ -51,7 +51,28 @@ namespace AD3D_HabitatSolution.ModularBase
             }
         }
 
-        public string Name => Kind == PanelKind.Door ? "Bubble Door" : "Module Window";
+        public string Name => Kind == PanelKind.Door ? "Bubble Door" : Kind == PanelKind.DockMembrane ? "Dock Membrane" : "Module Window";
+
+        // stage 5: a Bubble Door or a Dock Membrane, the way in and out in every rule (the side state Door, the crossing,
+        // the blocker, the way-out and removal rules); only the Bubble Door has steps
+        public bool IsDoorway => Kind == PanelKind.Door || Kind == PanelKind.DockMembrane;
+
+        // the opening in the side frame: half width, bottom and top
+        public static void Opening(PanelKind kind, out float halfWidth, out float bottom, out float top)
+        {
+            switch (kind)
+            {
+                case PanelKind.DockMembrane: halfWidth = D.DockHalfWidth; bottom = D.DockBottom; top = D.DockTop; break;
+                case PanelKind.Window: halfWidth = D.WindowHalfWidth; bottom = D.WindowBottom; top = D.WindowTop; break;
+                default: halfWidth = D.DoorHalfWidth; bottom = D.DoorBottom; top = D.DoorTop; break;
+            }
+        }
+
+        public static Vector3 MembranePivot(PanelKind kind)
+        {
+            Opening(kind, out _, out float y0, out float y1);
+            return new Vector3(0f, (y0 + y1) / 2f, D.Membrane);
+        }
 
         private void Awake()
         {
@@ -186,7 +207,7 @@ namespace AD3D_HabitatSolution.ModularBase
 
         private string WhyNotRemovable()
         {
-            if (Kind != PanelKind.Door || !IsFinished || Module == null)
+            if (!IsDoorway || !IsFinished || Module == null)
                 return null;
             var player = Player.main;
             if (player == null)
@@ -208,17 +229,18 @@ namespace AD3D_HabitatSolution.ModularBase
             if (Module == null)
                 return false;
             var local = Quaternion.Inverse(D.SideRotation(Side)) * Module.transform.InverseTransformPoint(world);
-            return Mathf.Abs(local.x) < D.DoorHalfWidth + 0.3f && local.z > D.WallInner - 0.6f && local.z < D.Half + 0.6f && local.y > -0.5f && local.y < D.DoorTop + 0.3f;
+            Opening(Kind, out float hw, out _, out float top);
+            return Mathf.Abs(local.x) < hw + 0.3f && local.z > D.WallInner - 0.6f && local.z < D.Half + 0.6f && local.y > -0.5f && local.y < top + 0.3f;
         }
 
         // the point on the membrane plane at the doorway's middle, in world space
-        public Vector3 DoorwayCentre => transform.TransformPoint(ModuleParts.MembranePivot);
+        public Vector3 DoorwayCentre => transform.TransformPoint(MembranePivot(Kind));
 
         // ---------------------------------------------------------------- the membrane
 
         private void EnsureBlocker()
         {
-            if (Kind != PanelKind.Door)
+            if (!IsDoorway)
                 return;
             if (Blocker != null)
             {
@@ -235,7 +257,8 @@ namespace AD3D_HabitatSolution.ModularBase
             go.layer = LayerID.Default;
             go.transform.SetPositionAndRotation(BlockerPosition, transform.rotation);
             var box = go.AddComponent<BoxCollider>();
-            box.size = new Vector3(2f * D.DoorHalfWidth, D.DoorTop - D.DoorBottom, 0.10f);
+            Opening(Kind, out float hw, out float y0, out float y1);
+            box.size = new Vector3(2f * hw, y1 - y0, 0.10f);
             go.AddComponent<MembraneBlockerTag>().Panel = this;
             Blocker = box;
             IgnoredPlayerColliders = 0;
@@ -243,7 +266,7 @@ namespace AD3D_HabitatSolution.ModularBase
             ModularBaseSystem.Log($"{Name} {Id}: membrane blocker made at {go.transform.position} (player motor collider ignores applied: {IgnoredPlayerColliders})");
         }
 
-        private Vector3 BlockerPosition => transform.TransformPoint(new Vector3(0f, (D.DoorBottom + D.DoorTop) / 2f, D.Membrane + 0.05f));
+        private Vector3 BlockerPosition => transform.TransformPoint(MembranePivot(Kind) + new Vector3(0f, 0f, 0.05f));
 
         // the blocker is not under the panel: it follows the door's pose (checked every second, as the steps)
         private void KeepBlocker()
@@ -342,7 +365,7 @@ namespace AD3D_HabitatSolution.ModularBase
             {
                 if (!IsFinished)
                     return;
-                if (Kind == PanelKind.Door)
+                if (IsDoorway)
                     Pulse();   // (the membrane's player ignores run on the blocker: MembraneBlockerTag)
                 if (Time.time >= _nextSecond)
                 {

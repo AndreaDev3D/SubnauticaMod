@@ -364,12 +364,12 @@ namespace AD3D_HabitatSolution.ModularBase
                             ModularBaseSystem.Warn($"module {m.Id} side {s}: a {panel.Name} stands where the side is shared with module {m.Neighbour[s].Id}");
                     }
                     else if (panel != null && panel.IsFinished)
-                        state = panel.Kind == PanelKind.Door ? SideState.Door : SideState.Window;
+                        state = panel.IsDoorway ? SideState.Door : SideState.Window;   // a Dock Membrane is a door (stage 5)
                     m.Sides[s] = state;
                     if (m.Habitat != null && (state == SideState.Open || state == SideState.Arch))
                         m.Habitat.Joins++;
                     if (m.Habitat != null && panel != null && panel.IsFinished && state != SideState.Open && state != SideState.Arch)
-                        (panel.Kind == PanelKind.Door ? m.Habitat.Doors : m.Habitat.Windows).Add(panel);
+                        (panel.IsDoorway ? m.Habitat.Doors : m.Habitat.Windows).Add(panel);
                 }
                 if (m.Habitat != null && m.Below != null)
                     m.Habitat.Stacks++;
@@ -748,9 +748,16 @@ namespace AD3D_HabitatSolution.ModularBase
             distance = float.MaxValue;
             foreach (var panel in PanelController.All)
             {
-                if (panel == null || panel.Kind != PanelKind.Door || !panel.IsFinished)
+                if (panel == null || !panel.IsDoorway || !panel.IsFinished)
                     continue;
                 float d = Vector3.Distance(panel.DoorwayCentre, position);
+                // a Dock Membrane's opening is 3 m wide: the distance from the nearest point of its middle line
+                if (panel.Kind == PanelKind.DockMembrane)
+                {
+                    var local = panel.transform.InverseTransformPoint(position) - PanelController.MembranePivot(panel.Kind);
+                    local.x = Mathf.Sign(local.x) * Mathf.Max(0f, Mathf.Abs(local.x) - D.DockHalfWidth + 0.3f);
+                    d = local.magnitude;
+                }
                 if (d < distance)
                 {
                     distance = d;

@@ -1,0 +1,1254 @@
+#if SN
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+using D = AD3D_HabitatSolution.ModularBase.Dims;
+
+namespace AD3D_HabitatSolution.ModularBase
+{
+    // The Dock Bay (stage 5): a roofed berth for two vehicles against the ground-floor outer walls of a habitat, in the
+    // bay frame of Dims ("the Dock Bay": origin in the middle of the footprint at the back modules' origin height, +Z the
+    // open front, the back face at z -2.5, slot i centred at x SlotX[i]). No Harmony patch: everything rests on public
+    // game members (Vehicle.docked, GetPilotingMode, GetRecentlyUndocked, OnHandClick, upgradesInput, SeaMoth.storageInputs,
+    // Player.ToNormalMode / SetCurrentSub / SetPosition, CellManager.UnregisterEntity) and on what the game does with a
+    // vehicle whose parents hold a SubRoot and a PowerRelay (the Dock child, see DockBayPrefab).
+    //
+    // A slot goes Free -> Arriving (a piloted vehicle slow enough in the slot: moved to its parking pose over about 2 s,
+    // still undocked, because a piloted vehicle is made non-kinematic every FixedUpdate) -> Docked (in one frame:
+    // unregistered from the streamer, parented under the slot, docked = true, the console and storage made reachable,
+    // the player seated out behind the nearest Dock Membrane, as the Moonpool does) -> Leaving (boarded from the
+    // membrane or the clamp, or boarded by a click on the vehicle itself: docked = false, pushed out of the front) -> Free.
+    public class DockBayController : MonoBehaviour, IConstructable
+    {
+        public static readonly List<DockBayController> All = new List<DockBayController>();
+
+        // set by DockBayPrefab
+        public Constructable Constructable;
+        public Transform Model;
+        public SubRoot Sub;
+        public PowerRelay Relay;
+        public LiveMixin Live;
+        public DockPowerSource Power;
+        public Transform[] Slots, Arms, Clamps;
+        public Collider[] ClampColliders;
+
+        [NonSerialized] public Habitat Habitat;
+        [NonSerialized] public readonly ModuleController[] Back = new ModuleController[2];
+
+        public const float CaptureSpeed = 3.0f;     // m/s: faster and the clamp does not take the vehicle
+        public const float PushSpeed = 3.0f, PushMin = 2.0f, PushTime = 1.5f;
+        public const float VolumeBottom = -0.5f, VolumeTop = 10.5f;   // nothing else in it: the bay, its roof and a storey over it
+
+        public enum SlotState { Free, Arriving, Docked, Leaving }
+
+        private sealed class Slot
+        {
+            public SlotState State;
+            public Vehicle Vehicle;
+            public Bounds Size;              // the vehicle's colliders in its own frame
+            public Vector3 ParkLocal;        // the vehicle's origin in the slot frame when parked (turned as the bay)
+            public Vector3 FromPosition;
+            public Quaternion FromRotation;
+            public float Started, Duration;
+            public Vector3 Exit;             // where the player is let off (found at the capture)
+            public PanelController ExitMembrane;
+            public float LeaveUntil;
+            public float ClampY = D.ClampRetracted;
+            public Vector2 ClampXZ;
+        }
+
+        private readonly Slot[] _slots = { new Slot(), new Slot() };
+        private readonly Dictionary<string, float> _said = new Dictionary<string, float>();
+        private bool _destroyed;
+        private bool _stateSeen;
+        private float _nextSecond;
+        private string _lastRefusal;
+        private float _nextRefusalLog;
+
+        public bool IsFinished => !_destroyed && Constructable != null && Constructable.constructed;
+
+        // as a module's (review fix F1): a bay read back from a save starts at the origin before its saved pose arrives
+        public bool PoseIsReal => ModularBaseSystem.PoseIsReal(this, _stateSeen, false);
+
+        public string Id
+        {
+            get
+            {
+                var identifier = GetComponent<PrefabIdentifier>();
+                return identifier != null && !string.IsNullOrEmpty(identifier.Id) ? identifier.Id.Substring(0, Math.Min(8, identifier.Id.Length)) : "(no id)";
+            }
+        }
+
+        public SlotState StateOf(int i) => i >= 0 && i < 2 ? _slots[i].State : SlotState.Free;
+        public Vehicle VehicleIn(int i) => i >= 0 && i < 2 ? _slots[i].Vehicle : null;
+        public bool Holds(Vehicle v) => v != null && (_slots[0].Vehicle == v || _slots[1].Vehicle == v);
+
+        // ---------------------------------------------------------------- the bay's place (also for BuilderSnap)
+
+        public static Vector3 CellCentre(Vector3 origin, Quaternion rotation, int j) => origin + rotation * new Vector3(D.SlotX[j], 0f, 0f);
+        public static Vector3 BackOrigin(Vector3 origin, Quaternion rotation, int j) => origin + rotation * new Vector3(D.SlotX[j], 0f, -D.Cell);
+
+        // the volume nothing else may take (centre, half extents; turned as the bay)
+        public static void Volume(Vector3 origin, Quaternion rotation, out Vector3 centre, out Vector3 half)
+        {
+            centre = origin + rotation * new Vector3(0f, (VolumeBottom + VolumeTop) / 2f, 0f);
+            half = new Vector3(D.BayHalfLength - 0.02f, (VolumeTop - VolumeBottom) / 2f, D.BayHalfDepth - 0.02f);
+        }
+
+        // a bay (any state, in place) whose volume a box meets
+        public static DockBayController BayOverlapping(Vector3 centre, Vector3 half, Quaternion rotation, DockBayController except = null)
+        {
+            foreach (var bay in All)
+            {
+                if (bay == null || bay == except || !bay.PoseIsReal)
+                    continue;
+                Volume(bay.transform.position, bay.transform.rotation, out var c, out var h);
+                if (BuilderSnap.UprightBoxesOverlap(centre, half, rotation, c, h, bay.transform.rotation))
+                    return bay;
+            }
+            return null;
+        }
+
+        // a bay whose volume holds this point (the back 0.2 m left out: what is built on the habitat's outer wall)
+        public static DockBayController BayAtPoint(Vector3 world)
+        {
+            foreach (var bay in All)
+            {
+                if (bay == null || !bay.PoseIsReal)
+                    continue;
+                var local = bay.transform.InverseTransformPoint(world);
+                if (Mathf.Abs(local.x) < D.BayHalfLength && local.z > -D.BayHalfDepth + 0.2f && local.z < D.BayHalfDepth && local.y > VolumeBottom && local.y < VolumeTop)
+                    return bay;
+            }
+            return null;
+        }
+
+        private static ModuleController ModuleAt(Vector3 world) =>
+            ModuleController.All.FirstOrDefault(m => m != null && (m.transform.position - world).sqrMagnitude < 0.25f);
+
+        private static float Sq(float a, float b) => a * a + b * b;
+
+        // side "side" of module m faces cell "slot" of a bay: m stands right behind that cell
+        public static bool FacingBay(ModuleController m, int side, out DockBayController bay, out int slot)
+        {
+            bay = null;
+            slot = -1;
+            if (m == null || side < 0 || side > 3)
+                return false;
+            var cell = m.CellOrigin(side);
+            foreach (var b in All)
+            {
+                if (b == null || !b.PoseIsReal)
+                    continue;
+                var lc = b.transform.InverseTransformPoint(cell);
+                var lm = b.transform.InverseTransformPoint(m.transform.position);
+                if (Mathf.Abs(lc.y) > 0.2f || Mathf.Abs(lm.y) > 0.2f)
+                    continue;
+                for (int j = 0; j < 2; j++)
+                    if (Sq(lc.x - D.SlotX[j], lc.z) < 0.04f && Sq(lm.x - D.SlotX[j], lm.z + D.Cell) < 0.04f)
+                    {
+                        bay = b;
+                        slot = j;
+                        return true;
+                    }
+            }
+            return false;
+        }
+
+        // a bay that has m as its only back module (any state)
+        public static DockBayController LeaningOn(ModuleController m)
+        {
+            foreach (var b in All)
+            {
+                if (b == null || !b.PoseIsReal)
+                    continue;
+                bool mine = false, other = false;
+                for (int j = 0; j < 2; j++)
+                {
+                    var o = ModuleAt(BackOrigin(b.transform.position, b.transform.rotation, j));
+                    if (o == m)
+                        mine = true;
+                    else if (o != null)
+                        other = true;
+                }
+                if (mine && !other)
+                    return b;
+            }
+            return null;
+        }
+
+        public struct Place
+        {
+            public Vector3 Position;
+            public Quaternion Rotation;
+            public int Side, Cell;   // the side of the aimed module, and the bay cell it stands behind
+        }
+
+        // The places for a bay against module m: its aimed side (else the next free side clockwise), with m behind the
+        // bay's -X cell or its +X cell; the one nearer the aim first. The rotate keys pick among them.
+        public static List<Place> Candidates(ModuleController m, Vector3 aim)
+        {
+            var list = new List<Place>();
+            int first = m.SideToward(aim);
+            for (int k = 0; k < 4 && list.Count == 0; k++)
+            {
+                int s = (first + k) % 4;
+                if (m.Neighbour[s] != null || ModuleAt(m.CellOrigin(s)) != null)
+                    continue;
+                var r = m.transform.rotation * D.SideRotation(s);
+                for (int j = 0; j < 2; j++)
+                    list.Add(new Place { Position = m.transform.position - r * new Vector3(D.SlotX[j], 0f, -D.Cell), Rotation = r, Side = s, Cell = j });
+            }
+            list.Sort((a, b) => Sq(a.Position.x - aim.x, a.Position.z - aim.z).CompareTo(Sq(b.Position.x - aim.x, b.Position.z - aim.z)));
+            return list;
+        }
+
+        // the ground points: under both pads and the four corner posts' feet (bay frame)
+        private static readonly Vector3[] PadPoints = { new Vector3(-D.Half, 0f, 0f), new Vector3(D.Half, 0f, 0f) };
+        private static readonly Vector3[] FootPoints =
+        {
+            new Vector3(-4.65f, 0f, -2.15f), new Vector3(-4.65f, 0f, 2.15f), new Vector3(4.65f, 0f, -2.15f), new Vector3(4.65f, 0f, 2.15f),
+        };
+
+        private static bool GroundBelow(Vector3 point)
+        {
+            var start = point + Vector3.up * 0.3f;
+            foreach (var hit in Physics.RaycastAll(start, Vector3.down, 1.5f, ~((1 << LayerID.Player) | (1 << LayerID.Trigger)), QueryTriggerInteraction.Ignore))
+            {
+                var c = hit.collider;
+                if (c == null || c.GetComponentInParent<ShellPiece>() != null || c.GetComponentInParent<DockBayController>() != null || c.GetComponentInParent<Vehicle>() != null
+                    || c.GetComponentInParent<Player>() != null || c.GetComponent<MembraneBlockerTag>() != null)
+                    continue;
+                return true;
+            }
+            return false;
+        }
+
+        // Why a bay cannot stand at (origin, rotation), or null. BuilderSnap adds the game's space check.
+        public static string WhyNotHere(Vector3 origin, Quaternion rotation, DockBayController except, out List<ModuleController> backs)
+        {
+            backs = new List<ModuleController>();
+            for (int j = 0; j < 2; j++)
+            {
+                var b = ModuleAt(BackOrigin(origin, rotation, j));
+                if (b == null)
+                    continue;
+                backs.Add(b);
+                if (!b.IsFinished)
+                    return $"Finish module {b.Id} first: the Dock Bay stands against it";
+                if (b.Below != null)
+                    return "The Dock Bay goes against the ground floor: this module stands on another";
+                int t = b.SideToward(CellCentre(origin, rotation, j));
+                var p = b.Panels[t];
+                if (p != null && p.Kind == PanelKind.Door)
+                    return $"Bubble Door {p.Id} is on the wall behind the bay: remove it first (the bay's way in is a Dock Membrane)";
+            }
+            if (backs.Count == 0)
+                return "The Dock Bay goes against the outer wall of a ground-floor Habitat Module";
+            Volume(origin, rotation, out var c, out var h);
+            var cellHalf = new Vector3(D.Half - 0.01f, D.Storey / 2f - 0.01f, D.Half - 0.01f);
+            foreach (var o in ModuleController.All)
+            {
+                if (o == null)
+                    continue;
+                if (BuilderSnap.UprightBoxesOverlap(c, h, rotation, o.transform.TransformPoint(new Vector3(0f, D.Storey / 2f, 0f)), cellHalf, o.transform.rotation))
+                    return o.IsFinished ? $"Module {o.Id} stands where the bay goes" : $"Module {o.Id} is being built where the bay goes";
+            }
+            PanelPrefab.StepsVolume(out var sc, out var sh);
+            foreach (var p in PanelController.All)
+            {
+                if (p == null || p.Kind != PanelKind.Door || p.Module == null || !p.Module.StandsOnGround)
+                    continue;
+                var pr = p.Module.transform.rotation * D.SideRotation(p.Side);
+                if (BuilderSnap.UprightBoxesOverlap(c, h, rotation, p.Module.transform.position + pr * sc, sh, pr))
+                    return $"The steps of Bubble Door {p.Id} come down where the bay goes: remove that door first";
+            }
+            var other = BayOverlapping(c, h, rotation, except);
+            if (other != null)
+                return $"Dock Bay {other.Id} stands there";
+            int pads = PadPoints.Count(p => GroundBelow(origin + rotation * p));
+            int feet = FootPoints.Count(p => GroundBelow(origin + rotation * p));
+            if (pads < 2 || feet < 2)
+                return $"The Dock Bay stands on the sea floor: nothing within 1.2 m under {(pads < 2 ? $"{2 - pads} of its pads" : $"{4 - feet} of its corner posts")}";
+            return null;
+        }
+
+        // ---------------------------------------------------------------- life cycle
+
+        private static readonly HarmonyLib.AccessTools.FieldRef<SubRoot, LiveMixin> SubLive = HarmonyLib.AccessTools.FieldRefAccess<SubRoot, LiveMixin>("live");
+
+        private void Awake()
+        {
+            All.Add(this);
+            try
+            {
+                if (Sub != null && Live != null && SubLive(Sub) == null)
+                    SubLive(Sub) = Live;
+            }
+            catch (Exception ex)
+            {
+                ModularBaseSystem.Warn($"Dock Bay: setting SubRoot.live failed: {ex.Message}");
+            }
+            if (Power != null)
+                Power.Bay = this;
+        }
+
+        private void Start()
+        {
+            if (!PoseIsReal)
+            {
+                ModularBaseSystem.Log($"Dock Bay {Id} started before its saved pose arrived (at {transform.position}): resolved when it is in place");
+                return;
+            }
+            FixParent("start");
+            Resolve("start");
+            ModularBaseSystem.Log($"Dock Bay {Id} started at {transform.position} yaw {transform.eulerAngles.y:0}: finished {IsFinished}, back modules {BackLine()}, {(Habitat != null ? Habitat.Name : "no habitat")}");
+        }
+
+        private void OnDestroy()
+        {
+            _destroyed = true;
+            All.Remove(this);
+            HabitatSystem.MarkDirty();
+        }
+
+        // Builder.TryPlace from inside a module parents a piece to it; the bay must stand on its own (its save would nest)
+        private void FixParent(string when)
+        {
+            var parent = transform.parent;
+            if (parent == null || parent.GetComponentInParent<SubRoot>() == null)
+                return;
+            transform.SetParent(null, true);
+            LargeWorldEntity.Register(gameObject);
+            ModularBaseSystem.Log($"Dock Bay {Id} ({when}) was placed under '{parent.name}' (a sub): moved to the global root");
+        }
+
+        private void Resolve(string when)
+        {
+            if (!PoseIsReal)
+                return;
+            Habitat habitat = null;
+            for (int j = 0; j < 2; j++)
+            {
+                Back[j] = ModuleAt(BackOrigin(transform.position, transform.rotation, j));
+                if (habitat == null && Back[j] != null && Back[j].IsFinished)
+                    habitat = Back[j].Habitat;
+            }
+            if (habitat != Habitat)
+            {
+                ModularBaseSystem.Log($"Dock Bay {Id} ({when}): {(habitat != null ? $"part of {habitat.Name}" : "in no habitat")} (back modules {BackLine()}); " +
+                    $"its slots are charged from {(habitat != null ? "that habitat's generators" : "nothing")}");
+                Habitat = habitat;
+            }
+        }
+
+        private string BackLine() => $"{(Back[0] != null ? Back[0].Id : "none")} / {(Back[1] != null ? Back[1].Id : "none")}";
+
+        // ---------------------------------------------------------------- IConstructable
+
+        public void OnConstructedChanged(bool constructed)
+        {
+            _stateSeen = true;
+            ModularBaseSystem.Log($"Dock Bay {Id}: {(constructed ? "FINISHED" : "unfinished (being built or taken down)")} at {transform.position}, loading {WaitScreen.IsWaiting}");
+            FixParent(constructed ? "finished" : "placed");
+            Resolve(constructed ? "finished" : "placed");
+            if (constructed && Relay != null && Power != null)
+                Relay.AddInboundPower(Power);
+            // Constructable.SetupRenderers puts every renderer of the hierarchy on one layer (Default: no SubRoot above
+            // the bay): a vehicle already under a slot would have its renderers relayered too (its colliders and
+            // triggers keep theirs). Not expected (the save sets the state before the children load, and the bay is never
+            // taken down while it holds one), so only said if it happens.
+            for (int i = 0; i < 2; i++)
+            {
+                var v = VehicleUnder(i);
+                if (v != null)
+                    ModularBaseSystem.Warn($"Dock Bay {Id}: its state changed while the {v.GetName()} hung in slot {i}: the game put the vehicle's renderers on the Default layer");
+            }
+            HabitatSystem.MarkDirty();
+        }
+
+        public bool IsDeconstructionObstacle() => true;
+
+        public bool CanDeconstruct(out string reason)
+        {
+            reason = null;
+            try
+            {
+                for (int i = 0; i < 2 && reason == null; i++)
+                {
+                    var v = _slots[i].Vehicle != null ? _slots[i].Vehicle : VehicleUnder(i);
+                    if (v != null || _slots[i].State != SlotState.Free)
+                        reason = $"The {(v != null ? v.GetName() : "vehicle")} is in this Dock Bay: take it out first";
+                }
+            }
+            catch (Exception ex)
+            {
+                reason = "Dock Bay: the removal check failed (see the log)";
+                ModularBaseSystem.WarnLimited("dockbay.CanDeconstruct", $"Dock Bay {Id} CanDeconstruct: {ex}");
+            }
+            if (reason != _lastRefusal || (reason != null && Time.time >= _nextRefusalLog))
+            {
+                if (reason != null)
+                    ModularBaseSystem.Log($"Dock Bay {Id}: removal refused: {reason}");
+                _lastRefusal = reason;
+                _nextRefusalLog = Time.time + 10f;
+            }
+            return reason == null;
+        }
+
+        // ---------------------------------------------------------------- every frame
+
+        private void Update()
+        {
+            try
+            {
+                if (!IsFinished || !PoseIsReal)
+                    return;
+                if (Live != null)
+                {
+                    Live.invincible = true;
+                    if (Live.health < Live.maxHealth)
+                        Live.health = Live.maxHealth;
+                }
+                if (Time.time >= _nextSecond)
+                {
+                    _nextSecond = Time.time + 1f;
+                    Resolve("check");
+                    if (Relay != null && Power != null)
+                        Relay.AddInboundPower(Power);   // the inbound list is not saved; a repeat is ignored
+                }
+                for (int i = 0; i < 2; i++)
+                    TickSlot(i);
+                if (!WaitScreen.IsWaiting)
+                    TryCapture();
+                AnimateClamps();
+            }
+            catch (Exception ex)
+            {
+                ModularBaseSystem.WarnLimited("dockbay.Update", $"Dock Bay {Id} Update failed: {ex}");
+            }
+        }
+
+        private void LateUpdate()
+        {
+            try
+            {
+                for (int i = 0; i < 2; i++)
+                    if (_slots[i].State == SlotState.Arriving)
+                        MoveArriving(i);
+            }
+            catch (Exception ex)
+            {
+                ModularBaseSystem.WarnLimited("dockbay.LateUpdate", $"Dock Bay {Id} LateUpdate failed: {ex}");
+            }
+        }
+
+        private void FixedUpdate()
+        {
+            try
+            {
+                for (int i = 0; i < 2; i++)
+                {
+                    var s = _slots[i];
+                    var rb = s.Vehicle != null ? s.Vehicle.useRigidbody : null;
+                    if (rb == null || rb.isKinematic)
+                        continue;
+                    if (s.State == SlotState.Arriving)
+                    {
+                        rb.velocity = Vector3.zero;
+                        rb.angularVelocity = Vector3.zero;
+                    }
+                    else if (s.State == SlotState.Leaving && Time.time < s.LeaveUntil)
+                    {
+                        var forward = transform.forward;
+                        float along = Vector3.Dot(rb.velocity, forward);
+                        if (along < PushMin)
+                            rb.velocity += forward * (PushMin - along);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                ModularBaseSystem.WarnLimited("dockbay.FixedUpdate", $"Dock Bay {Id} FixedUpdate failed: {ex}");
+            }
+        }
+
+        private Vehicle VehicleUnder(int i)
+        {
+            if (Slots == null || i >= Slots.Length || Slots[i] == null)
+                return null;
+            foreach (Transform child in Slots[i])
+            {
+                var v = child != null ? child.GetComponent<Vehicle>() : null;
+                if (v != null)
+                    return v;
+            }
+            return null;
+        }
+
+        private void SetFree(int i, string why)
+        {
+            var s = _slots[i];
+            ModularBaseSystem.Log($"Dock Bay {Id} slot {i}: free ({why})");
+            s.State = SlotState.Free;
+            s.Vehicle = null;
+            s.ExitMembrane = null;
+            if (ClampColliders != null && i < ClampColliders.Length && ClampColliders[i] != null)
+                ClampColliders[i].enabled = false;
+        }
+
+        private void TickSlot(int i)
+        {
+            var s = _slots[i];
+            if (s.State != SlotState.Free && s.Vehicle == null)
+            {
+                SetFree(i, "its vehicle is gone (destroyed)");
+                return;
+            }
+            switch (s.State)
+            {
+                case SlotState.Free:
+                {
+                    // a vehicle saved in the slot: the save brings it back under the slot, undocked (Vehicle._docked is
+                    // not saved), and the game makes it non-kinematic at the next FixedUpdate; docked again at once
+                    var v = VehicleUnder(i);
+                    if (v != null)
+                        Redock(i, v, "found under the slot (after a load)");
+                    break;
+                }
+                case SlotState.Docked:
+                {
+                    var v = s.Vehicle;
+                    if (v.transform.parent != Slots[i])
+                    {
+                        SetFree(i, $"the {v.GetName()} was taken out of the slot by something else (now under '{(v.transform.parent != null ? v.transform.parent.name : "nothing")}', docked {v.docked})");
+                        break;
+                    }
+                    if (!v.docked)
+                    {
+                        Redock(i, v, "found undocked in the slot");
+                        break;
+                    }
+                    // boarded by a click on the vehicle itself (Vehicle.OnHandClick enters a docked vehicle too)
+                    if (v.GetPilotingMode())
+                        Release(i, "the player got in by clicking the vehicle");
+                    break;
+                }
+                case SlotState.Leaving:
+                {
+                    var v = s.Vehicle;
+                    float z = transform.InverseTransformPoint(v.transform.position).z;
+                    if (v.docked)
+                        SetFree(i, $"the {v.GetName()} was docked somewhere else");
+                    else if (Time.time >= s.LeaveUntil)
+                        SetFree(i, $"the {v.GetName()} left (bay z {z:0.0} m, speed {(v.useRigidbody != null ? v.useRigidbody.velocity.magnitude : 0f):0.0} m/s, piloted {v.GetPilotingMode()})");
+                    break;
+                }
+            }
+        }
+
+        // ---------------------------------------------------------------- arriving
+
+        private void TryCapture()
+        {
+            var player = Player.main;
+            var v = player != null ? player.currentMountedVehicle : null;
+            if (v == null || v.docked || !v.GetPilotingMode() || v.GetRecentlyUndocked())
+                return;
+            if (v.liveMixin != null && !v.liveMixin.IsAlive())
+                return;
+            foreach (var bay in All)
+                if (bay != null && bay.Holds(v))
+                    return;
+            var rb = v.useRigidbody;
+            var centre = rb != null ? rb.worldCenterOfMass : v.transform.position;
+            var local = transform.InverseTransformPoint(centre);
+            if (Mathf.Abs(local.x) > D.BayHalfLength + 1f || Mathf.Abs(local.z) > D.BayHalfDepth + 1f || local.y < -1f || local.y > D.BayHeight + 1f)
+                return;
+            for (int i = 0; i < 2; i++)
+            {
+                if (Mathf.Abs(local.x - D.SlotX[i]) >= 2.2f || Mathf.Abs(local.z) >= 2.3f || local.y <= 0f || local.y >= 6.4f)
+                    continue;
+                if (_slots[i].State != SlotState.Free || VehicleUnder(i) != null)
+                    continue;
+                StartCapture(i, v, rb);
+                return;
+            }
+        }
+
+        private void StartCapture(int i, Vehicle v, Rigidbody rb)
+        {
+            string name = v.GetName();
+            float speed = rb != null ? rb.velocity.magnitude : 0f;
+            if (speed > CaptureSpeed)
+            {
+                Say("slow", $"Slow down to dock the {name}: {speed:0.0} m/s, the clamp takes a vehicle at up to {CaptureSpeed:0} m/s");
+                return;
+            }
+            if (Habitat == null)
+            {
+                Say("habitat", "This Dock Bay stands against no finished Habitat Module: it cannot take a vehicle");
+                return;
+            }
+            if (!Measure(v, out var size))
+            {
+                Say("measure", $"The Dock Bay cannot take the {name}: it has no colliders to measure");
+                return;
+            }
+            string misfit = Fit(size, out var park);
+            if (misfit != null)
+            {
+                Say("fit", $"The {name} does not fit a Dock Bay slot: {misfit}");
+                return;
+            }
+            if (!FindExit(i, out var membrane, out var exit, out string blocked))
+            {
+                Say("exit", blocked ?? "Build a Dock Membrane on the wall behind the bay: the clamp lets you into the habitat through it");
+                return;
+            }
+            var s = _slots[i];
+            s.State = SlotState.Arriving;
+            s.Vehicle = v;
+            s.Size = size;
+            s.ParkLocal = park;
+            s.FromPosition = v.transform.position;
+            s.FromRotation = v.transform.rotation;
+            s.Started = Time.time;
+            var target = Slots[i].TransformPoint(park);
+            s.Duration = Mathf.Clamp(Vector3.Distance(target, s.FromPosition) / 2f + Quaternion.Angle(s.FromRotation, Slots[i].rotation) / 120f, 1.0f, 2.5f);
+            s.Exit = exit;
+            s.ExitMembrane = membrane;
+            if (ClampColliders[i] != null)
+                ClampColliders[i].enabled = false;
+            ModularBaseSystem.Log($"Dock Bay {Id} slot {i}: capturing the {name} ({v.GetType().Name}) at {speed:0.0} m/s from {s.FromPosition}; colliders {size.size.x:0.00} x {size.size.y:0.00} x {size.size.z:0.00} m " +
+                $"(centre {size.center}); parked at slot {park} over {s.Duration:0.0} s; the player will be let off behind Dock Membrane {membrane.Id} at {exit}");
+        }
+
+        private void MoveArriving(int i)
+        {
+            var s = _slots[i];
+            var v = s.Vehicle;
+            if (v == null)
+                return;
+            float t = s.Duration > 0f ? Mathf.Clamp01((Time.time - s.Started) / s.Duration) : 1f;
+            float e = t * t * (3f - 2f * t);
+            var targetPosition = Slots[i].TransformPoint(s.ParkLocal);
+            v.transform.SetPositionAndRotation(Vector3.Lerp(s.FromPosition, targetPosition, e), Quaternion.Slerp(s.FromRotation, Slots[i].rotation, e));
+            var rb = v.useRigidbody;
+            if (rb != null && !rb.isKinematic)
+            {
+                rb.velocity = Vector3.zero;
+                rb.angularVelocity = Vector3.zero;
+            }
+            if (t >= 1f)
+                Dock(i);
+        }
+
+        private void Dock(int i)
+        {
+            var s = _slots[i];
+            var v = s.Vehicle;
+            var rb = v.useRigidbody;
+            if (rb != null && !rb.isKinematic)
+            {
+                rb.velocity = Vector3.zero;
+                rb.angularVelocity = Vector3.zero;
+            }
+            Park(i, v, true);
+            s.State = SlotState.Docked;
+            if (ClampColliders[i] != null)
+                ClampColliders[i].enabled = true;
+            bool piloted = v.GetPilotingMode();
+            bool seated = piloted && SeatOut(i, v);
+            ModularBaseSystem.Log($"Dock Bay {Id} slot {i}: the {v.GetName()} is DOCKED at {v.transform.position} (under '{v.transform.parent.name}', docked {v.docked}, kinematic {(rb != null && rb.isKinematic)}); " +
+                (piloted ? seated ? "the player was let off into the habitat" : "letting the player off FAILED: he stays in the vehicle (it will be pushed out)" : "nobody in it (the pilot left on the way in)"));
+            HabitatDiagnostics.Schedule("a vehicle docked", 1f);
+        }
+
+        // unregistered from the streamer, under the slot at its parking pose, docked (kinematic, recharged, saved with
+        // the bay), its upgrade console and storage made reachable
+        private void Park(int i, Vehicle v, bool atPose)
+        {
+            var streamer = LargeWorldStreamer.main;
+            if (streamer != null && streamer.cellManager != null)
+                streamer.cellManager.UnregisterEntity(v.gameObject);
+            if (v.transform.parent != Slots[i])
+                v.transform.SetParent(Slots[i], true);
+            if (atPose)
+            {
+                v.transform.localPosition = _slots[i].ParkLocal;
+                v.transform.localRotation = Quaternion.identity;
+            }
+            if (!v.docked)
+                v.docked = true;
+            ApplyDockType(v);
+        }
+
+        // Vehicle.GetDockType finds the Dock's SubRoot (isBase false) and calls it a Cyclops dock: the upgrade console's
+        // collider off and its flap closed, the Seamoth's storage colliders off. As a base dock (the Moonpool) they are
+        // reachable from outside; docked = false resets both (DockType None).
+        private void ApplyDockType(Vehicle v)
+        {
+            try
+            {
+                if (v.upgradesInput != null)
+                    v.upgradesInput.SetDocked(Vehicle.DockType.Base);
+                if (v is SeaMoth seamoth && seamoth.storageInputs != null)
+                    foreach (var input in seamoth.storageInputs)
+                        if (input != null)
+                            input.SetDocked(Vehicle.DockType.Base);
+            }
+            catch (Exception ex)
+            {
+                ModularBaseSystem.Warn($"Dock Bay {Id}: making the {v.GetName()}'s console and storage reachable failed: {ex.Message}");
+            }
+        }
+
+        private void Redock(int i, Vehicle v, string why)
+        {
+            var s = _slots[i];
+            bool measured = !v.docked && Measure(v, out s.Size);   // docked: its colliders are off (collisionModel)
+            bool fits = measured && Fit(s.Size, out s.ParkLocal) == null;
+            var rb = v.useRigidbody;
+            if (rb != null && !rb.isKinematic)
+            {
+                rb.velocity = Vector3.zero;
+                rb.angularVelocity = Vector3.zero;
+            }
+            if (!fits)
+                s.ParkLocal = v.transform.localPosition;
+            Park(i, v, fits);
+            s.State = SlotState.Docked;
+            s.Vehicle = v;
+            if (ClampColliders[i] != null)
+                ClampColliders[i].enabled = true;
+            ModularBaseSystem.Log($"Dock Bay {Id} slot {i}: the {v.GetName()} re-docked ({why}): {(fits ? $"at its parking pose {s.ParkLocal}" : "at its saved pose (not measured)")}, docked {v.docked}, " +
+                $"kinematic {(rb != null && rb.isKinematic)}, piloted {v.GetPilotingMode()}");
+        }
+
+        // ---------------------------------------------------------------- the vehicle's size
+
+        // the vehicle's enabled solid colliders (inactive objects too: the game turns the collision model off while
+        // docked), in its own frame, the player's left out
+        public static bool Measure(Vehicle v, out Bounds bounds)
+        {
+            bounds = default;
+            bool any = false;
+            var corners = new Vector3[8];
+            foreach (var c in v.GetComponentsInChildren<Collider>(true))
+            {
+                if (c == null || !c.enabled || c.isTrigger || c.GetComponentInParent<Player>() != null)
+                    continue;
+                int n = Corners(c, v.transform, corners);
+                for (int k = 0; k < n; k++)
+                {
+                    if (!any)
+                    {
+                        bounds = new Bounds(corners[k], Vector3.zero);
+                        any = true;
+                    }
+                    else
+                        bounds.Encapsulate(corners[k]);
+                }
+            }
+            return any;
+        }
+
+        private static int Corners(Collider c, Transform frame, Vector3[] into)
+        {
+            Vector3 centre, size;
+            switch (c)
+            {
+                case BoxCollider box:
+                    centre = box.center;
+                    size = box.size;
+                    break;
+                case SphereCollider sphere:
+                    centre = sphere.center;
+                    size = Vector3.one * (2f * sphere.radius);
+                    break;
+                case CapsuleCollider capsule:
+                    centre = capsule.center;
+                    size = Vector3.one * (2f * capsule.radius);
+                    size[Mathf.Clamp(capsule.direction, 0, 2)] = Mathf.Max(capsule.height, 2f * capsule.radius);
+                    break;
+                case MeshCollider mesh when mesh.sharedMesh != null:
+                    centre = mesh.sharedMesh.bounds.center;
+                    size = mesh.sharedMesh.bounds.size;
+                    break;
+                default:
+                {
+                    // the world box (an enabled collider on an inactive object reports an empty one: left out)
+                    var b = c.bounds;
+                    if (b.size == Vector3.zero)
+                        return 0;
+                    int k = 0;
+                    for (int sx = -1; sx <= 1; sx += 2)
+                        for (int sy = -1; sy <= 1; sy += 2)
+                            for (int sz = -1; sz <= 1; sz += 2)
+                                into[k++] = frame.InverseTransformPoint(b.center + Vector3.Scale(b.extents, new Vector3(sx, sy, sz)));
+                    return 8;
+                }
+            }
+            int n = 0;
+            var half = size / 2f;
+            for (int sx = -1; sx <= 1; sx += 2)
+                for (int sy = -1; sy <= 1; sy += 2)
+                    for (int sz = -1; sz <= 1; sz += 2)
+                        into[n++] = frame.InverseTransformPoint(c.transform.TransformPoint(centre + Vector3.Scale(half, new Vector3(sx, sy, sz))));
+            return 8;
+        }
+
+        // Does a vehicle of this size fit a slot? Null when it does, with its origin's place in the slot frame (level,
+        // facing the open front, its lowest point BayClearance over the pad); else what is too big.
+        public static string Fit(Bounds b, out Vector3 park)
+        {
+            park = Vector3.zero;
+            float w = b.size.x, h = b.size.y, l = b.size.z;
+            if (b.extents.x > D.SlotMaxHalfWidth)
+                return $"it is {w:0.0} m wide, a slot takes {2f * D.SlotMaxHalfWidth:0.0} m";
+            if (h > D.SlotMaxHeight)
+                return $"it is {h:0.0} m high, a slot takes {D.SlotMaxHeight:0.0} m";
+            float zc;
+            if (b.extents.x > D.SlotPostHalf)
+            {
+                if (l > D.SlotBetweenPosts)
+                    return $"it is {w:0.0} m wide and {l:0.0} m long: wider than {2f * D.SlotPostHalf:0.0} m it must sit between the corner posts, at most {D.SlotBetweenPosts:0.0} m long";
+                zc = 0f;
+            }
+            else
+            {
+                if (l > D.SlotMaxLength)
+                    return $"it is {l:0.0} m long, a slot takes {D.SlotMaxLength:0.0} m";
+                zc = l / 2f <= -D.SlotBack ? 0f : D.SlotBack + l / 2f;
+            }
+            park = new Vector3(-b.center.x, D.BayPadTop + D.BayClearance - b.min.y, zc - b.center.z);
+            return null;
+        }
+
+        // ---------------------------------------------------------------- the way in and out
+
+        // the finished Dock Membranes in the walls behind this bay, nearest the slot first
+        public List<PanelController> Membranes(int i)
+        {
+            var slot = Slots[i].position;
+            return PanelController.All.Where(p => p != null && p.Kind == PanelKind.DockMembrane && p.IsFinished && p.Module != null && p.Module.IsFinished
+                    && FacingBay(p.Module, p.Side, out var b, out _) && b == this)
+                .OrderBy(p => Vector3.Distance(p.DoorwayCentre, slot)).ToList();
+        }
+
+        // Where the player is let off: a floor spot behind the nearest Dock Membrane (in its side frame, 1.2, 0.6 or 0 m
+        // in from the middle of the room's side and 0 or 0.8 m along the wall), clear of furniture (0.4 m round, from
+        // 0.15 m over the floor to his eyes) and not on Stairs.
+        private bool FindExit(int i, out PanelController membrane, out Vector3 exit, out string blocked)
+        {
+            membrane = null;
+            exit = Vector3.zero;
+            blocked = null;
+            string what = null;
+            foreach (var p in Membranes(i))
+            {
+                var origin = p.Module.transform.position;
+                var r = p.Module.transform.rotation * D.SideRotation(p.Side);
+                foreach (float z in new[] { 1.2f, 0.6f, 0f })
+                    foreach (float x in new[] { 0f, -0.8f, 0.8f })
+                    {
+                        var eye = origin + r * new Vector3(x, D.FloorTop + 1.65f, z);
+                        if (HabitatSystem.StairsAt(eye, 0f) != null)
+                            continue;
+                        var low = origin + r * new Vector3(x, D.FloorTop + 0.45f, z);
+                        string inTheWay = BuilderSnap.InTheWay(Physics.OverlapCapsule(low, eye, 0.4f, ~0, QueryTriggerInteraction.Ignore), true);
+                        if (inTheWay != null)
+                        {
+                            if (what == null)
+                                what = inTheWay;
+                            continue;
+                        }
+                        membrane = p;
+                        exit = eye;
+                        return true;
+                    }
+            }
+            if (what != null)
+                blocked = $"{what} stands behind the Dock Membrane, where the clamp lets you off: move it first";
+            return false;
+        }
+
+        // as the Moonpool lets the player off a docked vehicle (VehicleDockingBay: parent null, SetCurrentSub, then
+        // ToNormalMode(findNewPosition: false)), then onto the floor behind the membrane, looking into the room
+        private bool SeatOut(int i, Vehicle v)
+        {
+            var player = Player.main;
+            if (player == null)
+                return false;
+            if (!FindExit(i, out var membrane, out var exit, out string blocked))
+            {
+                var s = _slots[i];
+                if (s.ExitMembrane != null && s.ExitMembrane.IsFinished && s.ExitMembrane.Module != null && s.ExitMembrane.Module.IsFinished)
+                {
+                    membrane = s.ExitMembrane;
+                    exit = s.Exit;
+                    ModularBaseSystem.Warn($"Dock Bay {Id} slot {i}: {blocked ?? "no free spot behind a Dock Membrane now"}; using the spot found at the capture, {exit}");
+                }
+                else
+                {
+                    ModularBaseSystem.Warn($"Dock Bay {Id} slot {i}: no Dock Membrane to let the player off at ({blocked ?? "none finished"})");
+                    return false;
+                }
+            }
+            var module = membrane.Module;
+            player.transform.parent = null;
+            player.CancelInvoke("ValidateCurrentSub");
+            player.SetCurrentSub(module.Sub, true);
+            player.ToNormalMode(false);
+            player.SetPosition(exit);
+            if (MainCameraControl.main != null)
+                MainCameraControl.main.LookAt(module.transform.TransformPoint(new Vector3(0f, D.FloorTop + 1.65f, 0f)));
+            PanelController.RefreshPlayerIgnores();
+            HabitatSystem.TrackNow();
+            ModularBaseSystem.Log($"Dock Bay {Id} slot {i}: the player was let off the {v.GetName()} behind Dock Membrane {membrane.Id} (module {module.Id}) at {exit}: " +
+                $"mode {player.GetMode()}, currentSub '{(player.currentSub != null ? player.currentSub.name : "null")}', vehicle {(player.currentMountedVehicle != null ? player.currentMountedVehicle.name : "none")}");
+            return true;
+        }
+
+        // ---------------------------------------------------------------- leaving
+
+        // boarding from the Dock Membrane or the clamp: undocked our way, the player seated by the game's own
+        // Vehicle.OnHandClick (EnterVehicle: current sub null, locked into the seat), the vehicle pushed out of the front
+        public void Board(int i, string from)
+        {
+            if (i < 0 || i > 1)
+                return;
+            var s = _slots[i];
+            var v = s.Vehicle;
+            var player = Player.main;
+            if (s.State != SlotState.Docked || v == null || player == null || player.currentMountedVehicle != null || player.GetMode() != Player.Mode.Normal)
+                return;
+            if (v.liveMixin != null && !v.liveMixin.IsAlive())
+                return;
+            Release(i, $"boarded {from}");
+            v.OnHandClick(player.guiHand);
+            if (!v.GetPilotingMode())
+                ModularBaseSystem.Warn($"Dock Bay {Id} slot {i}: Vehicle.OnHandClick did not seat the player in the {v.GetName()} (mode {player.GetMode()}); it is pushed out empty");
+        }
+
+        private void Release(int i, string why)
+        {
+            var s = _slots[i];
+            var v = s.Vehicle;
+            v.docked = false;   // parent null, not kinematic, registered with the streamer again, "recently undocked" for 5 s
+            s.State = SlotState.Leaving;
+            s.LeaveUntil = Time.time + PushTime;
+            if (ClampColliders[i] != null)
+                ClampColliders[i].enabled = false;
+            var rb = v.useRigidbody;
+            if (rb != null)
+            {
+                if (rb.isKinematic)
+                    UWE.Utils.SetIsKinematicAndUpdateInterpolation(rb, false);
+                rb.velocity = transform.forward * PushSpeed;
+            }
+            ModularBaseSystem.Log($"Dock Bay {Id} slot {i}: the {v.GetName()} UNDOCKED ({why}): pushed out of the front at {PushSpeed:0} m/s; under '{(v.transform.parent != null ? v.transform.parent.name : "nothing")}', docked {v.docked}");
+            HabitatDiagnostics.Schedule("a vehicle undocked", 2f);
+        }
+
+        // ---------------------------------------------------------------- the hand targets
+
+        // the docked slot whose vehicle is nearest the middle of the view (the aimed one of two), else -1
+        public int AimedSlot()
+        {
+            var camera = MainCamera.camera;
+            int best = -1;
+            float bestDot = -2f;
+            for (int i = 0; i < 2; i++)
+            {
+                var s = _slots[i];
+                if (s.State != SlotState.Docked || s.Vehicle == null)
+                    continue;
+                if (camera == null)
+                    return i;
+                var c = Slots[i].TransformPoint(s.ParkLocal + s.Size.center);
+                float d = Vector3.Dot(camera.transform.forward, (c - camera.transform.position).normalized);
+                if (d > bestDot)
+                {
+                    bestDot = d;
+                    best = i;
+                }
+            }
+            return best;
+        }
+
+        public void Hover(int i)
+        {
+            var reticle = HandReticle.main;
+            if (reticle == null || !IsFinished)
+                return;
+            var s = i >= 0 && i < 2 ? _slots[i] : null;
+            if (s == null || s.State != SlotState.Docked || s.Vehicle == null)
+            {
+                reticle.SetText(HandReticle.TextType.Hand, "Dock Bay: no vehicle docked", false);
+                reticle.SetText(HandReticle.TextType.HandSubscript, string.Empty, false);
+                return;
+            }
+            reticle.SetText(HandReticle.TextType.Hand, $"Board the {s.Vehicle.GetName()}", false, GameInput.Button.LeftHand);
+            reticle.SetText(HandReticle.TextType.HandSubscript, Status(s.Vehicle), false);
+            reticle.SetIcon(HandReticle.IconType.Hand, 1f);
+        }
+
+        private static string Status(Vehicle v)
+        {
+            float charge = 0f, capacity = 0f;
+            var energy = v.GetComponent<EnergyInterface>();
+            if (energy != null)
+                energy.GetValues(out charge, out capacity);
+            float hull = v.liveMixin != null ? v.liveMixin.GetHealthFraction() : 1f;
+            return $"Power {(capacity > 0f ? 100f * charge / capacity : 0f):0}%{(capacity > 0f && charge < capacity - 0.5f ? " (charging)" : "")}, hull {100f * hull:0}%";
+        }
+
+        // ---------------------------------------------------------------- the clamp
+
+        private void AnimateClamps()
+        {
+            if (Clamps == null || Arms == null)
+                return;
+            for (int i = 0; i < 2 && i < Clamps.Length && i < Arms.Length; i++)
+            {
+                var s = _slots[i];
+                float y = D.ClampRetracted;
+                var xz = Vector2.zero;
+                if ((s.State == SlotState.Arriving || s.State == SlotState.Docked) && s.Vehicle != null)
+                {
+                    // onto the vehicle's top, over its middle (its parking pose)
+                    y = Mathf.Min(D.BayCarriageBottom - 0.05f, s.ParkLocal.y + s.Size.max.y + D.ClampHeadThick);
+                    xz = new Vector2(s.ParkLocal.x + s.Size.center.x, s.ParkLocal.z + s.Size.center.z);
+                }
+                float step = 2f * Time.deltaTime;
+                s.ClampY = Mathf.MoveTowards(s.ClampY, y, step);
+                s.ClampXZ = Vector2.MoveTowards(s.ClampXZ, xz, step);
+                if (Clamps[i] != null)
+                    Clamps[i].localPosition = new Vector3(s.ClampXZ.x, s.ClampY, s.ClampXZ.y);
+                if (Arms[i] != null)
+                {
+                    Arms[i].localPosition = new Vector3(s.ClampXZ.x, D.BayCarriageBottom, s.ClampXZ.y);
+                    Arms[i].localScale = new Vector3(1f, Mathf.Max(0.01f, D.BayCarriageBottom - s.ClampY), 1f);
+                }
+            }
+        }
+
+        // ---------------------------------------------------------------- messages and the report
+
+        private void Say(string key, string text)
+        {
+            if (_said.TryGetValue(key, out float until) && Time.time < until)
+                return;
+            _said[key] = Time.time + 6f;
+            ErrorMessage.AddMessage(text);
+            ModularBaseSystem.Log($"Dock Bay {Id}: {text}");
+        }
+
+        public string Describe()
+        {
+            string power = "no relay";
+            try
+            {
+                if (Relay != null)
+                    power = $"{Relay.GetPower():0}/{Relay.GetMaxPower():0} ({Relay.GetPowerStatus()})";
+            }
+            catch (Exception ex)
+            {
+                power = "failed: " + ex.Message;
+            }
+            var membranes = new List<string>();
+            foreach (var p in PanelController.All)
+                if (p != null && p.Kind == PanelKind.DockMembrane && FacingBay(p.Module, p.Side, out var b, out int cell) && b == this)
+                    membranes.Add($"{p.Id} (module {p.Module.Id} side {p.Side}, cell {cell}{(p.IsFinished ? "" : ", unfinished")})");
+            return $"Dock Bay {Id} at {transform.position} yaw {transform.eulerAngles.y:0}: {(IsFinished ? "finished" : "UNFINISHED")}, pose {(PoseIsReal ? "in place" : "not arrived yet")}, " +
+                $"parent '{(transform.parent != null ? transform.parent.name : "none")}', back modules {BackLine()}, {(Habitat != null ? Habitat.Name : "no habitat")}; " +
+                $"Dock Membranes {(membranes.Count > 0 ? string.Join(", ", membranes) : "none")}; relay power {power}; slot 0: {SlotLine(0)}; slot 1: {SlotLine(1)}";
+        }
+
+        private string SlotLine(int i)
+        {
+            var s = _slots[i];
+            var v = s.Vehicle != null ? s.Vehicle : VehicleUnder(i);
+            if (v == null)
+                return s.State.ToString();
+            var rb = v.useRigidbody;
+            return $"{s.State}, the {v.GetName()} ({v.GetType().Name}) docked {v.docked}, under '{(v.transform.parent != null ? v.transform.parent.name : "nothing")}', " +
+                $"kinematic {(rb != null && rb.isKinematic)}, piloted {v.GetPilotingMode()}, at slot {Slots[i].InverseTransformPoint(v.transform.position)}, {Status(v)}";
+        }
+    }
+
+    // The Dock relay's one inbound source: the generators the game linked to the modules of the bay's habitat (their
+    // own sources, as HabitatPowerPool takes them; a pool is never counted). A vehicle docked here recharges from it
+    // through Vehicle.UpdateEnergyRecharge (GetComponentInParent<PowerRelay>().ConsumeEnergy).
+    public class DockPowerSource : MonoBehaviour, IPowerInterface
+    {
+        public DockBayController Bay;
+
+        private static int _depth;
+
+        private List<IPowerInterface> Sources()
+        {
+            var list = new List<IPowerInterface>();
+            if (Bay == null || Bay.Habitat == null || !Bay.IsFinished)
+                return list;
+            foreach (var m in Bay.Habitat.Modules)
+                if (m != null && m.IsFinished && m.Relay != null)
+                    HabitatPowerPool.OwnSources(m.Relay, list);
+            return list;
+        }
+
+        public float GetPower()
+        {
+            if (_depth > 0)
+                return 0f;
+            _depth++;
+            try
+            {
+                float sum = 0f;
+                foreach (var source in Sources())
+                    sum += source.GetPower();
+                return sum;
+            }
+            finally
+            {
+                _depth--;
+            }
+        }
+
+        public float GetMaxPower()
+        {
+            if (_depth > 0)
+                return 0f;
+            _depth++;
+            try
+            {
+                float sum = 0f;
+                foreach (var source in Sources())
+                    sum += source.GetMaxPower();
+                return sum;
+            }
+            finally
+            {
+                _depth--;
+            }
+        }
+
+        public bool ModifyPower(float amount, out float modified)
+        {
+            modified = 0f;
+            if (_depth > 0)
+                return false;
+            _depth++;
+            try
+            {
+                bool done = false;
+                foreach (var source in Sources())
+                {
+                    done = source.ModifyPower(amount, out float part);
+                    modified += part;
+                    amount -= part;
+                    if (done)
+                        break;
+                }
+                return done;
+            }
+            finally
+            {
+                _depth--;
+            }
+        }
+
+        public bool HasInboundPower(IPowerInterface powerInterface)
+        {
+            if (ReferenceEquals(powerInterface, this))
+                return true;
+            if (_depth > 0)
+                return false;
+            _depth++;
+            try
+            {
+                foreach (var source in Sources())
+                    if (source.HasInboundPower(powerInterface))
+                        return true;
+                return false;
+            }
+            finally
+            {
+                _depth--;
+            }
+        }
+
+        public bool GetInboundHasSource(IPowerInterface powerInterface)
+        {
+            if (_depth > 0)
+                return false;
+            _depth++;
+            try
+            {
+                foreach (var source in Sources())
+                    if (source.GetInboundHasSource(powerInterface))
+                        return true;
+                return false;
+            }
+            finally
+            {
+                _depth--;
+            }
+        }
+    }
+
+    // On a Dock Membrane's aim trigger (Useable layer, the only triggers Targeting takes): the status of the docked
+    // vehicle the player looks towards and, on a click, boarding it.
+    public class DockMembraneUse : MonoBehaviour, IHandTarget
+    {
+        public PanelController Panel;
+
+        private DockBayController Bay()
+        {
+            if (Panel == null || !Panel.IsFinished || Panel.Module == null)
+                return null;
+            return DockBayController.FacingBay(Panel.Module, Panel.Side, out var bay, out _) && bay.IsFinished ? bay : null;
+        }
+
+        public void OnHandHover(GUIHand hand)
+        {
+            var bay = Bay();
+            if (bay != null)
+                bay.Hover(bay.AimedSlot());
+        }
+
+        public void OnHandClick(GUIHand hand)
+        {
+            var bay = Bay();
+            if (bay == null)
+                return;
+            int i = bay.AimedSlot();
+            if (i >= 0)
+                bay.Board(i, $"from Dock Membrane {Panel.Id}");
+        }
+    }
+
+    // On a clamp head (its collider is on only while the slot holds a docked vehicle, whose own colliders the game turns
+    // off): the vehicle's status and boarding, from outside.
+    public class DockClampUse : MonoBehaviour, IHandTarget
+    {
+        public DockBayController Bay;
+        public int Slot;
+
+        public void OnHandHover(GUIHand hand)
+        {
+            if (Bay != null)
+                Bay.Hover(Slot);
+        }
+
+        public void OnHandClick(GUIHand hand)
+        {
+            if (Bay != null)
+                Bay.Board(Slot, "from the clamp");
+        }
+    }
+}
+#endif

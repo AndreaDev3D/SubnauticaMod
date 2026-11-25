@@ -409,6 +409,10 @@ namespace AD3D_HabitatSolution.ModularBase
             int count = ThingsToRemove(out string what);
             if (count > 0)
                 return $"Remove the {count} thing(s) in this module first ({what})";
+            // stage 5: a Dock Bay stands against this module and no other
+            var bay = DockBayController.LeaningOn(this);
+            if (bay != null)
+                return $"Dock Bay {bay.Id} stands against this module only: remove the bay first";
             if (player != null && !HabitatSystem.PlayerKeepsAWayOut(this))
                 return "Removing this module would leave you with no way out: build a Bubble Door in your part of the habitat first";
             return null;

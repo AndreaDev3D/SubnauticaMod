@@ -16,6 +16,8 @@ namespace AD3D_HabitatSolution.ModularBase
     //              and threshold (the wall round the opening is the module's HabitatShell), and AimTarget, a Useable
     //              trigger over the opening that the builder aims at from inside and outside, unfinished or finished
     //   (door, at run time: MembraneBlocker, a collider in the doorway that every collider except the player's hits)
+    //   Habitat_ModuleDockMembrane (stage 5): the same, with MB_WallDock + MB_WallDockMembrane (the Arch's opening), a
+    //            collar and a sill, no steps; its AimTarget also carries DockMembraneUse (board a docked vehicle)
     public static class PanelPrefab
     {
         public const float AimInner = 2.12f, AimOuter = 2.62f, ThresholdBottom = 0.10f;
@@ -35,6 +37,20 @@ namespace AD3D_HabitatSolution.ModularBase
                 ModuleParts.Create(ModuleParts.WallWindowGlass, model, 0, out _);
                 Box(model, "GlassTarget", new Vector3(0f, (D.WindowBottom + D.WindowTop) / 2f, D.WallOuter + 0.05f),
                     new Vector3(2f * D.WindowHalfWidth, D.WindowTop - D.WindowBottom, 0.30f));
+            }
+            else if (kind == PanelKind.DockMembrane)
+            {
+                // stage 5: the Arch's opening (+-1.5, 0.30 .. 2.70) in the wall, a collar round it (2.40 .. 2.60 outside)
+                // and the membrane on the plane 2.40; no threshold step and no steps (the bay's water is outside)
+                ModuleParts.Create(ModuleParts.WallDock, model, 0, out _);
+                var holder = ModuleParts.Create(ModuleParts.WallDockMembrane, model, 0, out _);
+                membrane = holder.transform.Find("Pivot") ?? holder.transform;
+                float z0 = D.WallOuter, z1 = D.DoorCollarOuter, zc = (z0 + z1) / 2f, zs = z1 - z0;
+                float dw = D.DockHalfWidth, d0 = D.DockBottom, d1 = D.DockTop;
+                Box(model, "CollarLeft", new Vector3(-dw - 0.10f, (d0 + d1 + 0.2f) / 2f, zc), new Vector3(0.20f, d1 - d0 + 0.2f, zs));
+                Box(model, "CollarRight", new Vector3(dw + 0.10f, (d0 + d1 + 0.2f) / 2f, zc), new Vector3(0.20f, d1 - d0 + 0.2f, zs));
+                Box(model, "CollarTop", new Vector3(0f, d1 + 0.10f, zc), new Vector3(2f * dw, 0.20f, zs));
+                Box(model, "Sill", new Vector3(0f, (ThresholdBottom + D.FloorTop) / 2f, zc), new Vector3(2f * dw + 0.4f, D.FloorTop - ThresholdBottom, zs));
             }
             else
             {
@@ -59,10 +75,13 @@ namespace AD3D_HabitatSolution.ModularBase
             aim.layer = LayerID.Useable;
             var aimBox = aim.AddComponent<BoxCollider>();
             aimBox.isTrigger = true;
-            float hw = kind == PanelKind.Door ? D.DoorHalfWidth : D.WindowHalfWidth;
-            float y0 = kind == PanelKind.Door ? D.DoorBottom : D.WindowBottom, y1 = kind == PanelKind.Door ? D.DoorTop : D.WindowTop;
+            PanelController.Opening(kind, out float hw, out float y0, out float y1);
             aimBox.center = new Vector3(0f, (y0 + y1) / 2f, (AimInner + AimOuter) / 2f);
             aimBox.size = new Vector3(2f * hw, y1 - y0, AimOuter - AimInner);
+            // stage 5: the Dock Membrane is also the hand target for the docked vehicles (board, status)
+            DockMembraneUse use = null;
+            if (kind == PanelKind.DockMembrane)
+                use = aim.AddComponent<DockMembraneUse>();
 
             var constructable = PrefabUtils.AddConstructable(root, techType,
                 ConstructableFlags.Wall | ConstructableFlags.Inside | ConstructableFlags.Outside, model.gameObject);
@@ -81,6 +100,8 @@ namespace AD3D_HabitatSolution.ModularBase
             controller.Constructable = constructable;
             controller.Sky = sky;
             controller.Membrane = membrane;
+            if (use != null)
+                use.Panel = controller;
             ModularBaseSystem.Log($"{classId} prefab built ({kind}; {ModuleParts.KitState})");
             return root;
         }

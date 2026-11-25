@@ -1,6 +1,7 @@
 #if SN
 using Nautilus.Utility;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using D = AD3D_HabitatSolution.ModularBase.Dims;
 
@@ -56,6 +57,14 @@ namespace AD3D_HabitatSolution.ModularBase
         // module origin)
         public const string DoorSteps = "MB_DoorSteps";
         public static readonly string[] Proposed4 = { FloorQuarter, RoofQuarter, FloorCut, OpenFloorTrimHalf, Railing, RailingPost, Stairs, StairsGuard, DoorSteps };
+        // stage 5, proposed (stage5-report.md, "Proposed kit parts"): the vehicle dock. The Dock Membrane's wall and
+        // membrane are side 0, module origin, like MB_WallDoor; the bay's parts are in the BAY frame (Dims, "the Dock
+        // Bay"); the arm's parts each about their own pivot (see the table). The corner posts reuse MB_Post,
+        // MB_StoreyCollar and MB_PostUpper.
+        public const string WallDock = "MB_WallDock", WallDockMembrane = "MB_WallDockMembrane";
+        public const string DockBeams = "MB_DockBeams", DockRoof = "MB_DockRoof", DockPad = "MB_DockPad";
+        public const string DockCarriage = "MB_DockCarriage", DockArm = "MB_DockArm", DockClamp = "MB_DockClamp";
+        public static readonly string[] Proposed5 = { WallDock, WallDockMembrane, DockBeams, DockRoof, DockPad, DockCarriage, DockArm, DockClamp };
 
         public static readonly Vector3 MembranePivot = new Vector3(0f, (D.DoorBottom + D.DoorTop) / 2f, D.Membrane);
 
@@ -161,7 +170,7 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             var optional = new List<string>();
             var plain4 = new List<string>();
-            foreach (var name in Proposed4)
+            foreach (var name in Proposed4.Concat(Proposed5))
             {
                 var part = FindDeep(_kit.transform, name);
                 if (part != null)
@@ -270,7 +279,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 (missing.Count > 0 ? $"; MISSING (plain boxes, or nothing for the parts drawn from the kit only): {string.Join(", ", missing.ToArray())}" : "") +
                 (proposed.Count > 0 ? $"; one-piece parts present: {string.Join(", ", proposed.ToArray())}" : "") +
                 $"; optional and stage 4 parts present: {(optional.Count > 0 ? string.Join(", ", optional.ToArray()) : "none")}" +
-                (plain4.Count > 0 ? $"; stage 4 parts drawn as plain boxes: {string.Join(", ", plain4.ToArray())}" : "") + $". {fix}";
+                (plain4.Count > 0 ? $"; stage 4 and 5 parts drawn as plain boxes: {string.Join(", ", plain4.ToArray())}" : "") + $". {fix}";
             ModularBaseSystem.Log("kit: " + KitState);
         }
 
@@ -355,12 +364,13 @@ namespace AD3D_HabitatSolution.ModularBase
             holder.transform.SetParent(parent, false);
             holder.transform.localRotation = turn >= 0 ? D.SideRotation(turn) : Quaternion.identity;
             var content = holder.transform;
-            if (part == WallDoorMembrane)
+            var pivotAt = part == WallDoorMembrane ? MembranePivot : part == WallDockMembrane ? PanelController.MembranePivot(PanelKind.DockMembrane) : Vector3.zero;
+            if (part == WallDoorMembrane || part == WallDockMembrane)
             {
                 // the membrane pulses about the middle of the doorway
                 var pivot = new GameObject("Pivot").transform;
                 pivot.SetParent(holder.transform, false);
-                pivot.localPosition = MembranePivot;
+                pivot.localPosition = pivotAt;
                 content = pivot;
             }
 
@@ -372,7 +382,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 var t = copy.transform;
                 t.SetParent(content, false);
                 var m = KitLocal(source.transform);
-                t.localPosition = _fix * (Vector3)m.GetColumn(3) - (content != holder.transform ? MembranePivot : Vector3.zero);
+                t.localPosition = _fix * (Vector3)m.GetColumn(3) - (content != holder.transform ? pivotAt : Vector3.zero);
                 t.localRotation = _fix * m.rotation;
                 t.localScale = m.lossyScale;
                 copy.SetActive(true);
@@ -568,6 +578,62 @@ namespace AD3D_HabitatSolution.ModularBase
                 case DoorSteps:
                     // drawn in the stairs frame from StairsLayout (FittingPrefab, PanelPrefab.BuildSteps), never as a
                     // module-space part
+                    break;
+                // stage 5 (stage5-report.md): the Dock Membrane's wall (side 0, module origin) and the bay's parts
+                case WallDock:
+                    WallAround(mesh, D.DockHalfWidth, D.DockBottom, D.DockTop);
+                    Rim(mesh, D.DockHalfWidth, D.DockBottom, D.DockTop, D.WallOuter, D.DoorCollarOuter, 0.20f, false);
+                    break;
+                case WallDockMembrane:
+                    mesh.Dome(Teal(), 2f * D.DockHalfWidth, D.DockTop - D.DockBottom, D.MembraneBulge, 12);
+                    break;
+                case DockBeams:
+                {
+                    // bay frame: the long beams front and back and the short ones at the ends, between the corner posts,
+                    // under the roof; an orange band on the front beam
+                    float y0 = D.BayBeamBottom, y1 = D.BayRoofBottom, yc = (y0 + y1) / 2f, ys = y1 - y0;
+                    float d = 0.40f, z = D.BayHalfDepth - d / 2f, x = D.BayHalfLength - d / 2f;
+                    mesh.Box(Navy(), new Vector3(0f, yc, z), new Vector3(2f * D.BayPostX, ys, d));
+                    mesh.Box(Navy(), new Vector3(0f, yc, -z), new Vector3(2f * D.BayPostX, ys, d));
+                    mesh.Box(Navy(), new Vector3(x, yc, 0f), new Vector3(d, ys, 2f * D.BayPostZ));
+                    mesh.Box(Navy(), new Vector3(-x, yc, 0f), new Vector3(d, ys, 2f * D.BayPostZ));
+                    mesh.Box(Orange(), new Vector3(0f, yc, D.BayHalfDepth + 0.01f), new Vector3(2f * D.BayPostX - 0.2f, 0.18f, 0.02f));
+                    break;
+                }
+                case DockRoof:
+                {
+                    // bay frame: white underside, navy top a little over the posts' tops (no shared face plane)
+                    float x = D.BayHalfLength, z = D.BayHalfDepth;
+                    mesh.Box(White(), new Vector3(0f, D.BayRoofBottom + 0.005f, 0f), new Vector3(2f * x - 0.02f, 0.01f, 2f * z - 0.02f));
+                    mesh.Box(Navy(), new Vector3(0f, (D.BayRoofBottom + 0.01f + D.BayHeight + 0.02f) / 2f, 0f), new Vector3(2f * x + 0.04f, D.BayHeight + 0.02f - D.BayRoofBottom - 0.01f, 2f * z + 0.04f));
+                    break;
+                }
+                case DockPad:
+                {
+                    // slot frame (origin the slot's centre at the bay origin's height): the pad on the ground, its
+                    // edge marked orange
+                    float h = D.BayPadHalf, y0 = D.BayPadTop - D.BayPadThick, y1 = D.BayPadTop;
+                    mesh.Box(Walkway(), new Vector3(0f, (y0 + y1) / 2f, 0f), new Vector3(2f * h, y1 - y0, 2f * h));
+                    float t = 0.12f, e = h - t / 2f;
+                    mesh.Box(Orange(), new Vector3(0f, y1 + 0.005f, e), new Vector3(2f * h, 0.01f, t));
+                    mesh.Box(Orange(), new Vector3(0f, y1 + 0.005f, -e), new Vector3(2f * h, 0.01f, t));
+                    mesh.Box(Orange(), new Vector3(e, y1 + 0.005f, 0f), new Vector3(t, 0.01f, 2f * h - 2f * t));
+                    mesh.Box(Orange(), new Vector3(-e, y1 + 0.005f, 0f), new Vector3(t, 0.01f, 2f * h - 2f * t));
+                    break;
+                }
+                case DockCarriage:
+                    // slot frame: the rail under the roof that the arm runs along (front to back)
+                    mesh.Box(Navy(), new Vector3(0f, (D.BayCarriageBottom + D.BayRoofBottom) / 2f, 0f), new Vector3(0.60f, D.BayRoofBottom - D.BayCarriageBottom, 3.60f));
+                    break;
+                case DockArm:
+                    // pivot at its top (on the carriage's underside): 1 m down; the code scales it to the length it needs
+                    mesh.Box(White(), new Vector3(0f, -0.5f, 0f), new Vector3(0.30f, 1.0f, 0.30f));
+                    break;
+                case DockClamp:
+                    // pivot at its top centre: the plate that sits on the vehicle's roof, with orange grip pads under it
+                    mesh.Box(Navy(), new Vector3(0f, -D.ClampHeadThick / 2f + 0.01f, 0f), new Vector3(1.40f, D.ClampHeadThick - 0.02f, 1.80f));
+                    mesh.Box(Orange(), new Vector3(0.45f, -D.ClampHeadThick + 0.005f, 0f), new Vector3(0.30f, 0.01f, 1.60f));
+                    mesh.Box(Orange(), new Vector3(-0.45f, -D.ClampHeadThick + 0.005f, 0f), new Vector3(0.30f, 0.01f, 1.60f));
                     break;
                 case StoreySeal:
                 case StoreyCollar:
