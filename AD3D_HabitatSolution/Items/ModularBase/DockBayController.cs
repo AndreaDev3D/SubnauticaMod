@@ -48,6 +48,8 @@ namespace AD3D_HabitatSolution.ModularBase
             public SlotState State;
             public Vehicle Vehicle;
             public Bounds Size;              // the vehicle's colliders in its own frame
+            public Bounds Box;               // what is fitted: x the seen hull's when narrower than Size, y and z Size's
+            public bool Measured;            // Size and Box are this vehicle's
             public Vector3 ParkLocal;        // the vehicle's origin in the slot frame when parked
             public Quaternion ParkTurn = Quaternion.identity;   // its turn in the slot frame: facing out, or nose in (180)
             public Vector3 FromPosition;
@@ -67,6 +69,7 @@ namespace AD3D_HabitatSolution.ModularBase
         private float _nextSecond;
         private string _lastRefusal;
         private float _nextRefusalLog;
+        private float _nextFitLog;
 
         public bool IsFinished => !_destroyed && Constructable != null && Constructable.constructed;
 
@@ -524,6 +527,7 @@ namespace AD3D_HabitatSolution.ModularBase
             ModularBaseSystem.Log($"Dock Bay {Id} slot {i}: free ({why})");
             s.State = SlotState.Free;
             s.Vehicle = null;
+            s.Measured = false;
             s.ExitMembrane = null;
             if (ClampColliders != null && i < ClampColliders.Length && ClampColliders[i] != null)
                 ClampColliders[i].enabled = false;
@@ -623,7 +627,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 Say("habitat", "This Dock Bay stands against no finished Habitat Module: it cannot take a vehicle");
                 return;
             }
-            if (!Measure(v, out var size))
+            if (!MeasureFit(v, out var size, out var box, out string measures))
             {
                 Say("measure", $"The Dock Bay cannot take the {name}: it has no colliders to measure");
                 return;
@@ -634,10 +638,16 @@ namespace AD3D_HabitatSolution.ModularBase
                 Say("line", $"Line up with the slot to dock the {name}: nose or tail towards the habitat (now {off:0} degrees off)");
                 return;
             }
-            string misfit = Fit(size, i, noseIn, out var park, out var turn);
+            // Dugong pass: against the bay's free span now, beside whatever the other slot holds
+            string misfit = Fit(box, i, noseIn, BesideNow(i), out var park, out var turn);
             if (misfit != null)
             {
-                Say("fit", $"The {name} does not fit a Dock Bay slot: {misfit}");
+                Say("fit", $"The {name} does not fit this Dock Bay: {misfit}");
+                if (Time.time >= _nextFitLog)
+                {
+                    _nextFitLog = Time.time + 10f;
+                    ModularBaseSystem.Log($"Dock Bay {Id} slot {i}: the {name} refused: {measures}");
+                }
                 return;
             }
             if (!FindExit(i, out var membrane, out var exit, out string blocked))
@@ -649,6 +659,8 @@ namespace AD3D_HabitatSolution.ModularBase
             s.State = SlotState.Arriving;
             s.Vehicle = v;
             s.Size = size;
+            s.Box = box;
+            s.Measured = true;
             s.ParkLocal = park;
             s.ParkTurn = turn;
             s.FromPosition = v.transform.position;
@@ -663,7 +675,7 @@ namespace AD3D_HabitatSolution.ModularBase
             // R2: held kinematic with its collision model off for the glide: no pilot forces, no knocks on the posts
             Grab(v, true);
             ModularBaseSystem.Log($"Dock Bay {Id} slot {i}: capturing the {name} ({v.GetType().Name}) at {speed:0.0} m/s from {s.FromPosition}, {off:0} degrees off the slot's line; " +
-                $"colliders {size.size.x:0.00} x {size.size.y:0.00} x {size.size.z:0.00} m (centre {size.center}); parked {(noseIn ? "nose in" : "facing out")} at slot {park} over {s.Duration:0.0} s " +
+                $"{measures}; parked {(noseIn ? "nose in" : "facing out")} at slot {park} ({SpanLine(i, park, turn, box)}) over {s.Duration:0.0} s " +
                 $"(held: kinematic {(rb != null && rb.isKinematic)}); the player will be let off behind Dock Membrane {membrane.Id} at {exit}");
         }
 
@@ -750,31 +762,151 @@ namespace AD3D_HabitatSolution.ModularBase
             }
         }
 
+        // Dugong pass: a re-dock (after a load, or found undocked) places BOTH parked vehicles again in a stable order,
+        // whatever order they come back in: slot 0's first (beside nothing, or a vehicle still arriving or leaving in
+        // slot 1), then slot 1's beside it; when that leaves no room, slot 1's first and slot 0's beside it; when neither
+        // order fits, every vehicle keeps its saved pose. A vehicle arriving or leaving in the other slot is not moved.
         private void Redock(int i, Vehicle v, string why)
         {
-            var s = _slots[i];
-            bool measured = !v.docked && Measure(v, out s.Size);   // docked: its colliders are off (collisionModel)
-            // the way it was parked: its saved turn in the slot (nose in or facing out)
-            bool noseIn = Vector3.Dot(v.transform.localRotation * Vector3.forward, Vector3.forward) < 0f;
-            bool fits = measured && Fit(s.Size, i, noseIn, out s.ParkLocal, out s.ParkTurn) == null;
-            var rb = v.useRigidbody;
-            if (rb != null && !rb.isKinematic)
+            var present = new Vehicle[2];
+            var move = new bool[2];
+            for (int k = 0; k < 2; k++)
             {
-                rb.velocity = Vector3.zero;
-                rb.angularVelocity = Vector3.zero;
+                var sk = _slots[k];
+                present[k] = k == i ? v : sk.State == SlotState.Docked ? sk.Vehicle : sk.State == SlotState.Free ? VehicleUnder(k) : null;
+                move[k] = present[k] != null;
             }
-            if (!fits)
+            var size = new Bounds[2];
+            var box = new Bounds[2];
+            var noseIn = new bool[2];
+            var measured = new bool[2];
+            var measures = new string[2];
+            for (int k = 0; k < 2; k++)
             {
-                s.ParkLocal = v.transform.localPosition;
-                s.ParkTurn = v.transform.localRotation;
+                if (!move[k])
+                    continue;
+                var sk = _slots[k];
+                var vk = present[k];
+                if (sk.Measured && sk.Vehicle == vk)
+                {
+                    size[k] = sk.Size;
+                    box[k] = sk.Box;
+                    measured[k] = true;
+                    measures[k] = "measured at its capture";
+                }
+                else
+                    measured[k] = MeasureFit(vk, out size[k], out box[k], out measures[k]);
+                // the way it was parked: its saved turn in the slot (nose in or facing out)
+                noseIn[k] = Vector3.Dot(vk.transform.localRotation * Vector3.forward, Vector3.forward) < 0f;
             }
-            Park(i, v, fits);
-            s.State = SlotState.Docked;
-            s.Vehicle = v;
-            if (ClampColliders[i] != null)
-                ClampColliders[i].enabled = true;
-            ModularBaseSystem.Log($"Dock Bay {Id} slot {i}: the {v.GetName()} re-docked ({why}): {(fits ? $"at its parking pose {s.ParkLocal} {(noseIn ? "nose in" : "facing out")}" : "at its saved pose (not measured)")}, docked {v.docked}, " +
-                $"kinematic {(rb != null && rb.isKinematic)}, piloted {v.GetPilotingMode()}");
+            var park = new Vector3[2];
+            var turn = new Quaternion[2];
+            string misfit = null;
+            bool fits = false;
+            foreach (var order in new[] { new[] { 0, 1 }, new[] { 1, 0 } })
+            {
+                fits = true;
+                var placed = new bool[2];
+                foreach (int k in order)
+                {
+                    if (!move[k])
+                        continue;
+                    int other = 1 - k;
+                    var beside = move[other] ? placed[other] ? BesideOf(other, park[other], turn[other], box[other], present[other]) : new Beside() : BesideNow(k);
+                    string why2 = measured[k] ? Fit(box[k], k, noseIn[k], beside, out park[k], out turn[k]) : "not measured";
+                    if (why2 != null)
+                    {
+                        fits = false;
+                        misfit = misfit ?? $"slot {k}: {why2}";
+                        break;
+                    }
+                    placed[k] = true;
+                }
+                if (fits)
+                    break;
+            }
+            for (int k = 0; k < 2; k++)
+            {
+                if (!move[k])
+                    continue;
+                var sk = _slots[k];
+                var vk = present[k];
+                var rb = vk.useRigidbody;
+                if (rb != null && !rb.isKinematic)
+                {
+                    rb.velocity = Vector3.zero;
+                    rb.angularVelocity = Vector3.zero;
+                }
+                if (measured[k])
+                {
+                    sk.Size = size[k];
+                    sk.Box = box[k];
+                    sk.Measured = true;
+                }
+                if (fits)
+                {
+                    sk.ParkLocal = park[k];
+                    sk.ParkTurn = turn[k];
+                }
+                else
+                {
+                    sk.ParkLocal = vk.transform.localPosition;
+                    sk.ParkTurn = vk.transform.localRotation;
+                }
+                Park(k, vk, fits);
+                sk.State = SlotState.Docked;
+                sk.Vehicle = vk;
+                if (ClampColliders[k] != null)
+                    ClampColliders[k].enabled = true;
+                ModularBaseSystem.Log($"Dock Bay {Id} slot {k}: the {vk.GetName()} re-docked ({(k == i ? why : $"placed again with slot {i}'s re-dock")}): " +
+                    (fits ? $"at its parking pose {sk.ParkLocal} {(noseIn[k] ? "nose in" : "facing out")} ({SpanLine(k, sk.ParkLocal, sk.ParkTurn, sk.Box)})" : $"at its saved pose ({misfit})") +
+                    $"; {measures[k]}; docked {vk.docked}, kinematic {(rb != null && rb.isKinematic)}, piloted {vk.GetPilotingMode()}");
+            }
+        }
+
+        // what stands in the other slot of slot i, across the bay (bay-frame x of its near and far sides)
+        private struct Beside
+        {
+            public bool Present;
+            public float X0, X1;
+            public string Name;
+        }
+
+        private Beside BesideNow(int i)
+        {
+            int j = 1 - i;
+            var sj = _slots[j];
+            if (sj.State != SlotState.Free && sj.Vehicle != null && sj.Measured)
+                return BesideOf(j, sj.ParkLocal, sj.ParkTurn, sj.Box, sj.Vehicle);
+            // in the slot but not taken back yet (after a load: re-docked at the next frame), or not measured: where it is
+            var v = sj.Vehicle != null ? sj.Vehicle : VehicleUnder(j);
+            if (v == null)
+                return new Beside();
+            if (!MeasureFit(v, out _, out var box, out _))
+                box = new Bounds(Vector3.zero, new Vector3(2f * D.Half, 1f, 1f));   // unmeasurable: its whole half
+            var local = Slots[j].InverseTransformPoint(v.transform.position);
+            var turn = Quaternion.Inverse(Slots[j].rotation) * v.transform.rotation;
+            return BesideOf(j, local, turn, box, v);
+        }
+
+        private static Beside BesideOf(int j, Vector3 park, Quaternion turn, Bounds box, Vehicle v)
+        {
+            float x0 = float.MaxValue, x1 = float.MinValue;
+            for (int k = 0; k < 8; k++)
+            {
+                var corner = box.center + Vector3.Scale(box.extents, new Vector3((k & 1) == 0 ? -1 : 1, (k & 2) == 0 ? -1 : 1, (k & 4) == 0 ? -1 : 1));
+                float x = D.SlotX[j] + (park + turn * corner).x;
+                x0 = Mathf.Min(x0, x);
+                x1 = Mathf.Max(x1, x);
+            }
+            return new Beside { Present = true, X0 = x0, X1 = x1, Name = v != null ? v.GetName() : "vehicle" };
+        }
+
+        // the parked box's span across the bay, for the log
+        private static string SpanLine(int i, Vector3 park, Quaternion turn, Bounds box)
+        {
+            var b = BesideOf(i, park, turn, box, null);
+            return $"across the bay x {b.X0:0.00} .. {b.X1:0.00}, {b.X1 - b.X0:0.00} m";
         }
 
         // ---------------------------------------------------------------- the vehicle's size
@@ -862,43 +994,104 @@ namespace AD3D_HabitatSolution.ModularBase
             return off <= CaptureAlign;
         }
 
-        // Does a vehicle of this size fit slot i? Null when it does, with its origin's place and turn in the slot frame
-        // (level, facing out or nose in, its lowest point BayClearance over the pad); else what is too big.
+        // the vehicle's mesh renderers (the hull as seen), in its own frame: enabled MeshRenderers and SkinnedMeshRenderers
+        // on active objects, from their meshes' bounds; particles, trails, lines, sprites, canvases, light cones
+        // (VFXVolumetricLight, a Light, a volumetric or particle shader) and the player left out
+        public static bool MeasureSeen(Vehicle v, out Bounds bounds)
+        {
+            bounds = default;
+            bool any = false;
+            foreach (var r in v.GetComponentsInChildren<Renderer>(false))
+            {
+                if (r == null || !r.enabled || !r.gameObject.activeInHierarchy || !(r is MeshRenderer || r is SkinnedMeshRenderer))
+                    continue;
+                if (r.GetComponentInParent<Player>() != null || r.GetComponentInParent<Canvas>() != null || r.GetComponentInParent<VFXVolumetricLight>() != null
+                    || r.GetComponent<Light>() != null)
+                    continue;
+                var material = r.sharedMaterial;
+                string shader = material != null && material.shader != null ? material.shader.name : "";
+                if (shader.IndexOf("Volum", StringComparison.OrdinalIgnoreCase) >= 0 || shader.IndexOf("Particle", StringComparison.OrdinalIgnoreCase) >= 0)
+                    continue;
+                Mesh mesh = r is SkinnedMeshRenderer skin ? skin.sharedMesh : r.GetComponent<MeshFilter>() is MeshFilter filter ? filter.sharedMesh : null;
+                if (mesh == null)
+                    continue;
+                var mb = mesh.bounds;
+                for (int k = 0; k < 8; k++)
+                {
+                    var corner = v.transform.InverseTransformPoint(r.transform.TransformPoint(mb.center + Vector3.Scale(mb.extents,
+                        new Vector3((k & 1) == 0 ? -1 : 1, (k & 2) == 0 ? -1 : 1, (k & 4) == 0 ? -1 : 1))));
+                    if (!any)
+                    {
+                        bounds = new Bounds(corner, Vector3.zero);
+                        any = true;
+                    }
+                    else
+                        bounds.Encapsulate(corner);
+                }
+            }
+            return any;
+        }
+
+        // Dugong pass: what is fitted across the bay. The colliders (size) for height and length; for the width the hull
+        // as seen when it is narrower (loose collision spheres round the thruster ducts stick out, and the colliders are
+        // off while docked, so only looks matter across). measures: both, for the log.
+        public static bool MeasureFit(Vehicle v, out Bounds size, out Bounds box, out string measures)
+        {
+            box = default;
+            if (!Measure(v, out size))
+            {
+                measures = "no colliders to measure";
+                return false;
+            }
+            box = size;
+            bool seen = MeasureSeen(v, out var hull);
+            if (seen && hull.size.x < size.size.x)
+                box.SetMinMax(new Vector3(hull.min.x, size.min.y, size.min.z), new Vector3(hull.max.x, size.max.y, size.max.z));
+            measures = $"colliders {size.size.x:0.00} x {size.size.y:0.00} x {size.size.z:0.00} m (centre {size.center}), " +
+                (seen ? $"hull as seen {hull.size.x:0.00} x {hull.size.y:0.00} x {hull.size.z:0.00} m (centre {hull.center})" : "no hull renderers") +
+                $": fitted {box.size.x:0.00} m wide ({(box.size.x < size.size.x ? "as seen" : "colliders")})";
+            return true;
+        }
+
+        // Does a vehicle of this box fit slot i, beside what the other slot holds? Null when it does, with its origin's
+        // place and turn in the slot frame (level, facing out or nose in, its lowest point BayClearance over the pad);
+        // else why not.
         //
-        // R1: a slot's corner posts stand only on its OUTER side (|x| 1.73 .. 2.50 from the slot centre, at |z| 1.73 ..
-        // 2.50); towards the other slot it is open. A vehicle wider than the gap between the posts (2 x SlotPostHalf)
-        // that is also too long to sit between them (SlotBetweenPosts) is moved towards the bay's middle by the width
-        // it has over SlotPostHalf plus a margin (up to SlotPostMargin), and it fits while its inner side stays within
-        // SlotMaxHalfWidth of the slot centre: two such vehicles side by side still leave a gap.
-        public static string Fit(Bounds b, int slot, bool noseIn, out Vector3 park, out Quaternion turn)
+        // Dugong pass (was R1's fixed 4.15 m per slot): across, the bay's free span. In depth the box is centred (its back
+        // at SlotBack when longer than 2 x 2.35); where its length reaches the corner posts' |z| (BayPostZ) the span
+        // ends SlotPostMargin inside the posts' inner faces (|x| BayPostX), else SlotEndMargin inside the bay's ends.
+        // Towards the other slot: the far side's limit when that slot is empty, else SlotGap off the neighbour's near
+        // side. The vehicle goes as near its slot's centre as that span lets it.
+        private static string Fit(Bounds b, int slot, bool noseIn, Beside beside, out Vector3 park, out Quaternion turn)
         {
             park = Vector3.zero;
             turn = noseIn ? Quaternion.Euler(0f, 180f, 0f) : Quaternion.identity;
             float w = b.size.x, h = b.size.y, l = b.size.z, hw = b.extents.x;
             if (h > D.SlotMaxHeight)
-                return $"it is {h:0.0} m high, a slot takes {D.SlotMaxHeight:0.0} m";
+                return $"it is {h:0.0} m high, the bay takes {D.SlotMaxHeight:0.0} m";
             if (l > D.SlotMaxLength)
-                return $"it is {l:0.0} m long, a slot takes {D.SlotMaxLength:0.0} m";
-            if (hw > D.SlotMaxHalfWidth)
-                return $"it is {w:0.0} m wide, a slot takes {2f * D.SlotMaxHalfWidth:0.0} m";
-            float cx = 0f, zc;
-            if (hw > D.SlotPostHalf && l > D.SlotBetweenPosts)
+                return $"it is {l:0.0} m long, the bay takes {D.SlotMaxLength:0.0} m";
+            float zc = l / 2f <= -D.SlotBack ? 0f : D.SlotBack + l / 2f;
+            bool posts = zc + l / 2f > D.BayPostZ || zc - l / 2f < -D.BayPostZ;
+            float limit = posts ? D.BayPostX - D.SlotPostMargin : D.BayHalfLength - D.SlotEndMargin;
+            float sx = D.SlotX[slot];
+            float lo = -limit, hi = limit;
+            if (beside.Present)
             {
-                // the widest such vehicle: inner side at SlotMaxHalfWidth with no margin (hw + hw - SlotPostHalf)
-                float widest = D.SlotMaxHalfWidth + D.SlotPostHalf;
-                float margin = Mathf.Min(D.SlotPostMargin, D.SlotMaxHalfWidth + D.SlotPostHalf - 2f * hw);
-                if (margin < 0f)
-                    return $"it is {w:0.0} m wide and {l:0.0} m long: longer than {D.SlotBetweenPosts:0.0} m (the room between the corner posts), a slot takes at most {widest:0.00} m of width";
-                float shift = hw - D.SlotPostHalf + margin;
-                cx = D.SlotX[slot] < 0f ? shift : -shift;   // towards the bay's middle (x 0)
+                if (sx > 0f)
+                    lo = beside.X1 + D.SlotGap;
+                else
+                    hi = beside.X0 - D.SlotGap;
             }
-            if (hw > D.SlotPostHalf && l <= D.SlotBetweenPosts)
-                zc = 0f;   // between the corner posts
-            else
-                zc = l / 2f <= -D.SlotBack ? 0f : D.SlotBack + l / 2f;
-            // the box's centre at (cx, ., zc) in the slot frame, its bottom BayClearance over the pad
+            float free = hi - lo;
+            if (w > free + 0.001f)
+                return beside.Present
+                    ? $"no room beside the {beside.Name} parked here: needs {w:0.00} m, {Mathf.Max(0f, free):0.00} m free"
+                    : $"it is {w:0.00} m wide, the bay has {free:0.00} m {(posts ? "between its corner posts" : "from end to end")}";
+            float cx = Mathf.Clamp(sx, lo + hw, hi - hw);
+            // the box's centre at (cx - sx, ., zc) in the slot frame, its bottom BayClearance over the pad
             var c = turn * b.center;
-            park = new Vector3(cx - c.x, D.BayPadTop + D.BayClearance - b.min.y, zc - c.z);
+            park = new Vector3(cx - sx - c.x, D.BayPadTop + D.BayClearance - b.min.y, zc - c.z);
             return null;
         }
 
@@ -1043,7 +1236,7 @@ namespace AD3D_HabitatSolution.ModularBase
                     continue;
                 if (camera == null)
                     return i;
-                var c = Slots[i].TransformPoint(s.ParkLocal + s.ParkTurn * s.Size.center);
+                var c = Slots[i].TransformPoint(s.ParkLocal + s.ParkTurn * s.Box.center);   // where it really is (it may reach past the middle)
                 float d = Vector3.Dot(camera.transform.forward, (c - camera.transform.position).normalized);
                 if (d > bestDot)
                 {
@@ -1092,9 +1285,10 @@ namespace AD3D_HabitatSolution.ModularBase
                 var xz = Vector2.zero;
                 if ((s.State == SlotState.Arriving || s.State == SlotState.Docked) && s.Vehicle != null)
                 {
-                    // onto the vehicle's top, over its middle (its parking pose, shifted and turned)
-                    var middle = s.ParkLocal + s.ParkTurn * s.Size.center;
-                    y = Mathf.Min(D.BayCarriageBottom - 0.05f, s.ParkLocal.y + s.Size.max.y + D.ClampHeadThick);
+                    // onto the vehicle's top, over its middle (its parking pose, shifted and turned: the arm follows a
+                    // vehicle parked off its slot's centre, past the bay's middle too)
+                    var middle = s.ParkLocal + s.ParkTurn * s.Box.center;
+                    y = Mathf.Min(D.BayCarriageBottom - 0.05f, s.ParkLocal.y + s.Box.max.y + D.ClampHeadThick);
                     xz = new Vector2(middle.x, middle.z);
                 }
                 float step = 2f * Time.deltaTime;

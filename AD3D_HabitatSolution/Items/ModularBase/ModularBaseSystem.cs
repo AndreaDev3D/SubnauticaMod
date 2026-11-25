@@ -365,16 +365,18 @@ namespace AD3D_HabitatSolution.ModularBase
         public const float BayClearance = 0.50f;           // a parked vehicle's lowest point over the pad
         public const float BayPostX = 4.23f, BayPostZ = 1.73f;   // the corner posts take |x| 4.23 .. 5.0 and |z| 1.73 .. 2.5
         public static readonly float[] SlotX = { -Half, Half };
-        // what a slot takes: the vehicle's colliders, level and facing the open front. A vehicle wider than SlotPostHalf
-        // either side would reach the corner posts' x range: it must be short enough to sit between them (|z| < 1.73).
-        // The back stops at SlotBack, clear of a Dock Membrane's collar (2.60 out of the module = bay z -2.40); a long
-        // vehicle reaches out of the open front.
-        public const float SlotMaxHalfWidth = 2.45f, SlotMaxLength = 5.6f, SlotMaxHeight = 5.5f, SlotBack = -2.35f;
-        // R1 (dock fix pass): the posts stand only on a slot's OUTER side. A vehicle wider than 2 x SlotPostHalf and
-        // longer than SlotBetweenPosts is parked shifted towards the bay's middle, SlotPostMargin clear of the posts
-        // (less when that would take its inner side past SlotMaxHalfWidth): up to SlotMaxHalfWidth + SlotPostHalf
-        // (4.15 m) wide.
-        public const float SlotPostHalf = 1.70f, SlotBetweenPosts = 3.40f, SlotPostMargin = 0.10f;
+        // what a slot takes: the vehicle level and facing the open front (or nose in), centred in depth, or, when longer
+        // than 2 x 2.35, its back at SlotBack, clear of a Dock Membrane's collar (2.60 out of the module = bay z -2.40); a
+        // long vehicle reaches out of the open front. Height and length are the vehicle's colliders.
+        public const float SlotMaxLength = 5.6f, SlotMaxHeight = 5.5f, SlotBack = -2.35f;
+        // Dugong pass: the WIDTH is the bay's, not a slot's. The only hard obstacles across are the two outer corner
+        // posts (their inner faces at |x| BayPostX, 8.46 m apart, wherever the vehicle's length reaches |z| BayPostZ;
+        // a vehicle short enough to sit between them has the bay's ends, less SlotEndMargin). A vehicle is parked as
+        // near its slot's centre as the bay's free span lets it: SlotPostMargin off the outer post, and on the other hand
+        // the far post when the other slot is empty, or SlotGap off the parked neighbour's near side. The width is
+        // what is SEEN (the hull's mesh renderers) when that is less than the colliders (collision spheres round
+        // thruster ducts stick out; colliders are off while docked).
+        public const float SlotPostMargin = 0.05f, SlotEndMargin = 0.05f, SlotGap = 0.15f;
         public const float ClampHeadThick = 0.25f, ClampRetracted = 6.20f;
 
         // the player counts as inside a module while his position is in this box (per side: up to the membrane plane,
