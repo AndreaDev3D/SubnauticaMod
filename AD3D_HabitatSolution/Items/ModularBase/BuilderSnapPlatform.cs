@@ -417,16 +417,14 @@ namespace AD3D_HabitatSolution.ModularBase
                 var d = m.transform.position - position;
                 bool inCell = new Vector2(d.x, d.z).sqrMagnitude < 0.01f && QuarterTurns(m.transform.rotation, rotation);
                 float my = m.transform.position.y;
-                // a stack: judged by its ground-floor module; the room under the cap and what is stacked on it are fine
-                var bottom = m;
-                bool onRoom = m == room;
-                for (int i = 0; i < 8 && bottom.Below != null; i++)
-                {
-                    bottom = bottom.Below;
-                    onRoom |= bottom == room;
-                }
-                if (onRoom)
+                // a stack: judged by its ground-floor module. Only the room under the cap itself is fine: a module
+                // already stacked on that room is in the way (review of f612295: a cap built there was carried at
+                // once, so invisible, without a collider or an aim target, and it blocked removing the room)
+                if (m == room)
                     continue;
+                var bottom = m;
+                for (int i = 0; i < 8 && bottom.Below != null; i++)
+                    bottom = bottom.Below;
                 bool atLevel = Mathf.Abs(bottom.transform.position.y - lift - deckTop) <= 0.05f;
                 if (inCell && atLevel && bottom.Below == null)
                 {
