@@ -116,8 +116,9 @@ namespace AD3D_HabitatSolution.ModularBase
                 float lift = D.DeckDefaultLift + steps * D.DeckStep;
                 position = new Vector3(aimPoint.x, aimPoint.y + lift, aimPoint.z);
                 rotation = Quaternion.Euler(0f, PlaceRotation.eulerAngles.y, 0f);
-                string grid = GridSnap(ref position, ref rotation);
-                LastResult = $"platform: first piece, deck top {lift:0.00} m over the aimed point ({steps:+0;-0;0} step(s), the rotate keys change it){grid}";
+                bool overSeabase = hit.collider != null && hit.collider.GetComponentInParent<global::Base>() != null;
+                string grid = GridSnap(ref position, ref rotation, aimPoint, steps, overSeabase);
+                LastResult = $"platform: first piece, deck top {position.y - aimPoint.y:0.00} m over the aimed point ({steps:+0;-0;0} step(s), the rotate keys change it){grid}";
             }
             PlacePosition = position;
             PlaceRotation = rotation;
@@ -160,12 +161,14 @@ namespace AD3D_HabitatSolution.ModularBase
             return best;
         }
 
-        // A first piece within 15 m of a module or a platform takes that grid: its yaw and the nearest cell; its height
-        // locks to a platform's deck when it is within 0.6 m, or to a module's ground level (where the feet of its stack's
-        // ground-floor module stand) within DeckDefaultLift + DeckStep: the deck's default height over a foundation's
-        // top or ground at the habitat's level, so it comes level with the habitat without the rotate keys (two steps
-        // up let it go)
-        private static string GridSnap(ref Vector3 position, ref Quaternion rotation)
+        // A first piece within 15 m of a module or a platform takes that grid: its yaw and the nearest cell. Its DEFAULT
+        // height (DeckDefaultLift over the aimed point) locks to a platform's deck when it is within 0.6 m of it, or to a
+        // module's ground level (where the feet of its stack's ground-floor module stand) within DeckDefaultLift +
+        // DeckStep, so it comes level with the habitat without the rotate keys; locked, each rotate step moves the deck
+        // from that level (review of de41268: the wheel stays live, lower and higher decks can still be had). No module
+        // lock over a vanilla seabase (a foundation two cells wide reaches beside a module: the height is free there, as
+        // before) nor when the aimed point is above the deck's underside at that level (the deck would be in the ground).
+        private static string GridSnap(ref Vector3 position, ref Quaternion rotation, Vector3 aimPoint, int steps, bool overSeabase)
         {
             Transform anchor = null;
             float lockTo = float.NaN, lockWithin = 0.6f;
@@ -187,6 +190,8 @@ namespace AD3D_HabitatSolution.ModularBase
                     lockTo = bottom.transform.position.y - D.GroundLift;
                     lockWithin = D.DeckDefaultLift + D.DeckStep;
                     what = $"module {m.Id}";
+                    if (overSeabase || aimPoint.y > lockTo - D.DeckThick)
+                        lockTo = float.NaN;
                 }
             }
             foreach (var p in PlatformController.All)
@@ -212,11 +217,13 @@ namespace AD3D_HabitatSolution.ModularBase
             position = anchor.position + anchor.rotation * local;
             rotation = anchor.rotation;
             string locked = "";
-            if (Mathf.Abs(position.y - lockTo) <= lockWithin)
+            if (!float.IsNaN(lockTo) && Mathf.Abs(aimPoint.y + D.DeckDefaultLift - lockTo) <= lockWithin)
             {
-                position.y = lockTo;
-                locked = ", height locked to its level";
+                position.y = lockTo + steps * D.DeckStep;
+                locked = steps == 0 ? ", height locked to its level" : $", {steps:+0;-0} step(s) from its level";
             }
+            else if (float.IsNaN(lockTo))
+                locked = overSeabase ? ", height free (over a seabase)" : ", height free (the aimed point is above the deck's underside at the habitat's level)";
             return $", on the grid of {what}{locked}";
         }
 
@@ -367,7 +374,7 @@ namespace AD3D_HabitatSolution.ModularBase
             // a vanilla seabase (its foundation, a room, a corridor) in the deck: at a habitat's ground level over its
             // foundation the deck's slab would sit inside the foundation, 1 cm under its top
             if (found.Any(o => o.GetComponentInParent<global::Base>() != null))
-                return "The deck would cut into the seabase here (its foundation or a room): build the Base Platform beside it";
+                return "The deck would cut into the seabase here (its foundation or a room): raise it with the rotate keys, or build it beside the seabase";
             if (found.Count > 0)
                 return "Something is in the way: " + string.Join(", ", found.Take(3).Select(o =>
                 {
