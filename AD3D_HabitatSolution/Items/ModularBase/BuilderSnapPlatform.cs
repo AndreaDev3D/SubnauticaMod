@@ -102,7 +102,7 @@ namespace AD3D_HabitatSolution.ModularBase
             bool byModule = false;
             if (aimed && beside == null)
             {
-                string refusal = SnapOnModule(hit, out byModule, out position, out rotation);
+                string refusal = SnapOnModule(hit, steps, out byModule, out position, out rotation);
                 if (refusal != null)
                     return Refuse(refusal, out reason);
             }
@@ -139,7 +139,7 @@ namespace AD3D_HabitatSolution.ModularBase
             // upper-storey decks: on a room's roof the ghost is the cap alone, no legs; an upper deck's legs keep clear of
             // the rooms beside it
             var room = PlatformSystem.RoomUnder(position, rotation);
-            bool upper = PlatformSystem.OnStoreyLine(position, rotation);
+            bool upper = PlatformSystem.UpperAt(position, rotation);
             if (room != null || upper)
                 LastResult += room != null ? $", on the roof of module {room.Id}" : ", an upper-storey deck";
             var ghost = Builder.GetGhostModel() != null ? Builder.GetGhostModel().transform : null;
@@ -161,7 +161,7 @@ namespace AD3D_HabitatSolution.ModularBase
         //   its wall under the band (a panel, a post, the floor's edge): in the free cell on that side at its own storey
         //   line (its origin) when it stands upstairs, at its ground level (where its feet stand) on the ground floor.
         // byModule: it decided the place (position, rotation); a refusal is returned as text.
-        private static string SnapOnModule(RaycastHit hit, out bool byModule, out Vector3 position, out Quaternion rotation)
+        private static string SnapOnModule(RaycastHit hit, int steps, out bool byModule, out Vector3 position, out Quaternion rotation)
         {
             byModule = false;
             position = Vector3.zero;
@@ -185,8 +185,26 @@ namespace AD3D_HabitatSolution.ModularBase
             int s = panel != null && panel.Module == m && panel.Side >= 0 ? panel.Side : shell != null && shell.Side >= 0 ? shell.Side : m.SideToward(hit.point);
             float level = top ? m.transform.position.y + D.Storey : Upstairs(m) ? m.transform.position.y : m.transform.position.y - D.GroundLift;
             var cell = m.CellOrigin(s);
+            string at = top || Upstairs(m) ? "a storey line" : "its ground level";
+            // a ground-floor module's wall: the rotate keys move the deck from its ground level, DeckStep a step, as a
+            // first piece locked to a habitat (GridSnap). Where a vanilla seabase reaches into the cell beside (a
+            // foundation two cells wide) the deck starts DeckDefaultLift over its top, as aimed at that foundation
+            // (review of f612295: the flush deck was refused there with "raise it with the rotate keys", which did
+            // nothing on this path). A storey line is exact: no steps there.
+            if (!top && !Upstairs(m))
+            {
+                float baseTop = SeabaseTopIn(new Vector3(cell.x, level, cell.z), rotation);
+                if (!float.IsNaN(baseTop))
+                {
+                    level = baseTop + D.DeckDefaultLift;
+                    at = $"{D.DeckDefaultLift:0.00} m over the seabase there";
+                }
+                level += steps * D.DeckStep;
+                if (steps != 0)
+                    at += $", {steps:+0;-0} step(s)";
+            }
             position = new Vector3(cell.x, level, cell.z);
-            LastResult = $"platform: beside module {m.Id} side {s} at {(Mathf.Abs(level - (m.transform.position.y - D.GroundLift)) < 0.01f ? "its ground level" : "a storey line")}, deck top y {level:0.00}";
+            LastResult = $"platform: beside module {m.Id} side {s} at {at}, deck top y {level:0.00}";
             // a module in that cell at this storey: that side is taken
             foreach (var o in ModuleController.All)
             {
@@ -202,6 +220,34 @@ namespace AD3D_HabitatSolution.ModularBase
                 }
             }
             return null;
+        }
+
+        // A vanilla seabase (its foundation, a room, a corridor) in the slab of a deck with its top at deckTop (the
+        // cell's centre): the top of that seabase under the cell's centre (its highest surface from DeckDefaultLift
+        // over the deck top down to the slab's underside), or the deck top when the ray misses it there; NaN for none
+        private static float SeabaseTopIn(Vector3 deckTop, Quaternion rotation)
+        {
+            int mask = ~((1 << LayerID.Player) | (1 << LayerID.Trigger));
+            var centre = deckTop + Vector3.up * (D.RimBottom / 2f);
+            var half = new Vector3(D.Half - 0.05f, -D.RimBottom / 2f, D.Half - 0.05f);
+            bool any = false;
+            foreach (var c in Physics.OverlapBox(centre, half, rotation, mask, QueryTriggerInteraction.Ignore))
+                if (c != null && c.GetComponentInParent<global::Base>() != null)
+                {
+                    any = true;
+                    break;
+                }
+            if (!any)
+                return float.NaN;
+            float top = deckTop.y, from = deckTop.y + D.DeckDefaultLift;
+            bool hitBase = false;
+            foreach (var hit in Physics.RaycastAll(new Vector3(deckTop.x, from, deckTop.z), Vector3.down, D.DeckDefaultLift - D.RimBottom, mask, QueryTriggerInteraction.Ignore))
+                if (hit.collider.GetComponentInParent<global::Base>() != null && (!hitBase || hit.point.y > top))
+                {
+                    top = hit.point.y;
+                    hitBase = true;
+                }
+            return top;
         }
 
         // a free cell beside a piece (any state, in place), within 3.5 m of the aim across the floor
@@ -543,7 +589,8 @@ namespace AD3D_HabitatSolution.ModularBase
         private static bool SnapModuleOnDeck(PlatformController deck, Vector3 point, out string reason)
         {
             reason = null;
-            var position = deck.transform.position + deck.transform.up * PlatformSystem.ModuleLiftAt(deck.transform.position, deck.transform.rotation);
+            // the lift the piece's group was judged to give (Recompute: held by the modules already on it)
+            var position = deck.transform.position + deck.transform.up * (deck.Group != null ? deck.ModuleLift : PlatformSystem.ModuleLiftAt(deck.transform.position, deck.transform.rotation));
             var rotation = deck.transform.rotation;
             PlacePosition = position;
             PlaceRotation = rotation;

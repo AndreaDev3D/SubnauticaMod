@@ -429,6 +429,9 @@ namespace AD3D_HabitatSolution.ModularBase
         // on an upper deck, a leg within reach of a room's wall (a module beside whose storey spans the deck's slab)
         // stands LegInsetWall from that wall: the grown collar (r 0.45) stays clear of the room's band (2.52)
         public const float LegInsetWall = 0.48f;
+        // a storey line is that of a module within this distance across the floor (a deck's own habitat, not a module
+        // built far off on the same grid)
+        public const float StoreyLineReach = 10f;
 
         // the player counts as inside a module while his position is in this box (per side: up to the membrane plane,
         // or to the cell face where the side is a connection), with a margin for the module he is already in

@@ -78,6 +78,8 @@ namespace AD3D_HabitatSolution.ModularBase
         public string FeetState { get; private set; } = "not checked";
         private bool _onGround;
         private bool _flatOnDeck;   // standing flat on an upper deck (CheckFeet): no feet
+        // standing flat on an upper deck with no module under it: an upstairs module for the builder's rules
+        public bool FlatOnDeck => _flatOnDeck && Below == null;
         private Vector3 _feetCheckedAt = Vector3.positiveInfinity;
         private bool _wasFinished;   // seen finished: a change to unfinished after that is a take-down
 
@@ -397,6 +399,8 @@ namespace AD3D_HabitatSolution.ModularBase
                 // upper-storey decks: a Base Platform on its roof (it would hang in the water)
                 if (PlatformSystem.DeckOnRoof(this) != null)
                     return "A Base Platform lies on this module's roof: remove the platform first";
+                if (PlatformSystem.LegsOnRoof(this) != null)
+                    return "A Base Platform stands on this module's roof with its legs: remove the platform first";
             }
             if (player != null)
             {
@@ -1057,30 +1061,32 @@ namespace AD3D_HabitatSolution.ModularBase
             bool ground = false, flat = false;
             string what = "nothing within 0.6 m below";
             PlatformController platform = null;
-            var start = transform.position - transform.up * 0.01f;
-            var hits = Physics.RaycastAll(start, -transform.up, 0.6f, ~((1 << LayerID.Player) | (1 << LayerID.Trigger)), QueryTriggerInteraction.Ignore);
-            Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
-            foreach (var hit in hits)
+            // a finished deck this module stands on, first (review of f612295: the ray below starts inside an upper
+            // deck's box and would find whatever lies under its underside instead): flat on it, its origin on the deck
+            // top (an upper deck: no feet), or on its feet on a ground deck
+            var deck = PlatformSystem.DeckForModuleAt(transform.position, out bool onTop);
+            if (deck != null)
             {
-                if (hit.collider.GetComponentInParent<ShellPiece>() != null || hit.collider.transform.IsChildOf(transform))
-                    continue;
                 ground = true;
-                var piece = hit.collider.GetComponent<PlatformPiece>();
-                if (piece != null)
-                    platform = piece.Platform;
-                what = platform != null ? $"the deck of Base Platform {platform.Id} {hit.distance:0.00} m below" : $"'{hit.collider.name}' {hit.distance:0.00} m below";
-                break;
+                flat = onTop;
+                platform = deck;
+                what = onTop ? $"flat on the upper-storey deck of Base Platform {deck.Id} (no feet)" : $"the deck of Base Platform {deck.Id} {D.GroundLift:0.00} m below";
             }
-            // upper-storey decks: a module on one stands flat on it, its origin on the deck top (the ray above starts
-            // inside the deck's box and does not see it): on the ground, no feet
-            if (!ground)
+            else
             {
-                var upper = PlatformSystem.DeckForModuleAt(transform.position);
-                if (upper != null && upper.Upper)
+                var start = transform.position - transform.up * 0.01f;
+                var hits = Physics.RaycastAll(start, -transform.up, 0.6f, ~((1 << LayerID.Player) | (1 << LayerID.Trigger)), QueryTriggerInteraction.Ignore);
+                Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+                foreach (var hit in hits)
                 {
-                    ground = flat = true;
-                    platform = upper;
-                    what = $"flat on the upper-storey deck of Base Platform {upper.Id} (no feet)";
+                    if (hit.collider.GetComponentInParent<ShellPiece>() != null || hit.collider.transform.IsChildOf(transform))
+                        continue;
+                    ground = true;
+                    var piece = hit.collider.GetComponent<PlatformPiece>();
+                    if (piece != null)
+                        platform = piece.Platform;
+                    what = platform != null ? $"the deck of Base Platform {platform.Id} {hit.distance:0.00} m below" : $"'{hit.collider.name}' {hit.distance:0.00} m below";
+                    break;
                 }
             }
             Platform = platform;

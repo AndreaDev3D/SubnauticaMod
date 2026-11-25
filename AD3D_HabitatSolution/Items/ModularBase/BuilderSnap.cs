@@ -309,7 +309,7 @@ namespace AD3D_HabitatSolution.ModularBase
         }
 
         // a module above the ground: on another, or flat on an upper-storey deck (what is beside it needs something under it)
-        private static bool Upstairs(ModuleController m) => m.Below != null || (m.Platform != null && m.Platform.Upper);
+        private static bool Upstairs(ModuleController m) => m.Below != null || m.FlatOnDeck;
 
         // a Dock Bay whose volume a module cell at (position, rotation) would meet
         private static DockBayController BayInCell(Vector3 position, Quaternion rotation) =>
@@ -627,7 +627,7 @@ namespace AD3D_HabitatSolution.ModularBase
             // (stage 6: on a Base Platform, only where the cell in front is a deck at that height or ground within reach)
             if (kind == PanelKind.Door && m.StepsDownOn(s))
             {
-                string blocked = StepsBlocked(m, s);
+                string blocked = StepsBlocked(m, s, true);
                 if (blocked != null)
                 {
                     LastResult += $"; the steps would meet {blocked}";
@@ -641,8 +641,10 @@ namespace AD3D_HabitatSolution.ModularBase
         // module in any state (one being built included), the steps of another door (of a module on the ground, any
         // state: an unfinished one gets its steps when finished), or anything else built there (a vanilla base piece,
         // a piece built outside), or a vehicle. Never the terrain (the steps end on it), the player, creatures or m's own
-        // parts. Also run by PanelController.KeepSteps before it makes the steps (review fix F4).
-        internal static string StepsBlocked(ModuleController m, int s)
+        // parts. Also run by PanelController.KeepSteps before it makes the steps (review fix F4). placing: the builder's
+        // check of a new door, which also refuses a Base Platform's deck at another height than the module's floor (a
+        // door built before that rule keeps its steps: KeepSteps does not look at decks)
+        internal static string StepsBlocked(ModuleController m, int s, bool placing = false)
         {
             PanelPrefab.StepsVolume(out var c, out var h);
             var rotation = m.transform.rotation * D.SideRotation(s);
@@ -678,10 +680,17 @@ namespace AD3D_HabitatSolution.ModularBase
                 if (col == null || col.GetComponentInParent<Player>() != null || col.GetComponentInParent<DoorStepsTag>() != null)
                     continue;
                 // upper-storey decks: the deck the steps come down onto lies at the door's module origin, inside this
-                // box (their bottom tread under it); a deck is never in the steps' way
+                // box (their bottom tread under it). Only a deck at the door module's level (its module lift under the
+                // origin) is the steps' landing; a deck at any other height is in their way (review of f612295: a
+                // ground deck 0.46 m over a room's floor took the steps through its slab)
+                // (the shell is not under the Constructable, so it is named here, not below)
                 var deckPiece = col.GetComponent<PlatformPiece>();
-                if (deckPiece != null && deckPiece.Part == PlatformPart.Deck)
-                    continue;
+                if (deckPiece != null && deckPiece.Platform != null)
+                {
+                    if (!placing || (deckPiece.Part == PlatformPart.Deck && Mathf.Abs(deckPiece.Platform.DeckTop + deckPiece.Platform.ModuleLift - m.transform.position.y) < 0.05f))
+                        continue;
+                    return $"Base Platform {deckPiece.Platform.Id} (its deck is not at this module's floor)";
+                }
                 if (ModuleOf(col.gameObject) == m)
                     continue;
                 // F4: a vehicle parked there (the steps would be made into it)

@@ -238,11 +238,18 @@ namespace AD3D_HabitatSolution.ModularBase
             Group = null;
             // a piece being built over a room already shows its cap, not a deck in the room's roof
             bool real = PoseIsReal;
-            Upper = real && PlatformSystem.OnStoreyLine(transform.position, transform.rotation);
+            Upper = real && PlatformSystem.UpperAt(transform.position, transform.rotation);
             Room = real ? PlatformSystem.RoomUnder(transform.position, transform.rotation) : null;
             ShowUtility(false);
             ApplyLayout();
+            // the build copy (Constructable.InitializeModelCopy, made in SetState(false) before this call, as a
+            // railing's): over a room it shows the cap alone too, not the slab and rims in the room's ceiling (review
+            // of f612295). Elsewhere the copy is left as the game made it (a piece in a group keeps its joints).
+            if (Capped)
+                ShowGhostCap(BuildCopy, true);
         }
+
+        public Transform BuildCopy => Model != null ? transform.Find(Model.name + "(Clone)") : null;
 
         public void ShowUtility(bool on)
         {
@@ -701,12 +708,16 @@ namespace AD3D_HabitatSolution.ModularBase
         // grid (quarter turns, the cell's centre on its 5 m grid) whose origin is k storeys (k >= 1) under the deck top.
         // A ground-floor module's storey lines are those of its whole habitat, so a deck beside an upper module or a
         // module on an upper deck finds them through the modules under them. Derived, never saved; a ground deck (its
-        // top GroundLift under a module's origin) never is one.
+        // top GroundLift under a module's origin) never is one. Only modules within StoreyLineReach across the floor
+        // count (review of f612295: a module built far off on the grid must not turn a deck upper).
         public static bool OnStoreyLine(Vector3 position, Quaternion rotation)
         {
             foreach (var m in ModuleController.All)
             {
                 if (m == null || !m.PoseIsReal || !QuarterTurns(rotation, m.transform.rotation))
+                    continue;
+                var flat = m.transform.position - position;
+                if (new Vector2(flat.x, flat.z).magnitude > D.StoreyLineReach)
                     continue;
                 var local = m.transform.InverseTransformPoint(position);
                 if (Mathf.Abs(local.x - D.Cell * Mathf.Round(local.x / D.Cell)) > 0.1f || Mathf.Abs(local.z - D.Cell * Mathf.Round(local.z / D.Cell)) > 0.1f)
@@ -719,8 +730,18 @@ namespace AD3D_HabitatSolution.ModularBase
             return false;
         }
 
+        // Is a piece at (position, rotation) upper before Recompute has judged it (the builder, a piece being built): as
+        // the finished piece beside it, whose group is judged as one (Recompute); with none beside, by the storey line
+        public static bool UpperAt(Vector3 position, Quaternion rotation)
+        {
+            foreach (var q in PlatformController.All)
+                if (q != null && q.IsFinished && q.PoseIsReal && q.Group != null && NeighbourSide(position, rotation, q) >= 0)
+                    return q.Upper;
+            return OnStoreyLine(position, rotation);
+        }
+
         // the lift of a module on a deck at (position, rotation) before the piece is there (the builder)
-        public static float ModuleLiftAt(Vector3 position, Quaternion rotation) => OnStoreyLine(position, rotation) ? 0f : D.GroundLift;
+        public static float ModuleLiftAt(Vector3 position, Quaternion rotation) => UpperAt(position, rotation) ? 0f : D.GroundLift;
 
         // the module (any state, in place) in this cell whose roof top is the deck top here: the piece lies on its roof
         public static ModuleController RoomUnder(Vector3 position, Quaternion rotation)
@@ -784,13 +805,25 @@ namespace AD3D_HabitatSolution.ModularBase
             return spot;
         }
 
-        // a finished upper deck (or a ground deck at the module's ground level) a module at this origin would stand on:
-        // what lets a module stand beside an upper one with no module under it
-        public static PlatformController DeckForModuleAt(Vector3 origin)
+        // a finished deck a module at this origin stands on: flat on it (the origin on the deck top: an upper deck) or
+        // on its feet (GroundLift over it: a ground deck). Either lift, whatever the piece is judged now (review of
+        // f612295: a module must not lose its deck when the piece's storey changes); flat: the first.
+        public static PlatformController DeckForModuleAt(Vector3 origin) => DeckForModuleAt(origin, out _);
+
+        public static PlatformController DeckForModuleAt(Vector3 origin, out bool flat)
         {
+            flat = false;
             foreach (var p in PlatformController.All)
-                if (p != null && p.IsFinished && p.PoseIsReal && p.Over(origin, -0.5f) && Mathf.Abs(origin.y - p.ModuleLift - p.DeckTop) < 0.05f)
+            {
+                if (p == null || !p.IsFinished || !p.PoseIsReal || !p.Over(origin, -0.5f))
+                    continue;
+                float rise = origin.y - p.DeckTop;
+                if (Mathf.Abs(rise) < 0.05f || Mathf.Abs(rise - D.GroundLift) < 0.05f)
+                {
+                    flat = Mathf.Abs(rise) < 0.05f;
                     return p;
+                }
+            }
             return null;
         }
 
@@ -816,6 +849,27 @@ namespace AD3D_HabitatSolution.ModularBase
             foreach (var p in PlatformController.All)
                 if (p != null && p.PoseIsReal && p.Over(top, -0.5f) && Mathf.Abs(p.DeckTop - top.y) < 0.05f)
                     return p;
+            return null;
+        }
+
+        // what a leg standing on module m's roof says it stands on (GroundUnder, LegGround)
+        public static string RoofName(ModuleController m) => $"the roof of module {m.Id}";
+
+        // a finished piece with a leg of its own standing on module m's roof (review of f612295: m cannot be taken
+        // down from under it either)
+        public static PlatformController LegsOnRoof(ModuleController m)
+        {
+            if (m == null)
+                return null;
+            string name = RoofName(m);
+            foreach (var p in PlatformController.All)
+            {
+                if (p == null || !p.IsFinished || !p.PoseIsReal)
+                    continue;
+                for (int k = 0; k < 4; k++)
+                    if (p.OwnsLeg[k] && p.LegLength[k] >= 0f && p.LegGround[k] == name)
+                        return p;
+            }
             return null;
         }
 
@@ -905,12 +959,32 @@ namespace AD3D_HabitatSolution.ModularBase
 
             // the storeys: an upper deck, the room under a piece, the rooms beside its sides (upper decks only: a ground
             // deck's sides keep their rims beside a module, as before)
+            // A group is judged as one (its pieces share a deck top): held by a module standing on one of its pieces
+            // (flat on it: upper; on its feet: ground), so a storey line coming or going never changes what a module
+            // stands on (review of f612295); else upper when any of its pieces is on a storey line
+            foreach (var group in Groups)
+            {
+                bool upper = false, held = false;
+                foreach (var p in group.Pieces)
+                {
+                    float lift = LiftOfModuleOn(p);
+                    if (float.IsNaN(lift))
+                        continue;
+                    upper = held ? upper || lift == 0f : lift == 0f;
+                    held = true;
+                }
+                if (!held)
+                    upper = group.Pieces.Any(p => OnStoreyLine(p.transform.position, p.transform.rotation));
+                foreach (var p in group.Pieces)
+                {
+                    bool wasUpper = p.Upper;
+                    p.Upper = upper;
+                    if (p.Upper != wasUpper)
+                        FeetAbove(p);   // a module on it stands flat (upper) or on its feet (ground): looked at again
+                }
+            }
             foreach (var p in pieces)
             {
-                bool wasUpper = p.Upper;
-                p.Upper = OnStoreyLine(p.transform.position, p.transform.rotation);
-                if (p.Upper != wasUpper)
-                    FeetAbove(p);   // a module on it stands flat (upper) or on its feet (ground): looked at again
                 p.Room = RoomUnder(p.transform.position, p.transform.rotation);
                 for (int s = 0; s < 4; s++)
                     p.AgainstRoom[s] = p.Upper && !p.Capped && RoomBeside(p.transform.position, p.transform.rotation, s) != null;
@@ -1100,7 +1174,7 @@ namespace AD3D_HabitatSolution.ModularBase
                     var module = shell != null ? shell.Module : hit.collider.GetComponentInParent<ModuleController>();
                     if (module != null)
                     {
-                        what = $"the roof of module {module.Id}";
+                        what = RoofName(module);
                         return bottom - hit.point.y;
                     }
                 }
@@ -1218,9 +1292,20 @@ namespace AD3D_HabitatSolution.ModularBase
 
         private static bool OnDeck(PlatformController p, Vector3 groundPoint) => p.Over(groundPoint, -0.5f) && Mathf.Abs(groundPoint.y - p.DeckTop) < 0.1f;
 
-        // a module with its origin here stands on piece p: on its feet on a ground deck, flat on an upper one
+        // a module with its origin here stands on piece p: on its feet on a ground deck, flat on an upper one. Either
+        // lift, whatever the piece is judged now (review of f612295: a storey line coming or going must not take the
+        // piece from under the module standing on it)
         public static bool ModuleOn(PlatformController p, Vector3 origin) =>
-            p != null && p.Over(origin, -0.5f) && Mathf.Abs(origin.y - p.ModuleLift - p.DeckTop) < 0.1f;
+            p != null && p.Over(origin, -0.5f) && origin.y - p.DeckTop > -0.1f && origin.y - p.DeckTop < D.GroundLift + 0.1f;
+
+        // the lift of the module standing on piece p (0: flat, an upper deck; GroundLift: on its feet), or NaN for none
+        private static float LiftOfModuleOn(PlatformController p)
+        {
+            foreach (var m in ModuleController.All)
+                if (m != null && m.PoseIsReal && ModuleOn(p, m.transform.position))
+                    return m.transform.position.y - p.DeckTop < D.GroundLift / 2f ? 0f : D.GroundLift;
+            return float.NaN;
+        }
 
         // why a finished piece cannot be taken down, or null
         public static string WhyNotRemovable(PlatformController p)
