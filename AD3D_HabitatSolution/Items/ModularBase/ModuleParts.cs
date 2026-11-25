@@ -51,7 +51,11 @@ namespace AD3D_HabitatSolution.ModularBase
         // side (fix 3b item 4); side parts on -Y like the edge ends, L at the side's Blender -X end (Unity +x, corner s),
         // R at its +X end (corner s - 1); drawn from the kit only, shown at an end whose corner keeps its post
         public const string JointSaddleL = "MB_JointSaddleL", JointSaddleR = "MB_JointSaddleR";
-        public static readonly string[] Optional = { PostUpper, JointSaddleL, JointSaddleR };
+        // the Stairs' outer lining (asked of the kit fix pass after delivery 2): its own mesh in MB_Stairs' frame (the
+        // lower module's space, side 0's half), drawn with the stairs; the kit having it is what says the stairs are
+        // the LINED ones (StairsLayout.Interior(true)); kit only
+        public const string StairsLining = "MB_StairsLining";
+        public static readonly string[] Optional = { PostUpper, JointSaddleL, JointSaddleR, StairsLining };
         // stage 4, proposed (stage4-report.md): drawn from the kit when it has them, else plain boxes; not counted as
         // missing table parts until the kit that brings them makes them table parts
         public const string FloorQuarter = "MB_FloorQuarter", RoofQuarter = "MB_RoofQuarter", FloorCut = "MB_FloorCut";
@@ -95,9 +99,9 @@ namespace AD3D_HabitatSolution.ModularBase
         // delivery 1 had a troffer per quadrant at (+-1.12, +-1.12); delivery 2 one at the middle of each edge (1.10
         // out, on the half lines) and stairs without a lining; the fix pass after it a square troffer at each quadrant's
         // centre (+-1.25, +-1.25) and the stairs' own outer lining (0.20 m along the outer side and the far end). The
-        // plain boxes have no fixtures (the lamps then hang over the quadrant centres) and draw the lining.
+        // plain boxes have no fixtures (the lamps then hang over the quadrant centres) and are the unlined stairs.
         public const int Delivery1RoofTriangles = 1126, Delivery2RoofTriangles = 1306, Delivery2StairsTriangles = 1308;
-        private static bool _fixturesAtEdges, _stairsLined = true;
+        private static bool _fixturesAtEdges, _stairsLined;
         private static float _fixtureOffset = D.HatchOffset;
         public static bool FixturesAtEdges
         {
@@ -384,9 +388,28 @@ namespace AD3D_HabitatSolution.ModularBase
                 _fixturesAtEdges = false;
                 _fixtureOffset = D.HatchOffset;
             }
-            _stairsLined = !_parts.ContainsKey(Stairs) || (stairsTris != Delivery2StairsTriangles && stairsTris >= 0);
+            // the stairs are the LINED ones only when the kit says so (review fix R1: the plain boxes and every kit before
+            // the fix pass are today's unlined stairs, so stairs already built never change under a player): by the
+            // kit's MB_StairsLining part; failing that (a fix-pass kit that keeps the lining inside MB_Stairs), by
+            // MB_Stairs' triangle count being readable and not delivery 2's
+            string lining;
+            if (_parts.ContainsKey(StairsLining))
+            {
+                _stairsLined = true;
+                lining = "lined (the kit has MB_StairsLining)";
+            }
+            else if (_parts.ContainsKey(Stairs) && stairsTris > 0 && stairsTris != Delivery2StairsTriangles)
+            {
+                _stairsLined = true;
+                lining = $"lined (told by MB_Stairs' {stairsTris} triangles, not delivery 2's {Delivery2StairsTriangles}: no MB_StairsLining part)";
+            }
+            else
+            {
+                _stairsLined = false;
+                lining = _parts.ContainsKey(Stairs) ? $"not lined (MB_Stairs {stairsTris} triangles, no MB_StairsLining)" : "not lined (plain boxes)";
+            }
             fix += $"; MB_Roof {roofTris} triangles: ceiling fixtures {(_fixturesAtEdges ? "at the edge midpoints" : "at the quadrant centres")}, {_fixtureOffset:0.00} out" +
-                $"; MB_Stairs {(_parts.ContainsKey(Stairs) ? stairsTris + " triangles" : "plain boxes")}: {(_stairsLined ? "with" : "without")} the outer lining";
+                $"; stairs {lining}";
             KitState =$"{KitName} (revision 3 cut) found: {Table.Length - missing.Count} of {Table.Length} table parts" +
                 (missing.Count > 0 ? $"; MISSING (plain boxes, or nothing for the parts drawn from the kit only): {string.Join(", ", missing.ToArray())}" : "") +
                 (proposed.Count > 0 ? $"; one-piece parts present: {string.Join(", ", proposed.ToArray())}" : "") +
@@ -412,7 +435,7 @@ namespace AD3D_HabitatSolution.ModularBase
                     for (int i = 0; i < mesh.subMeshCount; i++)
                         n += mesh.GetIndexCount(i) / 3;
                 }
-                return (int)n;
+                return n > 0 ? (int)n : -1;   // review fix R3: a zero never picks the "other kit" paths
             }
             catch (System.Exception)
             {
@@ -712,6 +735,7 @@ namespace AD3D_HabitatSolution.ModularBase
                     break;
                 case Stairs:
                 case StairsGuard:
+                case StairsLining:
                 case DoorSteps:
                     // drawn in the stairs frame from StairsLayout (FittingPrefab, PanelPrefab.BuildSteps), never as a
                     // module-space part

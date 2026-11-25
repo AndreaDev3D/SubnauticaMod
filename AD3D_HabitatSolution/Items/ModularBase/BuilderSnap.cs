@@ -1181,17 +1181,22 @@ namespace AD3D_HabitatSolution.ModularBase
                 return hole;
             // the walls the stairs stand against, in both storeys: the outer side (flight B runs along it) and the far
             // end (the half landing): walled, no Bubble Door (the flights would block it, upstairs it would open onto
-            // the well). Kit fix pass after delivery 2: with the stairs' own outer lining (StairsLayout.Lined) the lower
-            // storey's side may be open to the next module, or have one being built behind it: the lining closes the
-            // spaces under the flights from the lower floor to the upper floor's level. Still no Arch there (it would
-            // end at the lining), no doorway, and no window (the lining covers it). The upper storey keeps its walls:
-            // the well has no guard along them.
+            // the well). Kit fix pass after delivery 2: with the stairs' own lining (StairsLayout.Lined) the lower
+            // storey's FAR END may be open to the next module, or have one being built behind it: the end lining closes
+            // the spaces under the flights from the lower floor to the upper floor's level, and covers only the stairs'
+            // half of that side (the other half stays a way through). Still no Arch there (it would end at the lining),
+            // no doorway, and no window (the lining covers it). Review fix R2: the OUTER side stays a wall in both
+            // storeys (the lining runs it post to post: an open side there could be passed by no one), and the upper
+            // storey keeps both walls (the well has no guard along them). A window on the lower outer wall is refused
+            // too (the lining covers it).
             bool lined = StairsLayout.Lined;
             foreach (var x in new[] { upper, lower })
                 foreach (int s in new[] { h, climb })
                 {
                     int side = x.SideToward(upper.transform.TransformPoint(D.SideDir[s] * D.Half));
-                    if (lined && x == lower)
+                    if (lined && x == lower && s == h && x.Panels[side] != null && !x.Panels[side].IsDoorway)
+                        return $"A {x.Panels[side].Name} is on the wall the stairs would stand against: their lining would cover it";
+                    if (lined && x == lower && s == climb)
                     {
                         if (x.Sides[side] == SideState.Arch || x.ArchOn[side] != null)
                             return "A Module Arch is on a side the stairs would stand against: their lining would close it";
@@ -1309,7 +1314,8 @@ namespace AD3D_HabitatSolution.ModularBase
 
         // Stairs stand against side s of module m (their outer wall or far end, in either storey): that wall must stay
         // a wall, without a Bubble Door. "lower" / "upper": count m as the stairs' lower / upper module.
-        internal static bool StairsAgainst(ModuleController m, int s, bool lower = true, bool upper = true)
+        // "outer" / "far": count the stairs' outer side (their half's side) / their far end (the climbing side).
+        internal static bool StairsAgainst(ModuleController m, int s, bool lower = true, bool upper = true, bool outer = true, bool far = true)
         {
             foreach (var f in FittingController.All)
             {
@@ -1317,18 +1323,41 @@ namespace AD3D_HabitatSolution.ModularBase
                     continue;
                 if (!(upper && f.Module == m) && !(lower && f.Module.Below == m))
                     continue;
-                foreach (int t in new[] { f.Side, f.StairsDir })
-                    if (m.SideToward(f.Module.transform.TransformPoint(D.SideDir[t] * D.Half)) == s)
-                        return true;
+                if (outer && m.SideToward(f.Module.transform.TransformPoint(D.SideDir[f.Side] * D.Half)) == s)
+                    return true;
+                if (far && m.SideToward(f.Module.transform.TransformPoint(D.SideDir[f.StairsDir] * D.Half)) == s)
+                    return true;
             }
             return false;
         }
 
         // Stairs need side s of module m to stay a closed wall (no module may be built behind it, which would open it):
-        // always in the upper storey (the well has no guard along the outer side or the far end); in the lower storey
-        // only while the stairs have no outer lining of their own (StairsLayout.Lined: with it, the lining closes the
-        // spaces under the flights whatever is behind that wall)
-        internal static bool StairsNeedWall(ModuleController m, int s) => StairsAgainst(m, s, !StairsLayout.Lined, true);
+        // the outer side in both storeys (review fix R2: the lining runs its whole length, post to post, so an open
+        // outer side would be a shared side nobody can pass), and the far end in the upper storey (the well has no
+        // guard there); the lower storey's far end only while the stairs have no lining (StairsLayout.Lined: with it,
+        // the end lining closes the spaces under the flights, and the other half of that side stays open)
+        internal static bool StairsNeedWall(ModuleController m, int s) =>
+            StairsAgainst(m, s, true, true, true, false) || StairsAgainst(m, s, !StairsLayout.Lined, true, false, true);
+
+        // Review fix R2: the stairs close shared side s of module m for walking: the lower storey's outer side, when it
+        // is open (the lining or the closure colliders run its whole length); HabitatSystem.ReachesDoor never passes it
+        internal static bool StairsCloseSide(ModuleController m, int s) => StairsAgainst(m, s, true, false, true, false);
+
+        // the stairs' lower-storey outer side and far end: open to the next module (open, an Arch, or a neighbour)?
+        internal static void StairsLowerSidesOpen(FittingController f, out bool outer, out bool far)
+        {
+            outer = far = false;
+            var lower = f != null && f.Module != null ? f.Module.Below : null;
+            if (lower == null || f.Side < 0 || f.StairsDir < 0)
+                return;
+            bool Open(int t)
+            {
+                int side = lower.SideToward(f.Module.transform.TransformPoint(D.SideDir[t] * D.Half));
+                return lower.Sides[side] == SideState.Open || lower.Sides[side] == SideState.Arch || lower.Neighbour[side] != null;
+            }
+            outer = Open(f.Side);
+            far = Open(f.StairsDir);
+        }
 
         private static int _edgeFrame = -1;
         private static GameObject _edgeHintGhost;

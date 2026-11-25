@@ -215,8 +215,10 @@ namespace AD3D_HabitatSolution.ModularBase
                     var art = new GameObject(StairsArt).transform;
                     art.SetParent(model, false);
                     controller.Art = art.gameObject;
-                    foreach (var (part, plainPart) in new[] { (ModuleParts.Stairs, StairsLayout.PartStairs), (ModuleParts.StairsGuard, StairsLayout.PartGuard) })
+                    foreach (var (part, plainPart) in new[] { (ModuleParts.Stairs, StairsLayout.PartStairs), (ModuleParts.StairsGuard, StairsLayout.PartGuard), (ModuleParts.StairsLining, (string)null) })
                     {
+                        if (plainPart == null && !ModuleParts.HasArt(part))
+                            continue;   // the lining: kit only (StairsLayout.Lined only with it, or inside MB_Stairs)
                         if (ModuleParts.HasArt(part))
                         {
                             // the kit models them in the LOWER module's space, as the stairs in side 0's half climbing

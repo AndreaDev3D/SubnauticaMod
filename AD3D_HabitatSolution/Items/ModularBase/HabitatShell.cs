@@ -49,7 +49,10 @@ namespace AD3D_HabitatSolution.ModularBase
                 if (f != null)
                     sb.Append($"{f.Id}:{f.Kind}:{(f.ShowTail ? 1 : 0)}{(f.ShowNearPost ? 1 : 0)}{(f.ShowFarPost ? 1 : 0)}:{f.transform.position.GetHashCode()};");
             foreach (var f in ShellStairs(m))
-                sb.Append($"stairs {f.Id}:{f.transform.position.GetHashCode()}:{f.transform.rotation.GetHashCode()};");
+            {
+                BuilderSnap.StairsLowerSidesOpen(f, out bool outer, out bool far);
+                sb.Append($"stairs {f.Id}:{f.transform.position.GetHashCode()}:{f.transform.rotation.GetHashCode()}:{(outer ? 'o' : '-')}{(far ? 'o' : '-')};");
+            }
             return sb.ToString();
         }
 
@@ -289,6 +292,16 @@ namespace AD3D_HabitatSolution.ModularBase
                 else
                     Piece(holder, box.Name, -1, ShellKind.Stairs, f, centre, box.Size, box.Rotation);
             }
+            // review fix R4: a lower-storey side the stairs stand against that is open to the next module, where the
+            // stairs in use have no lining: closed by colliders all the same (the art shows the space under the flights
+            // until a lined kit is in the bundle)
+            BuilderSnap.StairsLowerSidesOpen(f, out bool outerOpen, out bool farOpen);
+            var closures = StairsLayout.OpenSideClosures(StairsLayout.Lined, outerOpen, farOpen);
+            foreach (var box in closures)
+                Piece(holder, box.Name, -1, ShellKind.Stairs, f, new Vector3(sx * box.Centre.x, box.Centre.y, box.Centre.z), box.Size, box.Rotation);
+            if (closures.Count > 0)
+                ModularBaseSystem.WarnLimited($"stairs.unlined.{f.Id}", $"Stairs {f.Id}: the lower storey's {(outerOpen ? "outer side" : "")}{(outerOpen && farOpen ? " and " : "")}{(farOpen ? "far end" : "")} " +
+                    "is open to the next module but the stairs in this bundle have no lining: closed by colliders only, the space under the flights shows");
         }
 
         // A railing's or the stairs guard's collider (fix pass B9, fix pass 2 N4). The art is 1.1 m high; a jump (1.0)

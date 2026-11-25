@@ -21,8 +21,9 @@ namespace AD3D_HabitatSolution.ModularBase
     //   ramp's foot at the wall).
     //   A wall between the lanes, a closed side on flight A's inner edge and an end panel under the top landing in
     //   lane B (they close the spaces under the flights), and the upstairs guard: along the half line on the upper floor
-    //   and across lane A at the top landing's edge. With the outer lining (Lining, below) lane B is x -0.90 .. -0.04
-    //   and the half landing z 1.30 .. 2.00, and the lining closes the outer side and the far end itself.
+    //   and across lane A at the top landing's edge. With the outer lining (Lining, below) lane B is x -0.90 .. -0.04,
+    //   the half landing z 1.10 .. 2.00 and both flights 36.1 degrees (2.40 m of run each), and the lining closes the
+    //   outer side and the far end itself.
     // Exterior: Straight(rise, width) is one flight from y 0 to "rise", for the steps from the sea floor up to a Bubble
     // Door (PanelPrefab.BuildSteps); the same box list, so the same collider and plain-model code serves it.
     public class StairsLayout
@@ -71,10 +72,11 @@ namespace AD3D_HabitatSolution.ModularBase
         // The stairs' own outer lining (kit fix pass after delivery 2): a closed wall Lining thick along the outer side
         // (x -1.10 .. -0.90, the whole length) and on the far end behind the half landing (z 2.00 .. 2.20, the whole
         // width), from the lower floor up to the upper floor's level. It closes the spaces under the flights on its own,
-        // whatever the module's walls there are (BuilderSnap.StairsProblem relaxes the lower storey's walls on that),
-        // and narrows lane B to 0.86 m (x -0.90 .. -0.04) and the half landing to 0.70 m (z 1.30 .. 2.00): the
-        // player's capsule is 0.6 across (radius 0.3). The ramps' surfaces are unchanged. Drawn by the kit's MB_Stairs
-        // when it has it (ModuleParts.StairsLined), and by the plain boxes.
+        // whatever the module's far-end wall is (BuilderSnap.StairsProblem relaxes the lower storey's far end on that)
+        // and narrows lane B to 0.86 m (x -0.90 .. -0.04). Review fix R1: the half landing keeps its 0.90 m in front
+        // of the end lining (z 1.10 .. 2.00; at 0.70 the capsule, 0.6 across plus the 0.08 skin each side, could not
+        // pass the divider's end), so the flights run 2.40 m each, 36.1 degrees (was 2.60, 33.9). Lined only when the
+        // kit's stairs are (ModuleParts.StairsLined); the plain boxes are the unlined stairs.
         public const float Lining = 0.20f;
         public static bool Lined => ModuleParts.StairsLined;
 
@@ -85,8 +87,9 @@ namespace AD3D_HabitatSolution.ModularBase
             var l = new StairsLayout();
             float w = LaneWidth, len = HalfLength;
             float lining = lined ? Lining : 0f;
+            float far = len - lining;                  // the half landing's far edge (the end lining's face)
             float low = D.FloorTop - D.Storey, top = D.FloorTop;
-            float zMid = len - HalfLanding, zTop = -len + TopLanding, zStart = -len + Approach;
+            float zMid = far - HalfLanding, zTop = -len + TopLanding, zStart = -len + Approach;
             float runA = zMid - zStart, runB = zMid - zTop;
             float t = (top - low) / (runA + runB);
             float mid = low + runA * t;
@@ -96,7 +99,6 @@ namespace AD3D_HabitatSolution.ModularBase
             l.Risers = Mathf.CeilToInt(l.Rise / 0.25f);
             float aIn = Divider, aOut = w - Side;      // lane A, x
             float bIn = -w + lining, bOut = -Divider;  // lane B, x (narrowed by the lining)
-            float far = len - lining;                  // the half landing's far edge (the end lining's face)
             float landingBottom = top - 2f * D.FloorTop;
 
             l.Ramp("FlightA", aIn, aOut, zStart, low, zMid, mid);
@@ -129,6 +131,23 @@ namespace AD3D_HabitatSolution.ModularBase
             l.Slab("GuardLong", PartGuard, w, w + 2f * D.RailingHalfThick, zTop, len, top, top + GuardHeight, Navy, false);
             l.Slab("GuardAcross", PartGuard, aIn, w, zTop - D.RailingHalfThick, zTop + D.RailingHalfThick, top, top + GuardHeight, Navy, false);
             return l;
+        }
+
+        // Review fix R4: colliders that close a lower-storey side the stairs stand against when that side is open to the
+        // next module but the stairs in use have no lining there (a far end opened under a lined kit, then a bundle with
+        // unlined stairs; or any open outer side). Just outside the room face (0.10 m into the cell, in the joint), from
+        // the lower floor to the upper floor's level, so the unlined half landing keeps its depth; nothing for the
+        // sides a lined layout closes itself.
+        public static List<Box> OpenSideClosures(bool lined, bool outerOpen, bool farOpen)
+        {
+            var l = new StairsLayout();
+            float w = LaneWidth, len = HalfLength, low = D.FloorTop - D.Storey, top = D.FloorTop;
+            const float t = 0.10f;
+            if (outerOpen && !lined)
+                l.Slab("ClosureOuter", PartStairs, -w - t, -w, -len, len, low, top, White, false);
+            if (farOpen && !lined)
+                l.Slab("ClosureEnd", PartStairs, -w - t, w, len, len + t, low, top, White, false);
+            return l.Boxes;
         }
 
         // A straight flight from y 0 at z 0 up to "rise", climbing +Z, "width" wide (x -width/2 .. width/2), at

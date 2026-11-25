@@ -792,7 +792,8 @@ namespace AD3D_HabitatSolution.ModularBase
                     if (m.Sides[s] == SideState.Door && m.Panels[s] != null && m.Panels[s].IsFinished && m.Panels[s] != closedDoor)
                         return true;
                     var n = m.Neighbour[s];
-                    if (n != null && n != removed && reached.Add(n))
+                    // review fix R2: never through a side the stairs close (their lower storey's outer side)
+                    if (n != null && n != removed && !BuilderSnap.StairsCloseSide(m, s) && !StairsCloseFrom(n, m) && reached.Add(n))
                         queue.Enqueue(n);
                 }
                 if (m.Above != null && m.Above != removed && Passable(m.Above, true) && reached.Add(m.Above))
@@ -801,6 +802,13 @@ namespace AD3D_HabitatSolution.ModularBase
                     queue.Enqueue(m.Below);
             }
             return false;
+        }
+
+        // the stairs of module n close its side toward m
+        private static bool StairsCloseFrom(ModuleController n, ModuleController m)
+        {
+            int t = NeighbourSide(n, m);
+            return t >= 0 && BuilderSnap.StairsCloseSide(n, t);
         }
 
         // Removing this module: does the player's part of the habitat still reach a door? True when the player is not
