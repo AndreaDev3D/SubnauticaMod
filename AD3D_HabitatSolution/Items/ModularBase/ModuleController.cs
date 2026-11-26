@@ -170,7 +170,7 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             catch (Exception ex)
             {
-                ModularBaseSystem.WarnLimited("module.Start", $"module {Id} Start failed: {ex}");
+                ModularBaseSystem.WarnLimited($"module.Start.{GetInstanceID()}", $"module {Id} Start failed: {ex}");
             }
             HabitatSystem.MarkDirty();
         }
@@ -292,7 +292,7 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             catch (Exception ex)
             {
-                ModularBaseSystem.WarnLimited("module.OnConstructedChanged", $"module {Id} OnConstructedChanged({constructed}) failed: {ex}");
+                ModularBaseSystem.WarnLimited($"module.OnConstructedChanged.{GetInstanceID()}", $"module {Id} OnConstructedChanged({constructed}) failed: {ex}");
             }
             HabitatSystem.MarkDirty();
         }

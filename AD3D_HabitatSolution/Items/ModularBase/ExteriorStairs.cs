@@ -144,10 +144,19 @@ namespace AD3D_HabitatSolution.ModularBase
         {
             y = float.NegativeInfinity;
             what = null;
-            int count = Physics.RaycastNonAlloc(new Vector3(p.x, from, p.z), Vector3.down, RayBuffer, from - to, ~((1 << LayerID.Player) | (1 << LayerID.Trigger)), QueryTriggerInteraction.Ignore);
+            var start = new Vector3(p.x, from, p.z);
+            int mask = ~((1 << LayerID.Player) | (1 << LayerID.Trigger));
+            var hits = RayBuffer;
+            int count = Physics.RaycastNonAlloc(start, Vector3.down, hits, from - to, mask, QueryTriggerInteraction.Ignore);
+            if (count >= hits.Length)
+            {
+                // a full buffer is an arbitrary subset: this call asks again, allocating
+                hits = Physics.RaycastAll(start, Vector3.down, from - to, mask, QueryTriggerInteraction.Ignore);
+                count = hits.Length;
+            }
             for (int i = 0; i < count; i++)
             {
-                var hit = RayBuffer[i];
+                var hit = hits[i];
                 var c = hit.collider;
                 if (c == null || c.isTrigger || hit.point.y <= y)
                     continue;
@@ -231,10 +240,17 @@ namespace AD3D_HabitatSolution.ModularBase
                 var bay = DockBayController.BayOverlapping(centre, h, rotation);
                 if (bay != null)
                     return $"Dock Bay {bay.Id} (its berths and the room over them stay clear)";
-                int count = Physics.OverlapBoxNonAlloc(centre, h, OverlapBuffer, rotation, ~(1 << LayerID.Trigger), QueryTriggerInteraction.Ignore);
+                var found = OverlapBuffer;
+                int count = Physics.OverlapBoxNonAlloc(centre, h, found, rotation, ~(1 << LayerID.Trigger), QueryTriggerInteraction.Ignore);
+                if (count >= found.Length)
+                {
+                    // a full buffer is an arbitrary subset: this box asks again, allocating
+                    found = Physics.OverlapBox(centre, h, rotation, ~(1 << LayerID.Trigger), QueryTriggerInteraction.Ignore);
+                    count = found.Length;
+                }
                 for (int i = 0; i < count; i++)
                 {
-                    var col = OverlapBuffer[i];
+                    var col = found[i];
                     if (col == null || col.isTrigger)
                         continue;
                     if (col.GetComponentInParent<Player>() != null)
@@ -696,7 +712,7 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             catch (Exception ex)
             {
-                ModularBaseSystem.WarnLimited("stairs.Start", $"Exterior Stairs {Id} Start failed: {ex}");
+                ModularBaseSystem.WarnLimited($"stairs.Start.{GetInstanceID()}", $"Exterior Stairs {Id} Start failed: {ex}");
                 _nextMeasure = Time.time + 1f;
             }
         }
@@ -775,7 +791,7 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             catch (Exception ex)
             {
-                ModularBaseSystem.WarnLimited("stairs.OnConstructedChanged", $"Exterior Stairs {Id} OnConstructedChanged({constructed}) failed: {ex}");
+                ModularBaseSystem.WarnLimited($"stairs.OnConstructedChanged.{GetInstanceID()}", $"Exterior Stairs {Id} OnConstructedChanged({constructed}) failed: {ex}");
                 _nextMeasure = Time.time + 1f;
             }
             PlatformSystem.MarkDirty();

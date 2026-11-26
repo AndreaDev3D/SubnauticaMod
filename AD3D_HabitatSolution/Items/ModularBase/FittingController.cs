@@ -219,7 +219,8 @@ namespace AD3D_HabitatSolution.ModularBase
         // Stage 7: a Roof Hatch's roof with the opening (MB_RoofHatch) mirrored across the quadrant frame's diagonal in
         // quadrants 1 and 3, as the Ladder Hatch's (ShowEdge), so its ceiling fixtures run as in the other modules; the
         // collar, the ladder and the triggers stay as they are (the opening is centred on that diagonal)
-        // drawRoof false (the unfinished piece's build copy, review of 40a95b7): no roof of its own, since the room
+        // drawRoof false (the unfinished piece's build copy and the builder's ghost, reviews of 40a95b7 and 46ec1f2): no
+        // roof of its own, since the room
         // still draws MB_Roof in the same place until the hatch is finished and the two would flicker; the collar and
         // the ladder are drawn
         public static void ShowRoofHatch(Transform model, int quadrant, bool drawRoof = true)
@@ -308,7 +309,7 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             catch (Exception ex)
             {
-                ModularBaseSystem.WarnLimited("fitting.Start", $"{Name} {Id} Start failed: {ex}");
+                ModularBaseSystem.WarnLimited($"fitting.Start.{GetInstanceID()}", $"{Name} {Id} Start failed: {ex}");
             }
         }
 
@@ -553,7 +554,7 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             catch (Exception ex)
             {
-                ModularBaseSystem.WarnLimited("fitting.OnConstructedChanged", $"{Name} {Id} OnConstructedChanged({constructed}) failed: {ex}");
+                ModularBaseSystem.WarnLimited($"fitting.OnConstructedChanged.{GetInstanceID()}", $"{Name} {Id} OnConstructedChanged({constructed}) failed: {ex}");
             }
             HabitatSystem.MarkDirty();
         }
@@ -1096,6 +1097,9 @@ namespace AD3D_HabitatSolution.ModularBase
                     continue;
                 var piece = c.GetComponent<PlatformPiece>();
                 if (piece != null && piece.Part == PlatformPart.Deck)
+                    continue;
+                // a fish or a dropped item (the game makes one lying still kinematic): pushed aside, as InTheWay
+                if (c.GetComponentInParent<Creature>() != null || c.GetComponentInParent<Pickupable>() != null)
                     continue;
                 var vehicle = c.GetComponentInParent<Vehicle>();
                 if (vehicle != null)

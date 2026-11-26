@@ -114,7 +114,10 @@ namespace AD3D_HabitatSolution.ModularBase
         {
             var key = (deck.GetInstanceID(), s, h);
             var origin = ExteriorStairsController.HalfOrigin(deck, s, h);
-            if (_stairsCache.TryGetValue(key, out var kept) && Time.time < kept.until && (kept.origin - origin).sqrMagnitude < 1e-6f)
+            // never on the frame the place button goes down: BuildModeInputHandler runs Builder.Update (this snap) and
+            // then Builder.TryPlace in that same frame, on this answer
+            bool placing = GameInput.GetButtonDown(GameInput.Button.LeftHand);
+            if (!placing && _stairsCache.TryGetValue(key, out var kept) && Time.time < kept.until && (kept.origin - origin).sqrMagnitude < 1e-6f)
             {
                 m = kept.m;
                 return kept.why;
@@ -222,7 +225,7 @@ namespace AD3D_HabitatSolution.ModularBase
             PlacementTarget = m.gameObject;   // Builder.TryPlace from outside parents the piece to this module's SubRoot
             var ghost = Builder.GetGhostModel();
             if (ghost != null)
-                FittingController.ShowRoofHatch(ghost.transform, quadrants[0]);
+                FittingController.ShowRoofHatch(ghost.transform, quadrants[0], false);
             LastResult = $"roof hatch: module {m.Id} quadrant {quadrants[0]}";
             // the room's rules
             if (!m.IsFinished)
@@ -251,7 +254,7 @@ namespace AD3D_HabitatSolution.ModularBase
             int chosen = pick >= 0 ? pick : quadrants[0];
             PlaceRotation = m.transform.rotation * D.SideRotation(chosen);
             if (ghost != null)
-                FittingController.ShowRoofHatch(ghost.transform, chosen);
+                FittingController.ShowRoofHatch(ghost.transform, chosen, false);
             LastResult = $"roof hatch: module {m.Id} quadrant {chosen}" + (pick >= 0 && pick != quadrants[0] ? $" (aimed at {quadrants[0]}: {first})" : "");
             if (pick < 0)
                 return Refuse(first + " (and no other quarter of this roof can take the hatch)", out reason);

@@ -131,7 +131,7 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             catch (Exception ex)
             {
-                ModularBaseSystem.WarnLimited("platform.Start", $"Base Platform {Id} Start failed: {ex}");
+                ModularBaseSystem.WarnLimited($"platform.Start.{GetInstanceID()}", $"Base Platform {Id} Start failed: {ex}");
             }
             PlatformSystem.MarkDirty();
         }
@@ -196,7 +196,7 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             catch (Exception ex)
             {
-                ModularBaseSystem.WarnLimited("platform.OnConstructedChanged", $"Base Platform {Id} OnConstructedChanged({constructed}) failed: {ex}");
+                ModularBaseSystem.WarnLimited($"platform.OnConstructedChanged.{GetInstanceID()}", $"Base Platform {Id} OnConstructedChanged({constructed}) failed: {ex}");
                 NextLegs = 0f;
             }
             PlatformSystem.MarkDirty();
@@ -206,7 +206,7 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             catch (Exception ex)
             {
-                ModularBaseSystem.WarnLimited("platform.FeetAbove", $"Base Platform {Id}: the feet above it failed: {ex}");
+                ModularBaseSystem.WarnLimited($"platform.FeetAbove.{GetInstanceID()}", $"Base Platform {Id}: the feet above it failed: {ex}");
             }
             HabitatSystem.MarkDirty();
         }

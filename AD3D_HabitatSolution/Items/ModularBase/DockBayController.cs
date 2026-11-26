@@ -336,7 +336,7 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             catch (Exception ex)
             {
-                ModularBaseSystem.WarnLimited("dockbay.Start", $"Dock Bay {Id} Start failed: {ex}");
+                ModularBaseSystem.WarnLimited($"dockbay.Start.{GetInstanceID()}", $"Dock Bay {Id} Start failed: {ex}");
             }
         }
 
@@ -416,7 +416,7 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             catch (Exception ex)
             {
-                ModularBaseSystem.WarnLimited("dockbay.OnConstructedChanged", $"Dock Bay {Id} OnConstructedChanged({constructed}) failed: {ex}");
+                ModularBaseSystem.WarnLimited($"dockbay.OnConstructedChanged.{GetInstanceID()}", $"Dock Bay {Id} OnConstructedChanged({constructed}) failed: {ex}");
             }
             try
             {
@@ -435,7 +435,7 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             catch (Exception ex)
             {
-                ModularBaseSystem.WarnLimited("dockbay.OnConstructedChanged.power", $"Dock Bay {Id} OnConstructedChanged({constructed}): the power link or the slot check failed: {ex}");
+                ModularBaseSystem.WarnLimited($"dockbay.OnConstructedChanged.power.{GetInstanceID()}", $"Dock Bay {Id} OnConstructedChanged({constructed}): the power link or the slot check failed: {ex}");
             }
             HabitatSystem.MarkDirty();
         }
