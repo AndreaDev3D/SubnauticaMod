@@ -62,6 +62,7 @@ namespace AD3D_HabitatSolution.ModularBase
                         $"player habitat {(HabitatSystem.PlayerHabitat != null ? HabitatSystem.PlayerHabitat.Name : "none")}");
                 }
                 sb.AppendLine($"  kit: {ModuleParts.KitState}; clip material: {ModuleController.ClipMaterialSource}; last snap: {BuilderSnap.LastResult}");
+                sb.AppendLine($"  {BuilderTab.MenuState()}");
 
                 sb.AppendLine($"  {HabitatSystem.Habitats.Count} habitat(s), {ModuleController.All.Count} module(s), {PanelController.All.Count} panel(s), {FittingController.All.Count} fitting(s)");
                 foreach (var habitat in HabitatSystem.Habitats)

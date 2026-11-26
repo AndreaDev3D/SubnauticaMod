@@ -192,6 +192,38 @@ namespace AD3D_HabitatSolution.ModularBase
             return true;
         }
 
+        // For the reports: what the builder menu would show in the tab right now, piece by piece. The menu draws a piece
+        // only when the game counts it as known (KnownTech) or as locked-but-scannable; anything else is left out
+        // without a word, so a piece "not there" in the menu is answered here.
+        public static string MenuState()
+        {
+            try
+            {
+                if (!_ready)
+                    return "builder tab: none (the pieces are in Exterior modules)";
+                var groups = MenuGroups();
+                var lists = (List<TechType>[])GroupsTechTypesField().GetValue(null);
+                int index = groups != null ? groups.IndexOf(_group) : -1;
+                if (index < 0 || lists == null || index >= lists.Length || lists[index] == null)
+                    return "builder tab: its list is not made yet";
+                var parts = new List<string>();
+                int shown = 0;
+                foreach (var type in lists[index])
+                {
+                    var state = KnownTech.GetTechUnlockState(type);
+                    bool drawn = state == TechUnlockState.Available || state == TechUnlockState.Locked;
+                    if (drawn)
+                        shown++;
+                    parts.Add($"{type} {(drawn ? "shown" : "NOT SHOWN")} ({state}{(SpriteManager.Get(type) == null ? ", no icon" : "")})");
+                }
+                return $"builder tab \"{TabLabel}\" (tab {index + 1} of {groups.Count}): {shown} of {lists[index].Count} piece(s) shown: {string.Join(", ", parts)}";
+            }
+            catch (Exception ex)
+            {
+                return $"builder tab: could not be read ({ex.Message})";
+            }
+        }
+
         // Takes back only what AddToBuilderMenu added (a grown array with one empty slot at the end is harmless: the
         // menu reads as many entries as it has tabs).
         private static void RemoveFromBuilderMenu()
