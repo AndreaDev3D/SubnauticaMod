@@ -14,8 +14,8 @@ namespace AD3D_HabitatSolution.ModularBase
     // side and stacked, Window and Bubble Door panels on a module's outer sides, and the fittings inside (Module Arch,
     // Inner Wall, Inner Door, Ladder Hatch, Open Floor). Subnautica only. Plugin.cs registers it from one marked block.
     //
-    // Files: ModularBaseSystem (registration, sizes, log), ModuleParts (the kit art or plain boxes of the same sizes),
-    // ModulePrefab / PanelPrefab / FittingPrefab (the buildables), ModuleController / PanelController /
+    // Files: ModularBaseSystem (registration, sizes, log), BuilderTab (the pieces' own Habitat Builder tab), ModuleParts
+    // (the kit art or plain boxes of the same sizes), ModulePrefab / PanelPrefab / FittingPrefab (the buildables), ModuleController / PanelController /
     // FittingController (one per object), HabitatSystem (joins, sides, corners, slabs, dividers, the player's current
     // sub, the door crossings), HabitatShell (the colliders the player touches),
     // HabitatPowerPool (one power level per habitat), BuilderSnap (the only Harmony patch: where the ghost goes),
@@ -53,8 +53,12 @@ namespace AD3D_HabitatSolution.ModularBase
         public static TechType DockMembraneType { get; private set; }
         public static TechType PlatformType { get; private set; }
 
+        // Registered in this order (unchanged); listed in the builder tab as
+        // module, wall pieces (window, door), inner pieces (arch, inner wall, inner door), floor and stairs pieces (ladder
+        // hatch, open floor, railing, stairs), platform, dock (bay, membrane): only the platform moves, ahead of the bay.
         public static void Register()
         {
+            BuilderTab.Setup();
             ModuleType = RegisterPiece(ModuleClassId, "Habitat Module",
                 "A 5 x 5 m room of the modular habitat. Place it beside another module (aim at a solid wall, from outside or inside) and the two become one open room, with one air supply and one power level; aim at a roof or a ceiling to stack it on top. Build a Bubble Door on a wall to get in.",
                 new List<Ingredient> { new Ingredient(TechType.Titanium, 2) }, TechType.BaseRoom,
@@ -109,13 +113,13 @@ namespace AD3D_HabitatSolution.ModularBase
             PlatformType = RegisterPiece(PlatformClassId, "Base Platform",
                 "A 5 x 5 m deck on legs for the modular habitat, level whatever the sea floor does. Aim at the ground: the rotate keys raise or lower the deck; aim beside a platform and the next piece joins it at the same height. Build Habitat Modules, a Dock Bay and Railings on it.",
                 new List<Ingredient> { new Ingredient(TechType.Titanium, 2) }, TechType.BaseFoundation,
-                (id, type) => PlatformPrefab.Build(id, type));
+                (id, type) => PlatformPrefab.Build(id, type), listBefore: DockBayType);
             TestBoxStub.Register();
             BuilderSnap.Apply();
             Log($"registered {ModuleClassId} ({ModuleType}), {WindowClassId} ({WindowType}), {DoorClassId} ({DoorType}), {ArchClassId} ({ArchType}), " +
                 $"{InnerWallClassId} ({InnerWallType}), {InnerDoorClassId} ({InnerDoorType}), {LadderClassId} ({LadderType}), {OpenFloorClassId} ({OpenFloorType}), " +
                 $"{RailingClassId} ({RailingType}), {StairsClassId} ({StairsType}), {DockBayClassId} ({DockBayType}), {DockMembraneClassId} ({DockMembraneType}), {PlatformClassId} ({PlatformType}) " +
-                $"in the Habitat Builder > Exterior modules; the stage 1 test box ({TestBoxStub.ClassId}) is a stub that removes itself from old saves");
+                $"in the Habitat Builder > {(BuilderTab.Active ? "its own tab" : "Exterior modules")}; the stage 1 test box ({TestBoxStub.ClassId}) is a stub that removes itself from old saves");
         }
 
         public static bool IsFitting(TechType type, out FittingKind kind)
@@ -158,15 +162,16 @@ namespace AD3D_HabitatSolution.ModularBase
             return info;
         }
 
+        // listBefore: in the builder tab, list this piece ahead of that one (the registration order itself is unchanged)
         private static TechType RegisterPiece(string classId, string name, string description, List<Ingredient> ingredients, TechType icon,
-            Func<string, TechType, GameObject> build)
+            Func<string, TechType, GameObject> build, TechType listBefore = TechType.None)
         {
             var info = WithIconFor(PrefabInfo.WithTechType(classId, name, description, unlockAtStart: true), classId, icon);
             var techType = info.TechType;
             var prefab = new CustomPrefab(info);
             prefab.SetGameObject(result => GetGameObject(result, () => build(classId, techType), classId));
             prefab.SetRecipe(new RecipeData { craftAmount = 1, Ingredients = ingredients });
-            prefab.SetPdaGroupCategory(TechGroup.ExteriorModules, TechCategory.ExteriorModule);
+            BuilderTab.Assign(prefab, listBefore);   // its own Habitat Builder tab (else Exterior modules)
             prefab.Register();
             return techType;
         }
@@ -279,11 +284,24 @@ namespace AD3D_HabitatSolution.ModularBase
     public class IconWaiter : MonoBehaviour
     {
         private static readonly List<(TechType type, TechType borrowed, string classId)> _pending = new List<(TechType, TechType, string)>();
+        private static readonly List<(string what, Action action)> _later = new List<(string, Action)>();
         private static IconWaiter _instance;
 
         public static void Add(TechType type, TechType borrowed, string classId)
         {
             _pending.Add((type, borrowed, classId));
+            Ensure();
+        }
+
+        // Runs an icon step that needs the game's sprites (the builder tab's stand-in), after the borrowed icons.
+        public static void Later(string what, Action action)
+        {
+            _later.Add((what, action));
+            Ensure();
+        }
+
+        private static void Ensure()
+        {
             if (_instance == null)
             {
                 var go = new GameObject("HabitatModularBaseIconWaiter");
@@ -309,6 +327,19 @@ namespace AD3D_HabitatSolution.ModularBase
                 }
             }
             _pending.Clear();
+            foreach (var (what, action) in _later)
+            {
+                try
+                {
+                    action();
+                    ModularBaseSystem.Log($"{what} set now that the sprite atlases have loaded");
+                }
+                catch (Exception ex)
+                {
+                    ModularBaseSystem.Warn($"setting {what} failed: {ex.Message}");
+                }
+            }
+            _later.Clear();
             Destroy(gameObject);
             _instance = null;
         }

@@ -861,20 +861,20 @@ namespace AD3D_HabitatSolution.ModularBase
                 if (m.Habitat.FinishedDoors() == 0)
                 {
                     Hint(m.Habitat.Modules.Count == 1
-                        ? "Habitat Module finished. It has no entrance yet: build a Bubble Door on one of its walls (Habitat Builder, Exterior modules)"
-                        : "This habitat has no entrance yet: build a Bubble Door on a solid wall (Habitat Builder, Exterior modules)", false);
+                        ? $"Habitat Module finished. It has no entrance yet: build a Bubble Door on one of its walls (Habitat Builder, {BuilderTab.Label})"
+                        : $"This habitat has no entrance yet: build a Bubble Door on a solid wall (Habitat Builder, {BuilderTab.Label})", false);
                     break;
                 }
                 if (m.Below != null && !ReachesDoor(m))
                 {
-                    Hint("Module stacked. Build a Ladder Hatch in its floor to get up there (Habitat Builder, Exterior modules)", false);
+                    Hint($"Module stacked. Build a Ladder Hatch in its floor to get up there (Habitat Builder, {BuilderTab.Label})", false);
                     break;
                 }
             }
             _justFinished.Clear();
         }
 
-        public const string NoDoorInside = "This part of the habitat has no way to a Bubble Door. Build one from inside: Habitat Builder, Exterior modules, Bubble Door, aimed at a solid wall. " +
+        public static string NoDoorInside => $"This part of the habitat has no way to a Bubble Door. Build one from inside: Habitat Builder, {BuilderTab.Label}, Bubble Door, aimed at a solid wall. " +
             "Or take down the module you are in with the builder at its control plate on the ceiling.";
 
         public static void Hint(string message, bool always)
