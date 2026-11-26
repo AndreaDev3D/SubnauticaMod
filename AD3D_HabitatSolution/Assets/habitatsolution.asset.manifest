@@ -1,9 +1,9 @@
 ManifestFileVersion: 0
-CRC: 758027037
+CRC: 2447350277
 Hashes:
   AssetFileHash:
     serializedVersion: 2
-    Hash: 2f4f40a7851b3c73468d998abfa6597c
+    Hash: f1ec1d2234399e254b4bf048dd9cee06
   TypeTreeHash:
     serializedVersion: 2
     Hash: bb28e223b524cc6b7637a7337cb8f8b5
@@ -54,6 +54,7 @@ Assets:
 - Assets/Habitat Solution/Icons/Habitat_DeepSashimiBento.png
 - Assets/Habitat Solution/Prefabs/Habitat_Toilet.prefab
 - Assets/Habitat Solution/Prefabs/Habitat_Jukebox.prefab
+- Assets/Habitat Solution/Icons/Habitat_ModuleRoofHatch.png
 - Assets/Habitat Solution/Prefabs/Habitat_Kitchen.prefab
 - Assets/Habitat Solution/Prefabs/Habitat_Chair.prefab
 - Assets/Habitat Solution/Icons/Habitat_ModuleLadder.png
@@ -75,6 +76,7 @@ Assets:
 - Assets/Habitat Solution/Icons/Habitat_ModuleRailing.png
 - Assets/Habitat Solution/Icons/Habitat_ModuleInnerWall.png
 - Assets/Habitat Solution/Prefabs/Food/Habitat_ReefMakiBento.prefab
+- Assets/Habitat Solution/Icons/Habitat_ExteriorStairs.png
 - Assets/Habitat Solution/Prefabs/Food/Habitat_BladderfishBroth.prefab
 - Assets/Habitat Solution/Icons/Habitat_MelonSalad.png
 - Assets/Habitat Solution/Icons/Habitat_WashBasin.png
