@@ -112,6 +112,13 @@ namespace AD3D_HabitatSolution.ModularBase
         // platform frame, reaching 1.10 m under the deck's underside (y -1.60); kit only (no plain stand-in), shown by
         // PlatformSystem.PlaceUtility
         public const string PlatformUtility = "PF_Utility";
+        // stage 7, proposed (stage7-report.md, "Kit parts"): the Exterior Stairs in the STAIRS frame (origin on side 0's
+        // cell line at the middle of the half, at the deck top; +Z outward and down the flight; the step, landing and
+        // foot each about the nosing at the top of their riser), and the Roof Hatch's collar with its closed lid and its
+        // short ladder in the room's own module frame, quadrant 0 (as MB_Ladder). Kit or plain boxes of the same sizes.
+        public const string StairsTop = "EX_StairsTop", StairsStep = "EX_StairsStep", StairsLanding = "EX_StairsLanding", StairsFoot = "EX_StairsFoot";
+        public const string RoofHatchCollar = "MB_RoofHatchCollar", RoofLadder = "MB_RoofLadder";
+        public static readonly string[] Proposed7 = { StairsTop, StairsStep, StairsLanding, StairsFoot, RoofHatchCollar, RoofLadder };
 
         public static readonly Vector3 MembranePivot = new Vector3(0f, (D.DoorBottom + D.DoorTop) / 2f, D.Membrane);
 
@@ -315,7 +322,7 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             var optional = new List<string>();
             var plain4 = new List<string>();
-            foreach (var name in Proposed4.Concat(Proposed5).Concat(Proposed6))
+            foreach (var name in Proposed4.Concat(Proposed5).Concat(Proposed6).Concat(Proposed7))
             {
                 var part = FindDeep(_kit.transform, name);
                 if (part != null)
@@ -469,6 +476,14 @@ namespace AD3D_HabitatSolution.ModularBase
             ExpectBounds(PlatformUtility, new Vector3(-1.665f, -1.60f, 0.35f), new Vector3(1.41f, -0.497f, 1.25f), ref fix);
             // the cap over a room (Dims.CapBottom .. CapTop)
             ExpectBounds(PlatformCap, new Vector3(-D.Half, D.CapBottom, -D.Half), new Vector3(D.Half, D.CapTop, D.Half), ref fix);
+            // stage 7 (stage7-report.md): the stairs' parts in the stairs frame, about their own pivots; the hatch's
+            // collar and ladder in the room's frame, quadrant 0
+            ExpectBounds(StairsTop, new Vector3(-1.25f, -0.55f, -0.25f), new Vector3(1.25f, 1.15f, 0.15f), ref fix);
+            ExpectBounds(StairsStep, new Vector3(-0.76f, -0.60f, 0f), new Vector3(0.76f, 0.93f, 0.3429f), ref fix);
+            ExpectBounds(StairsLanding, new Vector3(-0.76f, -0.45f, 0f), new Vector3(0.76f, 0.93f, 0.90f), ref fix);
+            ExpectBounds(StairsFoot, new Vector3(-0.76f, -0.50f, 0f), new Vector3(0.76f, 0.93f, 0.90f), ref fix);
+            ExpectBounds(RoofHatchCollar, new Vector3(-1.90f, 3.137f, -1.90f), new Vector3(-0.60f, 3.78f, -0.60f), ref fix);
+            ExpectBounds(RoofLadder, new Vector3(-0.883f, 0.30f, -1.50f), new Vector3(-0.748f, 3.30f, -1.00f), ref fix);
             // the vehicle dock (habitat-solution.md, "Vehicle dock (v1, 2026-11-25)" and its fix pass, kit md5 340ac608,
             // 73 meshes; the numbers re-measured from the FBX): the bay frame (beams, roof, feet), the slot frame (pad,
             // numbers, carriage), the pivot frames (the arm, the claw and the shoulder at their top centres), MB_Post's
@@ -1117,6 +1132,45 @@ namespace AD3D_HabitatSolution.ModularBase
                     mesh.Box(Orange(), new Vector3(0.45f, -D.ClampHeadThick + 0.005f, 0f), new Vector3(0.30f, 0.01f, 1.60f));
                     mesh.Box(Orange(), new Vector3(-0.45f, -D.ClampHeadThick + 0.005f, 0f), new Vector3(0.30f, 0.01f, 1.60f));
                     break;
+                // stage 7 (stage7-report.md): the Exterior Stairs' units (stairs frame) and the Roof Hatch's collar and
+                // ladder (module frame, quadrant 0)
+                case StairsTop:
+                case StairsStep:
+                case StairsLanding:
+                case StairsFoot:
+                    ExteriorStairsPrefab.Plain(part, mesh);
+                    break;
+                case RoofHatchCollar:
+                {
+                    // a sleeve lining the opening from the ceiling up, the collar ring round it standing over the roof,
+                    // the closed lid on it with an orange grip
+                    var c = D.HatchCentre0;
+                    float inner = D.HatchHalf - 0.05f, ring = D.HatchHalf + 0.15f, y0 = 3.137f, top = 3.70f, lid = 3.75f;
+                    for (int e = 0; e < 4; e++)
+                    {
+                        // the even edges run the whole width, the odd ones fit between them (no overlap, no shared face)
+                        var r = D.SideRotation(e);
+                        bool full = e % 2 == 0;
+                        mesh.Box(Navy(), Quaternion.Inverse(r) * (c + r * new Vector3(0f, (y0 + top) / 2f, (inner + D.HatchHalf) / 2f)),
+                            new Vector3(2f * (full ? D.HatchHalf : inner), top - y0, D.HatchHalf - inner), r);
+                        mesh.Box(Navy(), Quaternion.Inverse(r) * (c + r * new Vector3(0f, (3.30f + top) / 2f, (D.HatchHalf + ring) / 2f)),
+                            new Vector3(2f * (full ? ring : D.HatchHalf), top - 3.30f, ring - D.HatchHalf), r);
+                    }
+                    mesh.Box(White(), c + new Vector3(0f, (top + lid) / 2f, 0f), new Vector3(2f * ring - 0.10f, lid - top, 2f * ring - 0.10f));
+                    mesh.Box(Orange(), c + new Vector3(0f, lid + 0.015f, 0f), new Vector3(0.40f, 0.03f, 0.06f));
+                    break;
+                }
+                case RoofLadder:
+                {
+                    // MB_Ladder's rails and rungs, from the room's floor to under the closed lid
+                    var c = D.HatchCentre0;
+                    float x = c.x + D.HatchHalf - 0.05f, y0 = D.FloorTop, y1 = 3.30f;
+                    foreach (float dz in new[] { -0.25f, 0.25f })
+                        mesh.Box(Navy(), new Vector3(x, (y0 + y1) / 2f, c.z + dz), new Vector3(0.05f, y1 - y0, 0.05f));
+                    for (float y = y0 + 0.30f; y < y1 - 0.1f; y += 0.30f)
+                        mesh.Box(White(), new Vector3(x, y, c.z), new Vector3(0.04f, 0.04f, 0.45f));
+                    break;
+                }
                 case StoreySeal:
                 case StoreyCollar:
                 case OpenFloorEdgeEndL:

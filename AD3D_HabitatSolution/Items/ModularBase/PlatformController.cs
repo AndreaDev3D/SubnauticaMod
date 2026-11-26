@@ -1307,6 +1307,8 @@ namespace AD3D_HabitatSolution.ModularBase
                     f.ApplyDerived();
                     KeepRailColliders(f);
                 }
+            // stage 7: the Exterior Stairs on the decks look at their platform and their ground again
+            ExteriorStairsController.MarkAllDirty();
 
             // a line per group, logged when it changes
             var seen = new HashSet<int>();
@@ -1459,6 +1461,9 @@ namespace AD3D_HabitatSolution.ModularBase
             return up <= 0f || !Physics.Raycast(from, Vector3.up, up, terrain, QueryTriggerInteraction.Ignore);
         }
 
+        // stage 7: what the Exterior Stairs land on is what a leg stands on
+        public static bool CountsAsGround(Collider c) => Counts(null, c);
+
         private static bool Counts(PlatformController self, Collider c)
         {
             if (c == null || c.isTrigger)
@@ -1470,6 +1475,7 @@ namespace AD3D_HabitatSolution.ModularBase
             if (c.GetComponentInParent<PlatformController>() != null || c.GetComponentInParent<Player>() != null || c.GetComponentInParent<Vehicle>() != null
                 || c.GetComponentInParent<Creature>() != null || c.GetComponentInParent<Pickupable>() != null || c.GetComponentInParent<ShellPiece>() != null
                 || c.GetComponentInParent<DockBayController>() != null || c.GetComponentInParent<DoorStepsTag>() != null || c.GetComponentInParent<FittingController>() != null
+                || c.GetComponentInParent<ExteriorStairsController>() != null
                 || c.GetComponent<MembraneBlockerTag>() != null)
                 return false;
             var body = c.attachedRigidbody;
@@ -1566,6 +1572,9 @@ namespace AD3D_HabitatSolution.ModularBase
             foreach (var f in FittingController.All)
                 if (f != null && f.Kind == FittingKind.Railing && f.Module == null && f.Platform == p && !PlatformController.All.Any(q => q != null && q != p && q.IsFinished && SegmentOn(q, f)))
                     return "A Railing stands on this platform: remove it first";
+            // stage 7: Exterior Stairs come down from its edge
+            if (ExteriorStairsController.All.Any(e => e != null && e.PoseIsReal && e.StandsOn(p)))
+                return "Exterior Stairs come down from this platform: remove them first";
             // anything built on the deck (the game's outdoor pieces): it would float
             var centre = p.transform.position + Vector3.up * 0.25f;
             foreach (var c in Physics.OverlapBox(centre, new Vector3(D.Half - 0.1f, 0.22f, D.Half - 0.1f), p.transform.rotation, ~((1 << LayerID.Player) | (1 << LayerID.Trigger)), QueryTriggerInteraction.Ignore))

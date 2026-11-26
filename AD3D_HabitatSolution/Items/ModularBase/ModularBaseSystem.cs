@@ -38,6 +38,8 @@ namespace AD3D_HabitatSolution.ModularBase
         public const string DockBayClassId = "Habitat_ModuleDockBay";
         public const string DockMembraneClassId = "Habitat_ModuleDockMembrane";
         public const string PlatformClassId = "Habitat_Platform";
+        public const string ExteriorStairsClassId = "Habitat_ExteriorStairs";
+        public const string RoofHatchClassId = "Habitat_ModuleRoofHatch";
 
         public static TechType ModuleType { get; private set; }
         public static TechType WindowType { get; private set; }
@@ -52,6 +54,8 @@ namespace AD3D_HabitatSolution.ModularBase
         public static TechType DockBayType { get; private set; }
         public static TechType DockMembraneType { get; private set; }
         public static TechType PlatformType { get; private set; }
+        public static TechType ExteriorStairsType { get; private set; }
+        public static TechType RoofHatchType { get; private set; }
 
         // Registered in this order (unchanged); listed in the builder tab as
         // module, wall pieces (window, door), inner pieces (arch, inner wall, inner door), floor and stairs pieces (ladder
@@ -115,11 +119,22 @@ namespace AD3D_HabitatSolution.ModularBase
                 "A 5 x 5 m deck on legs for the modular habitat, level whatever the sea floor does. Aim at the ground: the rotate keys raise or lower the deck; aim beside a platform and the next piece joins it at the same height. Build Habitat Modules, a Dock Bay and Railings on it.",
                 new List<Ingredient> { new Ingredient(TechType.Titanium, 2) }, TechType.BaseFoundation,
                 (id, type) => PlatformPrefab.Build(id, type), listBefore: DockBayType);
+            // stage 7 (stage7-report.md): the Exterior Stairs, listed after the Base Platform; the Roof Hatch, after the
+            // Ladder Hatch. Stand-in icons from the game (WithIconFor) until the bundle has theirs.
+            ExteriorStairsType = RegisterPiece(ExteriorStairsClassId, "Exterior Stairs",
+                "A straight flight of steps, 1.4 m wide, from the free edge of a Base Platform's deck down to what is below it: the sea floor, a foundation, another deck or a room's roof. Aim at the edge of the deck: it takes the half of that side you aim at. Up to 7 m, with a landing half-way on a long flight.",
+                new List<Ingredient> { new Ingredient(TechType.Titanium, 2) }, TechType.BaseLadder,
+                (id, type) => ExteriorStairsPrefab.Build(id, type), listBefore: DockBayType);
+            RoofHatchType = RegisterPiece(RoofHatchClassId, "Roof Hatch",
+                "A 1 x 1 m hatch with a ladder between a Habitat Module and its own roof, for a module with nothing stacked on it. Aim at the roof from outside or at the ceiling from inside: it takes the quarter you aim at. Climb the ladder or use the hatch to go in or out, on land and under water.",
+                new List<Ingredient> { new Ingredient(TechType.Titanium, 1), new Ingredient(TechType.Glass, 1) }, TechType.BaseHatch,
+                (id, type) => FittingPrefab.Build(id, type, FittingKind.RoofHatch), listBefore: OpenFloorType);
             TestBoxStub.Register();
             BuilderSnap.Apply();
             Log($"registered {ModuleClassId} ({ModuleType}), {WindowClassId} ({WindowType}), {DoorClassId} ({DoorType}), {ArchClassId} ({ArchType}), " +
                 $"{InnerWallClassId} ({InnerWallType}), {InnerDoorClassId} ({InnerDoorType}), {LadderClassId} ({LadderType}), {OpenFloorClassId} ({OpenFloorType}), " +
-                $"{RailingClassId} ({RailingType}), {StairsClassId} ({StairsType}), {DockBayClassId} ({DockBayType}), {DockMembraneClassId} ({DockMembraneType}), {PlatformClassId} ({PlatformType}) " +
+                $"{RailingClassId} ({RailingType}), {StairsClassId} ({StairsType}), {DockBayClassId} ({DockBayType}), {DockMembraneClassId} ({DockMembraneType}), {PlatformClassId} ({PlatformType}), " +
+                $"{ExteriorStairsClassId} ({ExteriorStairsType}), {RoofHatchClassId} ({RoofHatchType}) " +
                 $"in the Habitat Builder > {(BuilderTab.Active ? "its own tab" : "Exterior modules")}; the stage 1 test box ({TestBoxStub.ClassId}) is a stub that removes itself from old saves");
         }
 
@@ -135,6 +150,7 @@ namespace AD3D_HabitatSolution.ModularBase
             else if (type == OpenFloorType) kind = FittingKind.OpenFloor;
             else if (type == RailingType) kind = FittingKind.Railing;
             else if (type == StairsType) kind = FittingKind.Stairs;
+            else if (type == RoofHatchType) kind = FittingKind.RoofHatch;
             else return false;
             return true;
         }
@@ -286,7 +302,7 @@ namespace AD3D_HabitatSolution.ModularBase
         }
 
         public static bool IsOurs(TechType type) => type != TechType.None && (type == ModuleType || type == WindowType || type == DoorType
-            || type == DockBayType || type == DockMembraneType || type == PlatformType || IsFitting(type, out _));
+            || type == DockBayType || type == DockMembraneType || type == PlatformType || type == ExteriorStairsType || IsFitting(type, out _));
 
         // Review fix F1: is a piece's transform its real pose yet? A piece read back from a save is made by Nautilus
         // (InstantiatePrefabAsync) active, unparented, at the world origin, and its Start can run before the saver gives
@@ -385,7 +401,7 @@ namespace AD3D_HabitatSolution.ModularBase
     public enum PanelKind { Window, Door, DockMembrane }
 
     // The pieces placed inside a habitat (FittingController): saved as children of the module they belong to.
-    public enum FittingKind { Arch, InnerWall, InnerDoor, Ladder, OpenFloor, Railing, Stairs }
+    public enum FittingKind { Arch, InnerWall, InnerDoor, Ladder, OpenFloor, Railing, Stairs, RoofHatch }
 
     // What a module's side holds. Derived every time from the grid, the panels and the arches, never saved.
     // Open: shared with a finished neighbour, no wall (revision 3); Arch: shared, with a Module Arch on it.

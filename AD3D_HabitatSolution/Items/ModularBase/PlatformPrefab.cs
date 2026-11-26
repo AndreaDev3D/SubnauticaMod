@@ -134,7 +134,7 @@ namespace AD3D_HabitatSolution.ModularBase
         }
 
         // the kit's part under a holder turned by "turn" quarter turns, else the plain boxes of the same size
-        private static GameObject Part(string part, Transform parent, int turn, Action<KitMesh> plain)
+        internal static GameObject Part(string part, Transform parent, int turn, Action<KitMesh> plain)
         {
             if (ModuleParts.HasArt(part))
                 return ModuleParts.Create(part, parent, turn, out _);
@@ -212,23 +212,23 @@ namespace AD3D_HabitatSolution.ModularBase
         // the leg's three parts about their own pivots: the top collar hangs from the deck's underside (pivot at its top
         // centre), the shaft is 1 m long downwards from its top centre (scaled in y to its length), the foot pad stands
         // on its bottom centre
-        private static void PlainLegTop(KitMesh m)
+        internal static void PlainLegTop(KitMesh m)
         {
             m.Box(ModuleParts.Navy(), new Vector3(0f, -D.LegTopHeight / 2f, 0f), new Vector3(2f * D.LegTopHalf, D.LegTopHeight, 2f * D.LegTopHalf));
             m.Box(ModuleParts.Orange(), new Vector3(0f, -0.08f, 0f), new Vector3(2f * D.LegTopHalf + 0.02f, 0.05f, 2f * D.LegTopHalf + 0.02f));
         }
 
-        private static void PlainLegShaft(KitMesh m)
+        internal static void PlainLegShaft(KitMesh m)
         {
             m.Box(ModuleParts.White(), new Vector3(0f, -0.5f, 0f), new Vector3(2f * D.LegShaftHalf, 1f, 2f * D.LegShaftHalf));
         }
 
-        private static void PlainLegFoot(KitMesh m)
+        internal static void PlainLegFoot(KitMesh m)
         {
             m.Box(ModuleParts.Navy(), new Vector3(0f, D.LegFootHeight / 2f, 0f), new Vector3(2f * D.LegFootHalf, D.LegFootHeight, 2f * D.LegFootHalf));
         }
 
-        private static Transform Child(Transform parent, string name)
+        internal static Transform Child(Transform parent, string name)
         {
             var go = new GameObject(name);
             go.transform.SetParent(parent, false);

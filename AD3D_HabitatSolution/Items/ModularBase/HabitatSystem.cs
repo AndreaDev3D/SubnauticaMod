@@ -107,6 +107,12 @@ namespace AD3D_HabitatSolution.ModularBase
             }
         }
 
+        // stage 7: the player has just been moved through a Roof Hatch, a way in and out that is not a Bubble Door: the
+        // crossing it makes is not "NOT at a door"
+        private static float _hatchCrossingUntil = -1f;
+
+        public static void HatchCrossing() => _hatchCrossingUntil = Time.time + 1f;
+
         // the player has just been moved (a ladder): switch his sub now, not next frame
         public static void TrackNow()
         {
@@ -202,6 +208,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 }
                 module.Above = module.Below = null;
                 module.FloorFitting = module.RoofFitting = null;
+                module.RoofHatch = null;
                 module.FloorFittings.Clear();
                 module.Dividers.Clear();
                 module.ShellDividers.Clear();
@@ -294,6 +301,13 @@ namespace AD3D_HabitatSolution.ModularBase
                     case FittingKind.OpenFloor:
                     case FittingKind.Stairs:
                         m.FloorFittings.Add(f);
+                        break;
+                    case FittingKind.RoofHatch:
+                        // stage 7: one per room (the builder refuses a second); a finished one wins
+                        if (m.RoofHatch != null && m.RoofHatch != f)
+                            ModularBaseSystem.Warn($"module {m.Id} has two Roof Hatches: {m.RoofHatch.Id} and {f.Id}");
+                        if (m.RoofHatch == null || f.IsFinished)
+                            m.RoofHatch = f;
                         break;
                     default:
                     {
@@ -702,7 +716,9 @@ namespace AD3D_HabitatSolution.ModularBase
             string line = $"crossing {kind}: module {(currentModule != null ? currentModule.Id : "none")} -> {(target != null ? target.Id : "none (outside)")} " +
                 $"at {position} speed {speed:0.0} m/s; {at}; now currentSub '{(player.currentSub != null ? player.currentSub.name : "null")}', " +
                 $"motor {player.motorMode}, underwater {player.IsUnderwater()}, can breathe {player.CanBreathe()}";
-            if ((kind == "IN" || kind == "OUT") && (door == null || doorDistance > 1.5f))
+            if ((kind == "IN" || kind == "OUT") && Time.time < _hatchCrossingUntil)
+                ModularBaseSystem.Log(line + " (through a Roof Hatch)");
+            else if ((kind == "IN" || kind == "OUT") && (door == null || doorDistance > 1.5f))
                 ModularBaseSystem.Warn(line + " -- NOT at a door (a teleport, a load, or a gap in the walls?)");
             else
                 ModularBaseSystem.Log(line);
@@ -791,6 +807,9 @@ namespace AD3D_HabitatSolution.ModularBase
             while (queue.Count > 0)
             {
                 var m = queue.Dequeue();
+                // stage 7: a finished Roof Hatch on a room with nothing on it is a way out (onto its roof)
+                if (m.RoofHatchOpen && m.RoofHatch != closed)
+                    return true;
                 for (int s = 0; s < 4; s++)
                 {
                     if (m.Sides[s] == SideState.Door && m.Panels[s] != null && m.Panels[s].IsFinished && m.Panels[s] != closedDoor)
@@ -827,7 +846,7 @@ namespace AD3D_HabitatSolution.ModularBase
             return ReachesDoor(PlayerModule, removed);
         }
 
-        // Removing this Ladder Hatch or Open Floor (the slab closes): the same question.
+        // Removing this Ladder Hatch, Open Floor, Stairs or Roof Hatch (the slab closes): the same question.
         public static bool PlayerKeepsAWayOut(FittingController closed)
         {
             var habitat = closed.Module != null ? closed.Module.Habitat : null;

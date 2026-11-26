@@ -69,6 +69,10 @@ namespace AD3D_HabitatSolution.ModularBase
         [NonSerialized] public readonly bool[] CornerPost = { true, true, true, true };
         [NonSerialized] public SlabState FloorState, RoofState;
         [NonSerialized] public int FloorQuadrant = -1, RoofQuadrant = -1;
+        // stage 7: the Roof Hatch on this room's roof (HabitatSystem.Recompute), any state; open (drawn, used, a way
+        // out) while it is finished and nothing stands on the room
+        [NonSerialized] public FittingController RoofHatch;
+        public bool RoofHatchOpen => IsFinished && Above == null && RoofHatch != null && RoofHatch.IsFinished && RoofHatch.Side >= 0;
 
         public HabitatShell Shell { get; private set; }
         public WaterClipProxy Clip { get; private set; }
@@ -604,7 +608,8 @@ namespace AD3D_HabitatSolution.ModularBase
             bool roofLadder = finished && RoofFitting != null;
             bool floorPartial = finished && FloorState == SlabState.Partial, roofPartial = finished && RoofState == SlabState.Partial;
             Show(FloorArt, !floorLadder && !floorOpen && !floorPartial);
-            Show(RoofArt, !roofLadder && !roofOpen && !roofPartial);
+            // stage 7: a finished Roof Hatch draws the roof with its opening (MB_RoofHatch) in place of MB_Roof
+            Show(RoofArt, !roofLadder && !roofOpen && !roofPartial && !(finished && RoofHatchOpen));
             ApplyQuarters(floorPartial, roofPartial, floorOpen);
             PlaceInsidePlate(finished);
             Show(PlateCeiling, !roofOpen);
@@ -751,6 +756,13 @@ namespace AD3D_HabitatSolution.ModularBase
             if (Lights == null)
                 return;
             bool hatch = !ModuleParts.FixturesAtEdges && RoofState == SlabState.Hatch && RoofQuadrant >= 0;
+            int hatchQuadrant = RoofQuadrant;
+            // stage 7: the Roof Hatch's roof is the Ladder Hatch's: no fixture in its quadrant either
+            if (!ModuleParts.FixturesAtEdges && RoofHatchOpen)
+            {
+                hatch = true;
+                hatchQuadrant = RoofHatch.Side;
+            }
             var on = new bool[4];
             var at = new Vector3[4];
             bool any = false;
@@ -758,8 +770,8 @@ namespace AD3D_HabitatSolution.ModularBase
             {
                 at[f] = ModulePrefab.FixturePosition(f, -1);
                 ModulePrefab.FixtureQuadrants(f, out int qa, out int qb);
-                bool a = !(roofPartial && RoofOpenQ[qa]) && !(hatch && RoofQuadrant == qa);
-                bool b = !(roofPartial && RoofOpenQ[qb]) && !(hatch && RoofQuadrant == qb);
+                bool a = !(roofPartial && RoofOpenQ[qa]) && !(hatch && hatchQuadrant == qa);
+                bool b = !(roofPartial && RoofOpenQ[qb]) && !(hatch && hatchQuadrant == qb);
                 on[f] = a || b;
                 any |= on[f];
                 if (a != b)

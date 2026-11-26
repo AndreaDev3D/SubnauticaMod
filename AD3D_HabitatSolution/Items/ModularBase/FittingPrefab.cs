@@ -150,6 +150,46 @@ namespace AD3D_HabitatSolution.ModularBase
                     closed.gameObject.SetActive(false);
                     break;
                 }
+                case FittingKind.RoofHatch:
+                {
+                    // Stage 7: origin at the ROOM's origin, turned to the quadrant (as a Ladder Hatch's, one storey
+                    // down): the room's roof with the opening (MB_RoofHatch, in its place; the module hides MB_Roof while
+                    // the hatch is finished), mirrored in quadrants 1 and 3 (FittingController.ShowRoofHatch); the
+                    // collar with its closed lid over the opening; the short ladder in the room. The art is hidden if a
+                    // module stands on the room (FittingController.ApplyDerived).
+                    var c = D.HatchCentre0;
+                    var art = new GameObject("Art").transform;
+                    art.SetParent(model, false);
+                    controller.Art = art.gameObject;
+                    ModuleParts.Create(ModuleParts.RoofHatch, art, -1, out _).name = HatchArt;
+                    ModuleParts.Create(ModuleParts.RoofHatchCollar, art, -1, out _);
+                    var ladder = ModuleParts.Create(ModuleParts.RoofLadder, art, -1, out _);
+                    // the collar's solid box over the roof (the player bumps into it and stands on it)
+                    var solid = new GameObject("CollarCollider");
+                    solid.transform.SetParent(art, false);
+                    solid.layer = LayerID.Default;
+                    var collar = solid.AddComponent<BoxCollider>();
+                    collar.center = new Vector3(c.x, (D.RoofTop + RoofHatchCollarTop) / 2f, c.z);
+                    collar.size = new Vector3(2f * RoofHatchUse.CollarHalf, RoofHatchCollarTop - D.RoofTop, 2f * RoofHatchUse.CollarHalf);
+                    // in the room: the ladder to click (and to aim the builder at), from the floor to the ceiling
+                    Vector3 centre = new Vector3(c.x + D.HatchHalf - 0.05f, 0f, c.z), size = new Vector3(0.12f, 0f, 0.6f);
+                    if (ModuleParts.MeshBounds(ladder.transform, model.worldToLocalMatrix, out var lb))
+                    {
+                        centre = new Vector3(lb.center.x, 0f, lb.center.z);
+                        size = new Vector3(Mathf.Max(lb.size.x, 0.08f) + 0.06f, 0f, Mathf.Max(lb.size.z, 0.08f) + 0.06f);
+                    }
+                    var insideUse = UseBox(art, "RoofHatchInside", new Vector3(centre.x, (D.FloorTop + D.Ceiling) / 2f, centre.z), new Vector3(size.x, D.Ceiling - D.FloorTop, size.z))
+                        .AddComponent<RoofHatchUse>();
+                    insideUse.Fitting = controller;
+                    insideUse.Inside = true;
+                    // on the roof: round the collar and its lid, a little proud of the solid box
+                    var outside = UseBox(art, "RoofHatchOutside", new Vector3(c.x, (D.RoofTop + RoofHatchCollarTop + 0.05f) / 2f, c.z),
+                        new Vector3(2f * RoofHatchUse.CollarHalf + 0.06f, RoofHatchCollarTop + 0.05f - D.RoofTop, 2f * RoofHatchUse.CollarHalf + 0.06f));
+                    var outsideUse = outside.AddComponent<RoofHatchUse>();
+                    outsideUse.Fitting = controller;
+                    outsideUse.Inside = false;
+                    break;
+                }
                 case FittingKind.OpenFloor:
                 {
                     // Stage 4: no art of its own (the upper module draws the slab's trims and cut caps from what is
@@ -313,6 +353,22 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             controller.Leaves = leaves.ToArray();
             controller.LeafOpen = open.ToArray();
+        }
+
+        // stage 7: the top of the Roof Hatch's collar with its lid (MB_RoofHatchCollar, room frame)
+        public const float RoofHatchCollarTop = 3.75f;
+
+        // a use trigger (Useable layer: Targeting takes it, the builder aims at it to take the piece down)
+        private static GameObject UseBox(Transform parent, string name, Vector3 center, Vector3 size)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.layer = LayerID.Useable;
+            var box = go.AddComponent<BoxCollider>();
+            box.isTrigger = true;
+            box.center = center;
+            box.size = size;
+            return go;
         }
 
         private static void Aim(Transform model, Quaternion turn, Vector3 center, Vector3 size)

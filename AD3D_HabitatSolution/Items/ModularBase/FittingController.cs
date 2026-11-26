@@ -152,6 +152,7 @@ namespace AD3D_HabitatSolution.ModularBase
                     case FittingKind.Ladder: return "Ladder Hatch";
                     case FittingKind.Railing: return "Railing";
                     case FittingKind.Stairs: return "Stairs";
+                    case FittingKind.RoofHatch: return "Roof Hatch";
                     default: return "Open Floor";
                 }
             }
@@ -182,7 +183,7 @@ namespace AD3D_HabitatSolution.ModularBase
             Mathf.Clamp(Mathf.RoundToInt(Mathf.DeltaAngle(90f * quadrant, relative.eulerAngles.y) / EdgeStep), 0, 3);
 
         // the quadrant frame (module turned to the quadrant): what ExitLocal, the ladder art and the opening are in
-        public Quaternion Frame => Kind == FittingKind.Ladder && Module != null && Side >= 0
+        public Quaternion Frame => (Kind == FittingKind.Ladder || Kind == FittingKind.RoofHatch) && Module != null && Side >= 0
             ? Module.transform.rotation * D.SideRotation(Side) : transform.rotation;
 
         // A Ladder Hatch's model (or the builder's ghost copy of it) drawn for this edge: the model turned back by the
@@ -215,6 +216,22 @@ namespace AD3D_HabitatSolution.ModularBase
             }
         }
 
+        // Stage 7: a Roof Hatch's roof with the opening (MB_RoofHatch) mirrored across the quadrant frame's diagonal in
+        // quadrants 1 and 3, as the Ladder Hatch's (ShowEdge), so its ceiling fixtures run as in the other modules; the
+        // collar, the ladder and the triggers stay as they are (the opening is centred on that diagonal)
+        public static void ShowRoofHatch(Transform model, int quadrant)
+        {
+            if (model == null)
+                return;
+            bool swap = quadrant == 1 || quadrant == 3;
+            foreach (var t in model.GetComponentsInChildren<Transform>(true))
+                if (t.name == FittingPrefab.HatchArt)
+                {
+                    t.localRotation = swap ? Quaternion.Euler(0f, 90f, 0f) : Quaternion.identity;
+                    t.localScale = swap ? new Vector3(-1f, 1f, 1f) : Vector3.one;
+                }
+        }
+
         public string Slot
         {
             get
@@ -227,6 +244,7 @@ namespace AD3D_HabitatSolution.ModularBase
                     case FittingKind.Ladder: return $"upper module {Module.Id} quadrant {Side}, ladder edge {Edge}";
                     case FittingKind.OpenFloor: return Side >= 0 ? $"upper module {Module.Id} quarter {Side}" : $"upper module {Module.Id}, the whole floor (saved before stage 4)";
                     case FittingKind.Stairs: return $"upper module {Module.Id} half {Side}, climbing towards side {StairsDir}{(Mirror ? ", mirrored" : "")}";
+                    case FittingKind.RoofHatch: return $"module {Module.Id} roof quadrant {Side}{(Module.Above != null ? ", a module stacked on it (the hatch is closed)" : "")}";
                     default:
                         return $"module {Module.Id} " + (OnModuleLine ? $"module line on side {LineSide}" : $"half line to side {FarSide}") +
                             $", node ({NodeLocal.x:0.0}, {NodeLocal.z:0.0}) dir {Dir}";
@@ -405,6 +423,11 @@ namespace AD3D_HabitatSolution.ModularBase
             {
                 ShowStairs(Model, mirror);
                 ShowStairs(BuildCopy, mirror);
+            }
+            if (Kind == FittingKind.RoofHatch)
+            {
+                ShowRoofHatch(Model, side);
+                ShowRoofHatch(BuildCopy, side);
             }
             if (Kind == FittingKind.OpenFloor)
             {
@@ -611,6 +634,14 @@ namespace AD3D_HabitatSolution.ModularBase
                 if (!HabitatSystem.PlayerKeepsAWayOut(this))
                     return "Removing the stairs would leave you with no way out: build a Bubble Door on this storey first";
             }
+            else if (Kind == FittingKind.RoofHatch)
+            {
+                // stage 7: not while he is on the ladder or by the collar; and not when it is his part's only way out
+                if (RoofHatchUse.PlayerAt(this))
+                    return "Step away from the hatch first";
+                if (!HabitatSystem.PlayerKeepsAWayOut(this))
+                    return "Removing this hatch would leave you with no way out: build a Bubble Door in your part of the habitat first";
+            }
             return null;
         }
 
@@ -807,8 +838,11 @@ namespace AD3D_HabitatSolution.ModularBase
             // as the closed floor the module now draws itself (no art; the ladder's aim target moves onto the floor). An
             // Open Floor has no art of its own (stage 4: the upper module draws the slab's trims and caps).
             bool floating = Module != null && Module.Below == null;
-            if (Art != null && Art.activeSelf == floating)
-                Art.SetActive(!floating);
+            // stage 7: a Roof Hatch is drawn while nothing stands on its room (the builder refuses a module there; a save
+            // that has one anyway shows the module's floor and the room's own roof, and the hatch does nothing)
+            bool hidden = Kind == FittingKind.RoofHatch ? Module != null && Module.Above != null : floating;
+            if (Art != null && Art.activeSelf == hidden)
+                Art.SetActive(!hidden);
             if (ClosedAim != null && ClosedAim.activeSelf != (floating && finished))
                 ClosedAim.SetActive(floating && finished);
         }
@@ -995,6 +1029,112 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             hand.player.SetPosition(exit);
             ModularBaseSystem.Log($"{Fitting.Name} {Fitting.Id}: climbed {(below ? "up" : "down")} to {exit}");
+            HabitatSystem.TrackNow();
+        }
+    }
+
+    // Stage 7: the Roof Hatch's two use triggers, the ladder in the room (climb up onto the roof) and the lid on the roof
+    // (climb down into the room). As the Ladder Hatch: Player.SetPosition to a spot beside the opening, the current sub
+    // switched at once by position (HabitatSystem.TrackNow), which is the Bubble Door's own switch: currentSub, and with
+    // it the game's water state and motor (Player.Update), on land and under water.
+    public class RoofHatchUse : MonoBehaviour, IHandTarget
+    {
+        public FittingController Fitting;
+        public bool Inside;   // the ladder in the room; else the lid on the roof
+
+        // the collar's half width round the opening's centre (MB_RoofHatchCollar, quadrant 0)
+        public const float CollarHalf = D.HatchHalf + 0.15f;
+
+        private float _nextMessage;
+
+        // where a climb lets the player off, in the quadrant frame (quadrant 0), 1.65 m over what he stands on: in the
+        // room beside the ladder (the Ladder Hatch's lower spot, edge 0); on the roof beside the collar towards the
+        // room's middle (the roof's walk level RoofTop; a cap's is 5 mm over it)
+        public static Vector3 ExitLocal(bool toRoof)
+        {
+            var c = D.HatchCentre0;
+            return toRoof ? new Vector3(c.x + CollarHalf + 0.45f, D.RoofTop + 1.65f, c.z) : new Vector3(c.x + D.HatchHalf + 0.35f, D.FloorTop + 1.65f, c.z);
+        }
+
+        // what stands within 0.4 m of that spot (from 0.45 m over the floor or roof to the player's origin), or null; in
+        // the room what is built there, on the roof anything solid but the room's shell, a cap's deck and the hatch itself
+        public static string ExitBlocked(Transform hatch, Vector3 origin, Quaternion frame, bool toRoof)
+        {
+            var e = ExitLocal(toRoof);
+            float floor = toRoof ? D.RoofTop : D.FloorTop;
+            var a = origin + frame * new Vector3(e.x, floor + 0.45f, e.z);
+            var b = origin + frame * e;
+            var hits = Physics.OverlapCapsule(a, b, 0.4f, ~0, QueryTriggerInteraction.Ignore);
+            if (!toRoof)
+                return BuilderSnap.InTheWay(hits, true);
+            foreach (var c in hits)
+            {
+                if (c == null || c.GetComponentInParent<Player>() != null || (hatch != null && c.transform.IsChildOf(hatch)))
+                    continue;
+                if (c.GetComponentInParent<ShellPiece>() != null)
+                    continue;
+                var piece = c.GetComponent<PlatformPiece>();
+                if (piece != null && piece.Part == PlatformPart.Deck)
+                    continue;
+                var vehicle = c.GetComponentInParent<Vehicle>();
+                if (vehicle != null)
+                    return $"the {vehicle.GetName()}";
+                var body = c.attachedRigidbody;
+                if (body != null && !body.isKinematic)
+                    continue;   // a fish, a dropped item: pushed aside
+                var tag = c.GetComponentInParent<TechTag>();
+                return tag != null && tag.type != TechType.None && Language.main != null ? $"'{Language.main.Get(tag.type)}'" : $"'{c.name.Replace("(Clone)", "")}'";
+            }
+            return null;
+        }
+
+        // the player on the ladder in the room or by the collar on the roof (the hatch's quadrant frame)
+        public static bool PlayerAt(FittingController f)
+        {
+            var player = Player.main;
+            if (player == null || f == null)
+                return false;
+            var c = D.HatchCentre0;
+            var p = Quaternion.Inverse(f.Frame) * (player.transform.position - f.transform.position);
+            float dx = Mathf.Abs(p.x - c.x), dz = Mathf.Abs(p.z - c.z);
+            bool inRoom = dx < D.HatchHalf + 0.35f && dz < D.HatchHalf + 0.35f && p.y > D.FloorTop && p.y < D.RoofTop;
+            bool onRoof = dx < CollarHalf + 0.5f && dz < CollarHalf + 0.5f && p.y > D.RoofTop && p.y < D.RoofTop + 2.5f;
+            return inRoom || onRoof;
+        }
+
+        // the hatch does nothing while a module stands on its room (a save from before the builder refused that)
+        private bool Usable => Fitting != null && Fitting.IsFinished && Fitting.Module != null && Fitting.Module.IsFinished && Fitting.Module.Above == null;
+
+        public void OnHandHover(GUIHand hand)
+        {
+            if (!Usable || HandReticle.main == null)
+                return;
+            HandReticle.main.SetText(HandReticle.TextType.Hand, Inside ? "ClimbUp" : "ClimbDown", true, GameInput.Button.LeftHand);
+            HandReticle.main.SetText(HandReticle.TextType.HandSubscript, string.Empty, false);
+            HandReticle.main.SetIcon(HandReticle.IconType.Hand, 1f);
+        }
+
+        public void OnHandClick(GUIHand hand)
+        {
+            if (!Usable || hand == null || hand.player == null)
+                return;
+            bool toRoof = Inside;
+            var frame = Fitting.Frame;
+            string blocked = ExitBlocked(Fitting.transform, Fitting.transform.position, frame, toRoof);
+            if (blocked != null)
+            {
+                if (Time.time >= _nextMessage)
+                {
+                    _nextMessage = Time.time + 2f;
+                    ErrorMessage.AddMessage($"{char.ToUpper(blocked[0])}{blocked.Substring(1)} stands where the hatch lets you off {(toRoof ? "on the roof" : "in the room")}: move it first");
+                    ModularBaseSystem.Log($"Roof Hatch {Fitting.Id}: climb {(toRoof ? "out onto the roof" : "down into the room")} refused, {blocked} at the exit");
+                }
+                return;
+            }
+            var exit = Fitting.transform.position + frame * ExitLocal(toRoof);
+            hand.player.SetPosition(exit);
+            ModularBaseSystem.Log($"Roof Hatch {Fitting.Id}: climbed {(toRoof ? "out onto the roof" : "down into the room")} to {exit}");
+            HabitatSystem.HatchCrossing();
             HabitatSystem.TrackNow();
         }
     }

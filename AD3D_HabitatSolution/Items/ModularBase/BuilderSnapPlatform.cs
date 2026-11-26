@@ -556,6 +556,10 @@ namespace AD3D_HabitatSolution.ModularBase
                     continue;
                 return "The steps of a Bubble Door come down there";
             }
+            // stage 7: Exterior Stairs coming down through this cell
+            var stairs = ExteriorStairsController.InVolume(slabCentre, slabHalf + new Vector3(0f, 0.6f, 0f), rotation, null);
+            if (stairs != null)
+                return "Exterior Stairs come down there: remove them first, or build the piece elsewhere";
             if (through != null)
                 return $"{char.ToUpper(through[0])}{through.Substring(1)} is under the deck: a leg would go through it";
             if (PlayerInBox(slabCentre, slabHalf, rotation))
@@ -640,6 +644,13 @@ namespace AD3D_HabitatSolution.ModularBase
             var room = PlatformSystem.RoomUnder(deck.transform.position, deck.transform.rotation);
             if (room != null && !room.IsFinished)
                 return Refuse("Finish the module below first", out reason);
+            // stage 7: the module would stack on a room with a Roof Hatch, or stand on the top of Exterior Stairs
+            if (room != null && RoofHatchOf(room) != null)
+                return Refuse(RoofHatchStackRefusal, out reason);
+            if (ExteriorStairsController.All.Any(e => e != null && e.PoseIsReal && e.StandsOn(deck)))
+                return Refuse("Exterior Stairs come down from this piece's edge: a module on it would stand on their top. Remove the stairs first", out reason);
+            if (ExteriorStairsController.InVolume(position + rotation * new Vector3(0f, D.Storey / 2f, 0f), new Vector3(D.Half - 0.01f, D.Storey / 2f, D.Half - 0.01f), rotation, null) != null)
+                return Refuse("Exterior Stairs come down there: remove them first to build a module in that cell", out reason);
             var occupant = ModuleController.All.FirstOrDefault(m => m != null && Vector3.Distance(m.transform.position, position) < 1f);
             if (occupant != null)
                 return Refuse(occupant.IsFinished ? "There is already a module there" : "A module is already being built there", out reason);
@@ -780,6 +791,9 @@ namespace AD3D_HabitatSolution.ModularBase
             var bay = DockBayController.BayAtPoint(mid + Vector3.up * 0.5f);
             if (bay != null)
                 return $"Dock Bay {bay.Id} stands here: nothing is built in it";
+            // stage 7: a half of an outer side holds a railing or Exterior Stairs, not both
+            if (ExteriorStairsController.OnSegment(deck, node, dir) != null)
+                return "Exterior Stairs come down from this half of the side: a half holds either a railing or stairs";
             // the steps of a Bubble Door
             PanelPrefab.StepsVolume(out var sc, out var sh);
             var turn = Quaternion.LookRotation(dirWorld, Vector3.up);

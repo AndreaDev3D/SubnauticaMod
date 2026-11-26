@@ -118,6 +118,8 @@ namespace AD3D_HabitatSolution.ModularBase
                     __result = SnapDockBay(out reason);
                 else if (tag.type == ModularBaseSystem.PlatformType)
                     __result = SnapPlatform(out reason);   // stage 6 (BuilderSnapPlatform.cs)
+                else if (tag.type == ModularBaseSystem.ExteriorStairsType)
+                    __result = SnapExteriorStairs(out reason);   // stage 7 (BuilderSnapStage7.cs)
                 else if (ModularBaseSystem.IsFitting(tag.type, out var kind))
                     __result = SnapFitting(kind, out reason);
                 else
@@ -266,6 +268,11 @@ namespace AD3D_HabitatSolution.ModularBase
                 return Refuse(occupant.IsFinished ? "There is already a module there" : "A module is already being built there", out reason);
             if (up && !anchor.IsFinished)
                 return Refuse("Finish the module below first", out reason);
+            // stage 7: never on a room with a Roof Hatch (any state); nor where Exterior Stairs come down
+            if (up && RoofHatchOf(anchor) != null)
+                return Refuse(RoofHatchStackRefusal, out reason);
+            if (ExteriorStairsController.InVolume(position + rotation * new Vector3(0f, D.Storey / 2f, 0f), new Vector3(D.Half - 0.01f, D.Storey / 2f + D.GroundLift, D.Half - 0.01f), rotation, null) != null)
+                return Refuse("Exterior Stairs come down there: remove them first to build a module in that cell", out reason);
             // stage 5: not in a Dock Bay's volume (its cells, its roof, the storey over it)
             var bay = BayInCell(position, rotation);
             if (bay != null)
@@ -533,6 +540,10 @@ namespace AD3D_HabitatSolution.ModularBase
             string why = DockBayController.WhyNotHere(place.Position, place.Rotation, null, out var backs);
             if (why != null)
                 return Refuse(why, out reason);
+            // stage 7: Exterior Stairs in the bay's volume
+            DockBayController.Volume(place.Position, place.Rotation, out var bayCentre, out var bayHalf);
+            if (ExteriorStairsController.InVolume(bayCentre, bayHalf, place.Rotation, null) != null)
+                return Refuse("Exterior Stairs come down where the bay would stand: remove them first", out reason);
             // the game's space check at the snapped place, less the player, the back modules (and their panels) and
             // a vehicle's player
             var found = new List<GameObject>();
@@ -777,6 +788,9 @@ namespace AD3D_HabitatSolution.ModularBase
                 if (deck != null)
                     return SnapPlatformRailing(deck, point, out reason);
             }
+            // stage 7: the Roof Hatch, aimed at a roof or a ceiling (BuilderSnapStage7.cs)
+            if (kind == FittingKind.RoofHatch)
+                return SnapRoofHatch(aimed, hit, out reason);
             // a railing anywhere else: its ghost as the prefab draws it (a deck's snap moves and stretches it)
             if (kind == FittingKind.Railing && Builder.GetGhostModel() != null)
                 FittingController.PoseRailing(Builder.GetGhostModel().transform, Vector3.zero, D.Half);
@@ -821,6 +835,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 case FittingKind.Ladder: return "Ladder Hatch";
                 case FittingKind.Railing: return "Railing";
                 case FittingKind.Stairs: return "Stairs";
+                case FittingKind.RoofHatch: return "Roof Hatch";
                 default: return "Open Floor";
             }
         }
@@ -834,6 +849,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 case FittingKind.OpenFloor: return "Aim at the quarter of the floor of a module stacked on another, or at the ceiling of the one below";
                 case FittingKind.Stairs: return "Aim at the half of the floor where the stairs go, in a module with another stacked on it";
                 case FittingKind.Railing: return "Aim at the floor of a habitat module where the railing goes";
+                case FittingKind.RoofHatch: return "Aim at the roof of a Habitat Module from outside, or at its ceiling from inside";
                 default: return "Aim at the floor of a habitat module where the wall goes";
             }
         }
