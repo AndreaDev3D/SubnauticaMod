@@ -355,8 +355,9 @@ namespace AD3D_HabitatSolution.ModularBase
             controller.LeafOpen = open.ToArray();
         }
 
-        // stage 7: the top of the Roof Hatch's collar with its lid (MB_RoofHatchCollar, room frame)
-        public const float RoofHatchCollarTop = 3.75f;
+        // stage 7: the top of the Roof Hatch's collar with its lid (MB_RoofHatchCollar, room frame; the kit's first model:
+        // the crown at 3.70, the lid to 3.755, its grab bars to 3.777)
+        public const float RoofHatchCollarTop = 3.755f;
 
         // a use trigger (Useable layer: Targeting takes it, the builder aims at it to take the piece down)
         private static GameObject UseBox(Transform parent, string name, Vector3 center, Vector3 size)

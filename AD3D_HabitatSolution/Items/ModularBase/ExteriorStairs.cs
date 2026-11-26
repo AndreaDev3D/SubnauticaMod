@@ -24,8 +24,24 @@ namespace AD3D_HabitatSolution.ModularBase
         public const float Riser = 0.25f, Going = 0.3429f;
         public const float Nosing = 0.15f;
         public const float HalfWidth = D.StepsWidth / 2f, RailThick = D.StepsRailThick, Outer = HalfWidth + RailThick;
-        public const float RailX = HalfWidth + RailThick / 2f, RailHeight = D.StepsRailHeight;
-        public const float LandingLength = 0.90f, LandingThick = 0.20f, PlateLength = 0.90f, PlateThick = 0.10f;
+        // the handrail's axis (the kit's first model, c68468b1: its rails 0.667 .. 0.713, the stringers 0.620 .. 0.757)
+        public const float RailX = 0.69f, RailHeight = D.StepsRailHeight;
+        // the landing's slab: the kit's first model has its plate 0.24 deep (y -0.49 .. -0.25 about the pivot); the leg
+        // starts under it
+        public const float LandingLength = 0.90f, LandingThick = 0.24f, PlateThick = 0.10f;
+        // the landing's side beams reach this far under its top at its far end (the kit: y -0.60 about its pivot)
+        public const float LandingBeams = 0.35f;
+        // the foot plate (the art review's fix pass): wider than the flight, x +-PlateHalf, PlateLength out from its
+        // riser; its handrails run only FootRailLength from its riser
+        public const float PlateLength = 1.40f, PlateHalf = 1.10f, FootRailLength = 0.40f;
+        // the top unit's newels (their middle; the kit's first model) and its bracket over the rim's face (the fix pass:
+        // x +-1.0, down to y -0.558; cut out of a corner's leg drum, which is left out beside a flight: DrumCut)
+        public const float NewelZ = -0.06f, BracketHalf = 1.0f, BracketBottom = -0.558f;
+        // EX_StairsPost (kit only): the handrail's posts, both sides in one part, at a step's pivot every few risers
+        public const int MaxPosts = 8;
+        public const float PostSpacing = 4f;
+        // PF_LegDrum's radius (the kit: 0.538): a drum this close to the top unit's bracket is left out
+        public const float DrumRadius = 0.54f;
         // the foot plate's feet reach this far under its top: the flight ends at the first riser whose plate meets the
         // ground there (the feet may sink into it by up to a riser more)
         public const float FootDrop = 0.25f;
@@ -50,6 +66,30 @@ namespace AD3D_HabitatSolution.ModularBase
             return z;
         }
 
+        // The risers whose step carries a post (EX_StairsPost) on a flight of n: in each run of steps (from the top unit
+        // to the landing, from the landing to the foot), evenly between the units that carry their own posts (the top
+        // unit as riser 0, the landing, the foot), about every PostSpacing risers
+        public static List<int> PostRisers(int n)
+        {
+            var list = new List<int>();
+            if (n <= 1)
+                return list;
+            bool landing = HasLanding(n);
+            void Run(int a, int b)
+            {
+                if (b < a)
+                    return;
+                int span = b - a + 2;   // from the carrier before the run (riser a - 1) to the one after it (b + 1)
+                int gaps = Mathf.Max(1, Mathf.RoundToInt(span / PostSpacing));
+                for (int k = 1; k < gaps && list.Count < MaxPosts; k++)
+                    list.Add(a - 1 + Mathf.RoundToInt(k * span / (float)gaps));
+            }
+            Run(1, (landing ? LandingAfter : n) - 1);
+            if (landing)
+                Run(LandingAfter + 1, n - 1);
+            return list;
+        }
+
         public static float PivotY(int i) => -Riser * (i - 1);
         public static float TreadTop(int i) => -Riser * i;
 
@@ -68,8 +108,8 @@ namespace AD3D_HabitatSolution.ModularBase
             public string Problem;
         }
 
-        private static readonly float[] FootXs = { -0.6f, 0f, 0.6f };
-        private static readonly float[] FootZs = { 0.1f, PlateLength - 0.1f };
+        private static readonly float[] FootXs = { -(PlateHalf - 0.1f), 0f, PlateHalf - 0.1f };
+        private static readonly float[] FootZs = { 0.1f, PlateLength / 2f, PlateLength - 0.1f };
         // the casts' shared buffers (main thread only; the builder snap and the controllers' Update)
         private static readonly RaycastHit[] RayBuffer = new RaycastHit[64];
         private static readonly Collider[] OverlapBuffer = new Collider[256];
@@ -212,15 +252,16 @@ namespace AD3D_HabitatSolution.ModularBase
             // the top unit from its wing rails' line out (the threshold plate behind it lies flat on the rim): flights on
             // the two sides of a corner keep clear of each other
             if (whole)
-                list.Add(Box(-WingEnd, WingEnd, WingZ - 0.04f, Nosing, -0.55f, D.RailingColliderHeight));
+                list.Add(Box(-WingEnd, WingEnd, WingZ - 0.04f, Nosing, -0.56f, D.RailingColliderHeight));
             for (int i = 1; i <= n; i++)
             {
                 float z0 = PivotZ(i, n), z1 = z0 + TreadLength(i, n), t = TreadTop(i);
                 bool flat = i == n || (i == LandingAfter && HasLanding(n));
                 // the walk room over the foot plate starts a riser over it: the ground may come up round the plate by
-                // that much (Find), the feet sunk in it
-                float bottom = whole ? t - (i == n ? FootDrop : flat ? LandingThick : 0.60f) : i == n ? t + Riser + 0.02f : flat ? t + 0.05f : t - 0.20f;
-                list.Add(Box(-Outer, Outer, z0, z1, bottom, t + (whole ? 1.0f : Headroom)));
+                // that much (Find), the feet sunk in it. The landing's beams reach LandingBeams under its top.
+                float bottom = whole ? t - (i == n ? FootDrop : flat ? LandingBeams : 0.60f) : i == n ? t + Riser + 0.02f : flat ? t + 0.05f : t - 0.20f;
+                float x = i == n ? PlateHalf : Outer;
+                list.Add(Box(-x, x, z0, z1, bottom, t + (whole ? 1.0f : Headroom)));
             }
             return list;
         }
@@ -321,6 +362,7 @@ namespace AD3D_HabitatSolution.ModularBase
     {
         public const string LandingName = "Landing", FootName = "Foot", LegFrameName = "LegFrame";
         public static string StepName(int u) => "Step_" + u;
+        public static string PostName(int u) => "Post_" + u;
 
         public static GameObject Build(string classId, TechType techType)
         {
@@ -343,6 +385,15 @@ namespace AD3D_HabitatSolution.ModularBase
             var foot = ModuleParts.Create(ModuleParts.StairsFoot, model, -1, out _);
             foot.name = FootName;
             foot.SetActive(false);
+            // the handrail's posts (EX_StairsPost, both sides in one part, about a step's pivot): kit only, no plain-box
+            // stand-in; placed by Pose on the risers PostRisers gives
+            if (ModuleParts.HasArt(ModuleParts.StairsPost))
+                for (int u = 0; u < ExteriorStairsLayout.MaxPosts; u++)
+                {
+                    var post = ModuleParts.Create(ModuleParts.StairsPost, model, -1, out _);
+                    post.name = PostName(u);
+                    post.SetActive(false);
+                }
             // the landing's leg: LegFrame at the landing's underside plus DeckThick (PlatformController.PoseLeg puts the
             // leg's pivot DeckThick under its parent's origin)
             var legFrame = PlatformPrefab.Child(model, LegFrameName);
@@ -416,6 +467,16 @@ namespace AD3D_HabitatSolution.ModularBase
                     landingUnit.localPosition = new Vector3(0f, ExteriorStairsLayout.PivotY(ExteriorStairsLayout.LandingAfter), ExteriorStairsLayout.PivotZ(ExteriorStairsLayout.LandingAfter, n));
                 Show(landingUnit, landing);
             }
+            var posts = ExteriorStairsLayout.PostRisers(n);
+            for (int p = 0; p < ExteriorStairsLayout.MaxPosts; p++)
+            {
+                var post = model.Find(PostName(p));
+                if (post == null)
+                    break;
+                if (p < posts.Count)
+                    post.localPosition = new Vector3(0f, ExteriorStairsLayout.PivotY(posts[p]), ExteriorStairsLayout.PivotZ(posts[p], n));
+                Show(post, p < posts.Count);
+            }
             var foot = model.Find(FootName);
             if (foot != null)
             {
@@ -458,10 +519,10 @@ namespace AD3D_HabitatSolution.ModularBase
                     float z0 = ExteriorStairsLayout.ThresholdBack, z1 = ExteriorStairsLayout.Nosing;
                     // the threshold over the rim (5 mm over the rim's top), the bracket over the rim's face, two newels
                     m.Box(ModuleParts.Walkway(), new Vector3(0f, -0.015f, (z0 + z1) / 2f), new Vector3(2f * w, 0.05f, z1 - z0));
-                    m.Box(ModuleParts.Navy(), new Vector3(0f, -0.275f, (0.070f + z1) / 2f), new Vector3(2f * ExteriorStairsLayout.Outer, 0.55f, z1 - 0.070f));
+                    m.Box(ModuleParts.Navy(), new Vector3(0f, -0.279f, (0.070f + z1) / 2f), new Vector3(2f * ExteriorStairsLayout.BracketHalf, 0.558f, z1 - 0.070f));
                     foreach (float sx in new[] { -1f, 1f })
                     {
-                        m.Box(ModuleParts.Navy(), new Vector3(sx * rx, (0.01f + 1.0f) / 2f, 0.06f), new Vector3(0.08f, 0.99f, 0.08f));
+                        m.Box(ModuleParts.Navy(), new Vector3(sx * rx, (0.01f + 1.0f) / 2f, ExteriorStairsLayout.NewelZ), new Vector3(0.08f, 0.99f, 0.08f));
                         // the wing rail along the deck's railing line to WingEnd: top rail, middle rail, kick plate, end post
                         float a = rx + 0.04f, b = ExteriorStairsLayout.WingEnd, zc = ExteriorStairsLayout.WingZ;
                         float cx = sx * (a + b) / 2f, len = b - a;
@@ -475,7 +536,8 @@ namespace AD3D_HabitatSolution.ModularBase
                 case ModuleParts.StairsStep:
                 {
                     // the riser and the tread, both stringers and the handrail as segments of the slope (they meet the
-                    // next unit's end to end: the units are one going and one riser apart, along the slope), one post
+                    // next unit's end to end: the units are one going and one riser apart, along the slope); the posts are
+                    // EX_StairsPost's (kit only)
                     m.Box(ModuleParts.Orange(), new Vector3(0f, -riser / 2f, 0.01f), new Vector3(2f * w, riser, 0.02f));
                     m.Box(ModuleParts.Walkway(), new Vector3(0f, -riser - 0.02f, going / 2f), new Vector3(2f * w, 0.04f, going));
                     var slope = Quaternion.LookRotation(new Vector3(0f, -riser, going).normalized, Vector3.up);
@@ -487,8 +549,6 @@ namespace AD3D_HabitatSolution.ModularBase
                         m.Box(ModuleParts.Navy(), Quaternion.Inverse(slope) * stringer, new Vector3(rt, 0.30f, length), slope);
                         var handrail = mid + new Vector3(sx * rx, rail, 0f);
                         m.Box(ModuleParts.Orange(), Quaternion.Inverse(slope) * handrail, new Vector3(0.05f, 0.05f, length), slope);
-                        float pz = going / 2f, py = -riser / 2f;
-                        m.Box(ModuleParts.Navy(), new Vector3(sx * rx, py + rail / 2f, pz), new Vector3(0.04f, rail - 0.03f, 0.04f));
                     }
                     break;
                 }
@@ -499,20 +559,22 @@ namespace AD3D_HabitatSolution.ModularBase
                     float len = landing ? ExteriorStairsLayout.LandingLength : ExteriorStairsLayout.PlateLength;
                     float thick = landing ? ExteriorStairsLayout.LandingThick : ExteriorStairsLayout.PlateThick;
                     float top = -riser;
+                    // the foot plate is wider than the flight (PlateHalf) and its rails run only FootRailLength
+                    float pw = landing ? w : ExteriorStairsLayout.PlateHalf, railLen = landing ? len : ExteriorStairsLayout.FootRailLength;
                     m.Box(ModuleParts.Orange(), new Vector3(0f, -riser / 2f, 0.01f), new Vector3(2f * w, riser, 0.02f));
-                    m.Box(ModuleParts.Walkway(), new Vector3(0f, top - 0.02f, len / 2f), new Vector3(2f * w, 0.04f, len));
-                    m.Box(ModuleParts.Navy(), new Vector3(0f, top - (0.04f + thick) / 2f, len / 2f), new Vector3(2f * w, thick - 0.04f, len - 0.02f));
+                    m.Box(ModuleParts.Walkway(), new Vector3(0f, top - 0.02f, len / 2f), new Vector3(2f * pw, 0.04f, len));
+                    m.Box(ModuleParts.Navy(), new Vector3(0f, top - (0.04f + thick) / 2f, len / 2f), new Vector3(2f * pw, thick - 0.04f, len - 0.02f));
                     foreach (float sx in new[] { -1f, 1f })
                     {
-                        // the side beam, the level rail, a post at each end
-                        m.Box(ModuleParts.Navy(), new Vector3(sx * rx, top - thick / 2f, len / 2f), new Vector3(rt, thick, len));
-                        m.Box(ModuleParts.Orange(), new Vector3(sx * rx, top + rail, len / 2f), new Vector3(0.05f, 0.05f, len));
-                        foreach (float pz in new[] { 0.04f, len - 0.04f })
+                        // the side beam, the level rail, a post at each end of the rail
+                        m.Box(ModuleParts.Navy(), new Vector3(sx * rx, top - thick / 2f, railLen / 2f), new Vector3(rt, thick, railLen));
+                        m.Box(ModuleParts.Orange(), new Vector3(sx * rx, top + rail, railLen / 2f), new Vector3(0.05f, 0.05f, railLen));
+                        foreach (float pz in new[] { 0.04f, railLen - 0.04f })
                             m.Box(ModuleParts.Navy(), new Vector3(sx * rx, (top + rail + 0.03f + top - thick) / 2f + (pz < 0.1f ? 0.125f : 0f), pz),
                                 new Vector3(0.06f, rail + 0.03f + thick + (pz < 0.1f ? 0.25f : 0f), 0.06f));
                     }
                     if (!landing)
-                        foreach (float fx in new[] { -0.55f, 0.55f })
+                        foreach (float fx in new[] { 0.25f - ExteriorStairsLayout.PlateHalf, ExteriorStairsLayout.PlateHalf - 0.25f })
                             foreach (float fz in new[] { 0.15f, len - 0.15f })
                                 m.Box(ModuleParts.Navy(), new Vector3(fx, top - thick - (ExteriorStairsLayout.FootDrop - thick) / 2f, fz), new Vector3(0.18f, ExteriorStairsLayout.FootDrop - thick, 0.18f));
                     break;
@@ -624,6 +686,24 @@ namespace AD3D_HabitatSolution.ModularBase
             if (Mathf.Abs(along) < 0.9f)
                 return null;
             return OnHalf(p, s, along > 0f ? 1 : -1, null);
+        }
+
+        // The art review's fix pass: the top unit's bracket is cut into the leg drum (PF_LegDrum) of the grid point at the
+        // end of its half (a lone corner, or an edge joint), so a drum whose axis is that close to a flight (any state,
+        // in place) at the same deck top is left out (PlatformSystem.Recompute's DrumAt). Derived: the drum comes back
+        // when the stairs go (their OnConstructedChanged and OnDestroy mark the platforms dirty).
+        public static bool CutsDrum(Vector3 legAxisWorld, float deckTop)
+        {
+            const float reach = ExteriorStairsLayout.WingEnd + ExteriorStairsLayout.DrumRadius;
+            foreach (var e in All)
+            {
+                if (e == null || !e.PoseIsReal || Mathf.Abs(e.transform.position.y - deckTop) > 0.05f)
+                    continue;
+                var l = Quaternion.Inverse(e.transform.rotation) * (legAxisWorld - e.transform.position);
+                if (Mathf.Abs(l.x) < reach && l.z > -1.0f && l.z < ExteriorStairsLayout.Nosing + ExteriorStairsLayout.DrumRadius)
+                    return true;
+            }
+            return false;
         }
 
         // a flight (any state, in place) whose room (ExteriorStairsLayout.Boxes, whole) meets this upright box; one not
@@ -987,7 +1067,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 int b0 = ExteriorStairsLayout.LandingAfter + 1;
                 Flight(holder, "FlightB", ExteriorStairsLayout.PivotZ(b0, n) - half, ExteriorStairsLayout.PivotY(b0), ExteriorStairsLayout.PivotZ(n, n) + half, ExteriorStairsLayout.TreadTop(n));
                 Level(holder, "Landing", ExteriorStairsLayout.PivotZ(ExteriorStairsLayout.LandingAfter, n), ExteriorStairsLayout.LandingLength,
-                    ExteriorStairsLayout.TreadTop(ExteriorStairsLayout.LandingAfter), ExteriorStairsLayout.LandingThick, true);
+                    ExteriorStairsLayout.TreadTop(ExteriorStairsLayout.LandingAfter), ExteriorStairsLayout.LandingThick, ExteriorStairsLayout.HalfWidth, ExteriorStairsLayout.LandingLength);
                 if (LegLength > 0.005f)
                 {
                     var spot = ExteriorStairsLayout.LegSpot(n);
@@ -996,7 +1076,9 @@ namespace AD3D_HabitatSolution.ModularBase
                         new Vector3(2f * D.LegFootHalf, D.LegFootHeight, 2f * D.LegFootHalf), Quaternion.identity, false);
                 }
             }
-            Level(holder, "Foot", ExteriorStairsLayout.PivotZ(n, n), ExteriorStairsLayout.PlateLength, ExteriorStairsLayout.TreadTop(n), ExteriorStairsLayout.PlateThick, false);
+            // the foot plate: wider than the flight, its handrails only along its first FootRailLength
+            Level(holder, "Foot", ExteriorStairsLayout.PivotZ(n, n), ExteriorStairsLayout.PlateLength, ExteriorStairsLayout.TreadTop(n), ExteriorStairsLayout.PlateThick,
+                ExteriorStairsLayout.PlateHalf, ExteriorStairsLayout.FootRailLength);
             // the wing rails along the deck's railing line, from the newels to WingEnd, railing high
             foreach (float sx in new[] { -1f, 1f })
             {
@@ -1021,11 +1103,11 @@ namespace AD3D_HabitatSolution.ModularBase
                     new Vector3(ExteriorStairsLayout.RailThick, 1.0f, length), rotation, false);
         }
 
-        private void Level(Transform holder, string name, float z0, float length, float top, float thick, bool bothEndsOpen)
+        private void Level(Transform holder, string name, float z0, float length, float top, float thick, float halfWidth, float railLength)
         {
-            Box(holder, name, new Vector3(0f, top - thick / 2f, z0 + length / 2f), new Vector3(2f * ExteriorStairsLayout.HalfWidth, thick, length), Quaternion.identity, true);
+            Box(holder, name, new Vector3(0f, top - thick / 2f, z0 + length / 2f), new Vector3(2f * halfWidth, thick, length), Quaternion.identity, true);
             foreach (float sx in new[] { -1f, 1f })
-                Box(holder, name + "Rail", new Vector3(sx * ExteriorStairsLayout.RailX, top + 0.5f, z0 + length / 2f), new Vector3(ExteriorStairsLayout.RailThick, 1.0f, length), Quaternion.identity, false);
+                Box(holder, name + "Rail", new Vector3(sx * ExteriorStairsLayout.RailX, top + 0.5f, z0 + railLength / 2f), new Vector3(ExteriorStairsLayout.RailThick, 1.0f, railLength), Quaternion.identity, false);
         }
 
         private static void Box(Transform holder, string name, Vector3 centre, Vector3 size, Quaternion rotation, bool walk)

@@ -59,7 +59,7 @@ namespace AD3D_HabitatSolution.ModularBase
         // base) seen from a room whose ceiling quarter at that corner is open (an Open Floor gallery above); a corner
         // part like MB_StoreyCollar (Blender -X -Y corner), owned by the lower module, z 3.20 .. 3.80; kit only
         public const string PostSleeve = "MB_PostSleeve";
-        public static readonly string[] Optional = { PostUpper, JointSaddleL, JointSaddleR, StairsLining, PostSleeve, PlatformUtility, PlatformDrum };
+        public static readonly string[] Optional = { PostUpper, JointSaddleL, JointSaddleR, StairsLining, PostSleeve, PlatformUtility, PlatformDrum, StairsPost };
         // stage 4, proposed (stage4-report.md): drawn from the kit when it has them, else plain boxes; not counted as
         // missing table parts until the kit that brings them makes them table parts
         public const string FloorQuarter = "MB_FloorQuarter", RoofQuarter = "MB_RoofQuarter", FloorCut = "MB_FloorCut";
@@ -119,6 +119,9 @@ namespace AD3D_HabitatSolution.ModularBase
         public const string StairsTop = "EX_StairsTop", StairsStep = "EX_StairsStep", StairsLanding = "EX_StairsLanding", StairsFoot = "EX_StairsFoot";
         public const string RoofHatchCollar = "MB_RoofHatchCollar", RoofLadder = "MB_RoofLadder";
         public static readonly string[] Proposed7 = { StairsTop, StairsStep, StairsLanding, StairsFoot, RoofHatchCollar, RoofLadder };
+        // the art review's fix pass: the handrail's posts out of EX_StairsStep, both sides in one part about a step's
+        // pivot, never scaled, on every few risers (ExteriorStairsLayout.PostRisers); kit only, no plain stand-in
+        public const string StairsPost = "EX_StairsPost";
 
         public static readonly Vector3 MembranePivot = new Vector3(0f, (D.DoorBottom + D.DoorTop) / 2f, D.Membrane);
 
@@ -478,10 +481,10 @@ namespace AD3D_HabitatSolution.ModularBase
             ExpectBounds(PlatformCap, new Vector3(-D.Half, D.CapBottom, -D.Half), new Vector3(D.Half, D.CapTop, D.Half), ref fix);
             // stage 7 (stage7-report.md): the stairs' parts in the stairs frame, about their own pivots; the hatch's
             // collar and ladder in the room's frame, quadrant 0
-            ExpectBounds(StairsTop, new Vector3(-1.25f, -0.55f, -0.25f), new Vector3(1.25f, 1.15f, 0.15f), ref fix);
+            ExpectBounds(StairsTop, new Vector3(-1.02f, -0.558f, -0.25f), new Vector3(1.02f, 1.15f, 0.15f), ref fix);
             ExpectBounds(StairsStep, new Vector3(-0.76f, -0.60f, 0f), new Vector3(0.76f, 0.93f, 0.3429f), ref fix);
-            ExpectBounds(StairsLanding, new Vector3(-0.76f, -0.45f, 0f), new Vector3(0.76f, 0.93f, 0.90f), ref fix);
-            ExpectBounds(StairsFoot, new Vector3(-0.76f, -0.50f, 0f), new Vector3(0.76f, 0.93f, 0.90f), ref fix);
+            ExpectBounds(StairsLanding, new Vector3(-0.76f, -0.60f, 0f), new Vector3(0.76f, 0.93f, 0.90f), ref fix);
+            ExpectBounds(StairsFoot, new Vector3(-1.10f, -0.50f, 0f), new Vector3(1.10f, 0.93f, 1.40f), ref fix);
             ExpectBounds(RoofHatchCollar, new Vector3(-1.90f, 3.137f, -1.90f), new Vector3(-0.60f, 3.78f, -0.60f), ref fix);
             ExpectBounds(RoofLadder, new Vector3(-0.883f, 0.30f, -1.50f), new Vector3(-0.748f, 3.30f, -1.00f), ref fix);
             // the vehicle dock (habitat-solution.md, "Vehicle dock (v1, 2026-11-25)" and its fix pass, kit md5 340ac608,
@@ -1145,7 +1148,7 @@ namespace AD3D_HabitatSolution.ModularBase
                     // a sleeve lining the opening from the ceiling up, the collar ring round it standing over the roof,
                     // the closed lid on it with an orange grip
                     var c = D.HatchCentre0;
-                    float inner = D.HatchHalf - 0.05f, ring = D.HatchHalf + 0.15f, y0 = 3.137f, top = 3.70f, lid = 3.75f;
+                    float inner = D.HatchHalf - 0.05f, ring = D.HatchHalf + 0.15f, y0 = 3.137f, top = 3.70f, lid = 3.755f;
                     for (int e = 0; e < 4; e++)
                     {
                         // the even edges run the whole width, the odd ones fit between them (no overlap, no shared face)
