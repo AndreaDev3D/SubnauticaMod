@@ -39,19 +39,20 @@ namespace AD3D_HabitatSolution.ModularBase
         public const float PlateLength = 1.40f, PlateHalf = 1.10f, FootRailLength = 0.40f;
         public const float FootNewelRadius = 0.12f, FootNewelTop = 1.05f;
         public const float FootRadius = 0.168f, FootX = 0.81f, FootZ0 = 0.34f, FootZ1 = 1.09f;
-        // the top unit's newels on the deck railing's line (x +-NewelX, radius NewelRadius, their top NewelTop; the art
-        // re-check: slim, r about 0.085, about 1.15 .. 1.19 tall, the final numbers to come), the wing rail one tube
-        // (WingTube) at WingRailY from the newel out (WingLength), and the bracket over the rim's face, x +-BracketHalf
-        // (clear of the drums at an edge joint), down to BracketBottom: it is cut out of a lone corner's leg drum, which
-        // is left out beside a flight (CutsDrum)
-        public const float NewelX = 0.69f, NewelZ = -D.DeckRailInset, NewelRadius = 0.085f, NewelTop = 1.19f;
-        public const float WingRailY = 1.075f, WingTube = 0.072f;
+        // the top unit's slim newels on the deck railing's line, on the handrail's axis (x +-NewelX; kit fix pass 2,
+        // 56913994: shaft r 0.089, the domed cap r NewelRadius from 1.16, their top NewelTop), the wing rail one tube
+        // (WingTube) at WingRailY from the newel's axis out (WingLength), and the bracket over the rim's face, x
+        // +-BracketHalf (clear of the drums at an edge joint), down to BracketBottom: it is cut out of a lone corner's leg
+        // drum, which is left out beside a flight (CutsDrum)
+        public const float NewelX = RailX, NewelZ = -D.DeckRailInset, NewelRadius = 0.093f, NewelTop = 1.19f;
+        public const float WingRailY = 1.075f, WingTube = 0.0724f;
         public const float BracketHalf = 0.98f, BracketBottom = -0.55f;
-        // EX_StairsWing (kit only, the art re-check): the +X wing rail, a straight tube exactly 1 m along +X from its
-        // pivot on the newel's axis, scaled in x to its derived length (WingLength) and mirrored for -X. It ends at the
-        // face of a deck railing's post standing at that end of the half (MB_RailingPost: RailPostHalf), WingCornerClear
-        // short of the wing line of a flight on the next side at the same corner, else at WingEnd
-        public const float RailPostHalf = 0.0483f, WingCornerClear = 0.23f;
+        // EX_StairsWing (kit only): the +X wing rail, a round tube exactly 1 m along +X from its pivot (the kit has it
+        // about its own origin; placed at (NewelX, WingRailY, WingZ)), scaled in x to its derived length (WingLength)
+        // and turned half round for -X. Its tip goes WingIntoPost short of the axis of a deck railing's post standing
+        // at that end of the half (into the post, as the railing's own top rail), WingCornerClear short of the wing
+        // line of a flight on the next side at the same corner, else to WingEnd
+        public const float WingIntoPost = 0.02f, WingCornerClear = 0.23f;
         // EX_StairsPost (kit only): the handrail's posts, both sides in one part about a step's pivot, PostZ past it; on
         // the steps nearest even divisions of each run between its real supports, about every PostGap: the top newels
         // (NewelZ), the landing's posts (LandingPostZ0 and 1 past its riser), the foot's newels (FootRailLength past its)
@@ -127,7 +128,7 @@ namespace AD3D_HabitatSolution.ModularBase
             return list;
         }
 
-        // The wing rail's length on the end sx (+1 or -1) of a flight at (origin, rotation) (see RailPostHalf): from where
+        // The wing rail's length on the end sx (+1 or -1) of a flight at (origin, rotation) (see WingIntoPost): from where
         // the railings' posts and the other flights really are; derived again in every Apply, which a railing or a flight
         // built or taken down brings (PlatformSystem.Recompute: DeriveRailings, then MarkAllDirty)
         public static float WingLength(Vector3 origin, Quaternion rotation, int sx, ExteriorStairsController self)
@@ -135,7 +136,7 @@ namespace AD3D_HabitatSolution.ModularBase
             var inverse = Quaternion.Inverse(rotation);
             float tip = float.MaxValue;
             // a deck railing's post on the wing's line past the newel, within the half's end (the node post at the
-            // side's middle 1.25, a corner post at 1.13 .. 1.37): the wing runs to its face
+            // side's middle 1.25, a corner post at 1.13 .. 1.37): the tip sinks into it, WingIntoPost short of its axis
             foreach (var f in FittingController.All)
             {
                 if (f == null || f.Kind != FittingKind.Railing || f.Module != null || f.Platform == null || !f.IsFinished)
@@ -146,7 +147,7 @@ namespace AD3D_HabitatSolution.ModularBase
                         continue;
                     var l = inverse * ((end == 0 ? f.DrawnNodeWorld : f.DrawnFarWorld) - origin);
                     if (Mathf.Abs(l.y) < 0.1f && Mathf.Abs(l.z - WingZ) < 0.05f && l.x * sx > NewelX + 0.1f && l.x * sx < HalfOffset + 0.2f)
-                        tip = Mathf.Min(tip, l.x * sx - RailPostHalf);
+                        tip = Mathf.Min(tip, l.x * sx - WingIntoPost);
                 }
             }
             if (tip < float.MaxValue)
@@ -487,18 +488,19 @@ namespace AD3D_HabitatSolution.ModularBase
                     post.SetActive(false);
                 }
             // the wing rails (EX_StairsWing, the +X one in the kit): kit only (the plain top has its own bar); each in a
-            // frame with its origin on the part's pivot, turned half round for -X, scaled in x by Pose
+            // frame with its origin on the newel's axis at the rail's height, turned half round for -X, scaled in x by
+            // Pose
             if (ModuleParts.HasArt(ModuleParts.StairsWing))
                 foreach (int sx in new[] { -1, 1 })
                 {
                     var wing = PlatformPrefab.Child(model, WingName(sx));
-                    var part = ModuleParts.Create(ModuleParts.StairsWing, wing, -1, out _).transform;
-                    // Create puts the kit's copy at its pivot in the stairs frame: the holder takes that back
-                    var pivot = part.childCount > 0 ? part.GetChild(0).localPosition
-                        : new Vector3(ExteriorStairsLayout.NewelX, ExteriorStairsLayout.WingRailY, ExteriorStairsLayout.WingZ);
-                    part.localPosition = -pivot;
-                    wing.localPosition = new Vector3(sx * Mathf.Abs(pivot.x), pivot.y, pivot.z);
+                    wing.localPosition = new Vector3(sx * ExteriorStairsLayout.NewelX, ExteriorStairsLayout.WingRailY, ExteriorStairsLayout.WingZ);
                     wing.localRotation = sx > 0 ? Quaternion.identity : Quaternion.Euler(0f, 180f, 0f);
+                    var part = ModuleParts.Create(ModuleParts.StairsWing, wing, -1, out _).transform;
+                    // the kit has the tube about its own origin (56913994); were it modelled in place, Create's copy
+                    // would carry that offset: taken back, so the frame's origin is the tube's start either way
+                    if (part.childCount > 0)
+                        part.localPosition = -part.GetChild(0).localPosition;
                 }
             // the landing's leg: LegFrame at the landing's underside plus DeckThick (PlatformController.PoseLeg puts the
             // leg's pivot DeckThick under its parent's origin)

@@ -485,11 +485,11 @@ namespace AD3D_HabitatSolution.ModularBase
             ExpectBounds(PlatformCap, new Vector3(-D.Half, D.CapBottom, -D.Half), new Vector3(D.Half, D.CapTop, D.Half), ref fix);
             // stage 7 (stage7-report.md): the stairs' parts in the stairs frame, about their own pivots; the hatch's
             // collar and ladder in the room's frame, quadrant 0. The modeller's final numbers after the art review's fix
-            // pass (kit md5 1cafb9ed, 80 meshes; re-measured from the FBX). The art re-check (provisional until the
-            // modeller's report): the top without its wing rails and with slim newels (r 0.085, about 1.19 tall), the
-            // wing rail its own part along +X from the newel's axis
+            // pass (kit md5 1cafb9ed, 80 meshes; re-measured from the FBX). Fix pass 2 (56913994, 81 meshes; measured):
+            // the top without its wing rails and with slim newels (top 1.19), the wing rail its own part, a tube 1 m
+            // along +X about its own origin
             ExpectBounds(StairsTop, new Vector3(-0.98f, -0.55f, -0.25f), new Vector3(0.98f, 1.19f, 0.15f), ref fix);
-            ExpectBounds(StairsWing, new Vector3(0.69f, 1.039f, -0.156f), new Vector3(1.69f, 1.111f, -0.084f), ref fix);
+            ExpectBounds(StairsWing, new Vector3(0f, -0.0362f, -0.0362f), new Vector3(1.000f, 0.0362f, 0.0362f), ref fix);
             ExpectBounds(StairsStep, new Vector3(-0.757f, -0.60f, 0f), new Vector3(0.757f, 0.925f, 0.3429f), ref fix);
             ExpectBounds(StairsPost, new Vector3(-0.707f, -0.054f, 0.133f), new Vector3(0.707f, 0.756f, 0.207f), ref fix);
             ExpectBounds(StairsLanding, new Vector3(-0.757f, -0.60f, 0f), new Vector3(0.757f, 0.925f, 0.90f), ref fix);
