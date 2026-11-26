@@ -99,6 +99,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 Hints();
                 HabitatDiagnostics.Tick();
                 CyclopsProbe.Tick();
+                BuilderTab.CheckMenu();   // a second moment besides IconWaiter; returns at once once checked
             }
             catch (Exception ex)
             {

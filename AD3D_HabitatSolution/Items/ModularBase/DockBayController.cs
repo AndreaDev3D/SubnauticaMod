@@ -337,11 +337,20 @@ namespace AD3D_HabitatSolution.ModularBase
         {
             _destroyed = true;
             All.Remove(this);
-            foreach (var s in _slots)
+            if (ModularBaseSystem.TearingDown)
+                return;   // the vehicles go with the scene: nothing to let go of
+            try
             {
-                if (s.State == SlotState.Arriving && s.Vehicle != null)
-                    Grab(s.Vehicle, false);   // never leave a vehicle held
-                GiveBackDepenetration(s);
+                foreach (var s in _slots)
+                {
+                    if (s.State == SlotState.Arriving && s.Vehicle != null)
+                        Grab(s.Vehicle, false);   // never leave a vehicle held
+                    GiveBackDepenetration(s);
+                }
+            }
+            catch (Exception ex)
+            {
+                ModularBaseSystem.Warn($"Dock Bay {Id} OnDestroy: {ex}");
             }
             HabitatSystem.MarkDirty();
         }

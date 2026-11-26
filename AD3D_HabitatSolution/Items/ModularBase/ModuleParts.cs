@@ -251,6 +251,9 @@ namespace AD3D_HabitatSolution.ModularBase
             _kit.name = KitName + "(template)";
             _kit.SetActive(false);
             Object.DontDestroyOnLoad(_kit);
+            // the SceneCleaner (quit to the main menu) would destroy it while _searched stays true: a prefab built in a
+            // second game of the same session would copy destroyed parts
+            ModularBaseSystem.Preserve(_kit);
 
             _loadStep = "checking the cut";
             bool oldFrame = FindDeep(_kit.transform, OldFrame) != null;

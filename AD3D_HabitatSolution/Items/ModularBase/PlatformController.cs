@@ -134,8 +134,17 @@ namespace AD3D_HabitatSolution.ModularBase
             _destroyed = true;
             All.Remove(this);
             DestroyShell();
-            PlatformSystem.MarkDirty();
-            PlatformSystem.FeetAbove(this);
+            if (ModularBaseSystem.TearingDown)
+                return;   // what stood on it goes with the scene too
+            try
+            {
+                PlatformSystem.MarkDirty();
+                PlatformSystem.FeetAbove(this);
+            }
+            catch (Exception ex)
+            {
+                ModularBaseSystem.Warn($"Base Platform {Id} OnDestroy: {ex}");
+            }
             HabitatSystem.MarkDirty();
         }
 

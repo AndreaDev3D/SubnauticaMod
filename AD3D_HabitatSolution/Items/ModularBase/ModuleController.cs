@@ -167,6 +167,10 @@ namespace AD3D_HabitatSolution.ModularBase
             All.Remove(this);
             if (Shell != null)
                 Destroy(Shell.gameObject);
+            // at a scene teardown the player and the habitat go too: nothing to give back (his 12:20 log: clearing the
+            // current sub then threw inside Player.currentSub's setter, its listeners already gone)
+            if (ModularBaseSystem.TearingDown)
+                return;
             try
             {
                 Pool?.Detach();

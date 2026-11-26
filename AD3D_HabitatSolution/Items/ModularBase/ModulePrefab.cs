@@ -415,6 +415,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 _subDamageSoundsTemplate.SetActive(false);
                 _subDamageSoundsTemplate.AddComponent<SubDamageSounds>();
                 Object.DontDestroyOnLoad(_subDamageSoundsTemplate);
+                ModularBaseSystem.Preserve(_subDamageSoundsTemplate);   // Nautilus's cached module prefab keeps pointing at it
             }
             return _subDamageSoundsTemplate;
         }
@@ -427,6 +428,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 _powerPreviewTemplate = new GameObject("HabitatPowerPreview");
                 _powerPreviewTemplate.SetActive(false);
                 Object.DontDestroyOnLoad(_powerPreviewTemplate);
+                ModularBaseSystem.Preserve(_powerPreviewTemplate);
             }
             return _powerPreviewTemplate;
         }

@@ -89,7 +89,11 @@ namespace AD3D_HabitatSolution.ModularBase
             Destroy(root);
         }
 
-        private void OnDestroy() => LeaveIt();
+        private void OnDestroy()
+        {
+            if (!ModularBaseSystem.TearingDown)
+                LeaveIt();
+        }
 
         private bool LeaveIt()
         {

@@ -241,6 +241,20 @@ namespace AD3D_HabitatSolution.ModularBase
             }
         }
 
+        // The game scene is being torn down (quit to the main menu or to the desktop): every object is going, the player
+        // too, in no set order. An OnDestroy then only forgets its piece and changes nothing in the world; the game's own
+        // Pickupable.OnDestroy checks SceneCleaner.isLoading the same way. During play this is false, so a real fault
+        // in an OnDestroy is still logged.
+        public static bool TearingDown => SceneCleaner.isLoading || IngameMenu.IsQuitting();
+
+        // Keeps a helper object of ours through the game's SceneCleaner (it destroys every root object without a
+        // SceneCleanerPreserve when the game goes back to the main menu; Nautilus marks its own the same way).
+        public static void Preserve(GameObject go)
+        {
+            if (go != null && go.GetComponent<SceneCleanerPreserve>() == null)
+                go.AddComponent<SceneCleanerPreserve>();
+        }
+
         public static void Log(string message) => Plugin.Logger.LogInfo("[ModularBase] " + message);
 
         public static void Warn(string message) => Plugin.Logger.LogWarning("[ModularBase] " + message);
@@ -314,8 +328,13 @@ namespace AD3D_HabitatSolution.ModularBase
         {
             if (_instance == null)
             {
+                // made at plugin load, before the game's first scene: kept the way BepInEx keeps its own manager
+                // (HideManagerGameObject) and Nautilus its caches, so no scene load or SceneCleaner takes it (his 12:20
+                // log: the builder-menu check it carries never logged)
                 var go = new GameObject("HabitatModularBaseIconWaiter");
+                go.hideFlags = HideFlags.HideAndDontSave;
                 DontDestroyOnLoad(go);
+                ModularBaseSystem.Preserve(go);
                 _instance = go.AddComponent<IconWaiter>();
             }
         }
