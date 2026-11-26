@@ -69,8 +69,9 @@ namespace AD3D_HabitatSolution.ModularBase
             // dock fix pass (prepared): the shoulder sleeve the arm hangs from, and a clamp with jaws, kit only; decided
             // here and kept on the controller, so it follows what this prefab draws (a plain-built bay has neither)
             bool shoulder = ModuleParts.HasArt(ModuleParts.DockShoulder);
-            float armTop = shoulder ? D.ShoulderMouth : D.BayCarriageBottom;
+            float armTop = shoulder ? D.ShoulderArmTop : D.BayCarriageBottom;
             float clampUp = shoulder ? D.ClampRetractedShoulder : D.ClampRetracted;
+            float clampMax = shoulder ? D.ClampRetractedShoulder : D.BayCarriageBottom - 0.05f;   // the highest a parked clamp goes
             bool clawArt = false;
             for (int i = 0; i < 2; i++)
             {
@@ -117,15 +118,18 @@ namespace AD3D_HabitatSolution.ModularBase
             var colliders = Child(root.transform, "Colliders");
             float ph = (D.Half - D.BayPostX + D.Half) / 2f;   // the post's half size (0.385)
             float px = D.BayHalfLength - ph, pz = D.BayHalfDepth - ph;
-            float y0 = D.FeetBottom, y1 = D.BayHeight;
+            // the posts to their tops: BayHeight, or the fix pass's domes on MB_DockPostUpper (7.345: one stands on the
+            // roof, the domes stop him instead of letting him walk through them)
+            float y0 = D.FeetBottom, y1 = ModuleParts.DockPostTop;
             foreach (float sx in new[] { -1f, 1f })
                 foreach (float sz in new[] { -1f, 1f })
                     Box(colliders, "Post", new Vector3(sx * px, (y0 + y1) / 2f, sz * pz), new Vector3(2f * ph, y1 - y0, 2f * ph));
             // the roof slab: the full footprint with the kit's roof too (its slab stops at +-4.72 x +-2.248 inside the
             // posts; the reviewer: a 0.3 m ledge of air past the slab's edge is less odd than a gap to drop into over
-            // the beams), its top 7.02 either way
-            Box(colliders, "Roof", new Vector3(0f, (D.BayRoofBottom + D.BayHeight + 0.02f) / 2f, 0f),
-                new Vector3(2f * D.BayHalfLength + 0.04f, D.BayHeight + 0.02f - D.BayRoofBottom, 2f * D.BayHalfDepth + 0.04f));
+            // the beams), its top the slab's (ModuleParts.DockRoofTop: 7.02 plain and v1, 7.08 with the fix pass)
+            float roofTop = ModuleParts.DockRoofTop;
+            Box(colliders, "Roof", new Vector3(0f, (D.BayRoofBottom + roofTop) / 2f, 0f),
+                new Vector3(2f * D.BayHalfLength + 0.04f, roofTop - D.BayRoofBottom, 2f * D.BayHalfDepth + 0.04f));
             float bd = 0.40f, bc = (D.BayBeamBottom + D.BayRoofBottom) / 2f, bs = D.BayRoofBottom - D.BayBeamBottom;
             Box(colliders, "BeamFront", new Vector3(0f, bc, D.BayHalfDepth - bd / 2f), new Vector3(2f * D.BayPostX, bs, bd));
             Box(colliders, "BeamBack", new Vector3(0f, bc, -D.BayHalfDepth + bd / 2f), new Vector3(2f * D.BayPostX, bs, bd));
@@ -200,6 +204,7 @@ namespace AD3D_HabitatSolution.ModularBase
             controller.ClampColliders = clampColliders;
             controller.ArmTop = armTop;
             controller.ClampUp = clampUp;
+            controller.ClampMax = clampMax;
             // the claw's drop under the clamp's pivot, 0 for a clamp without jaws (v1, plain): the park rule follows it
             float drop = clawArt ? ModuleParts.DockClampDrop : 0f;
             controller.ClawDrop = drop >= D.ClawMinDrop ? drop : 0f;

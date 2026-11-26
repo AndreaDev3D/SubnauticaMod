@@ -439,14 +439,20 @@ namespace AD3D_HabitatSolution.ModularBase
         // thruster ducts stick out; colliders are off while docked).
         public const float SlotPostMargin = 0.05f, SlotEndMargin = 0.05f, SlotGap = 0.15f;
         public const float ClampHeadThick = 0.25f, ClampRetracted = 6.20f;
-        // dock fix pass (prepared, PROVISIONAL until the modeller's report): with MB_DockShoulder the arm hangs from the
-        // sleeve's mouth (ShoulderMouth, slot frame y) instead of the carriage's underside, and the retracted clamp keeps
-        // today's 0.20 m of arm under it (ClampRetractedShoulder)
-        public const float ShoulderMouth = 5.90f, ClampRetractedShoulder = 5.70f;
-        // the claw (art review (b), PROVISIONAL): its four jaw tips at (+-ClawTipX, -drop, +-ClawTipZ) from the clamp's
-        // pivot, the drop measured from MB_DockClamp (its lowest point); parked with the lowest tip ClawGap over the
-        // highest point of the hull under the tips
-        public const float ClawTipX = 0.65f, ClawTipZ = 0.70f, ClawGap = 0.02f;
+        // dock fix pass (kit md5 340ac608, the modeller's numbers, measured from the FBX): with MB_DockShoulder (pivot on
+        // the carriage's underside, 6.40) the arm's pivot hangs at ShoulderArmTop, 0.10 up inside the sleeve's mouth
+        // (ShoulderMouth, 0.575 under the shoulder's pivot), and the claw's pivot rises at most to ClampRetractedShoulder,
+        // 25 mm under the mouth (the arm then 0.125 long). Without the sleeve: the arm from the carriage (6.40), the
+        // clamp up at ClampRetracted and parked at most 0.05 under the carriage (as deployed).
+        public const float ShoulderArmTop = 5.925f, ShoulderMouth = 5.825f, ClampRetractedShoulder = 5.80f;
+        // the claw (art review (b)): each of its four jaw tips is an edge across z, at x +-ClawTipX from the claw's
+        // pivot, z +-ClawTipZ0 .. +-ClawTipZ1, its drop under the pivot measured from MB_DockClamp (0.75); cast at both
+        // ends of each edge (on a curved hull the inner end touches first); parked with the lowest tip ClawGap over the
+        // highest point of the hull under them
+        public const float ClawTipX = 0.50f, ClawTipZ0 = 0.208f, ClawTipZ1 = 0.432f, ClawGap = 0.02f;
+        // the kit roof's rails stand this far over its slab (v1: 7.18 over 7.02; fix pass: 7.24 over 7.08): the roof
+        // collider's top is the kit roof's top less this (ModuleParts.DockRoofTop), else the plain slab's 7.02
+        public const float DockRoofRails = 0.16f;
         // a clamp whose art reaches this far under its pivot has jaws (v1 and the plain clamp: ClampHeadThick, 0.25)
         public const float ClawMinDrop = 0.35f;
 

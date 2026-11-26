@@ -89,7 +89,7 @@ namespace AD3D_HabitatSolution.ModularBase
         // - MB_DockCollar: the bay's own storey collar, MB_StoreyCollar's frame and turns, its flats pulled back to
         //   2.497 off a room's collar; on the bay in place of MB_StoreyCollar when the kit has it (rooms keep theirs);
         // - MB_DockShoulder: the sleeve under the carriage with its hose and pivot discs, pivot at its top centre, at
-        //   (arm x, 6.40, arm z) moving with the arm, which then hangs from its mouth (Dims.ShoulderMouth)
+        //   (arm x, 6.40, arm z) moving with the arm, which then hangs inside its mouth (Dims.ShoulderArmTop)
         public const string DockCollar = "MB_DockCollar", DockShoulder = "MB_DockShoulder";
         public static readonly string[] OptionalDock = { DockFeet, DockPadNumber(0), DockPadNumber(1), DockPost, DockPostUpper, DockCollar, DockShoulder };
         // stage 6, proposed (stage6-report.md, "Proposed kit parts"): the Base Platform, in the PLATFORM frame (Dims, "the
@@ -466,32 +466,26 @@ namespace AD3D_HabitatSolution.ModularBase
             ExpectBounds(PlatformUtility, new Vector3(-1.665f, -1.60f, 0.35f), new Vector3(1.41f, -0.497f, 1.25f), ref fix);
             // the cap over a room (Dims.CapBottom .. CapTop)
             ExpectBounds(PlatformCap, new Vector3(-D.Half, D.CapBottom, -D.Half), new Vector3(D.Half, D.CapTop, D.Half), ref fix);
-            // the vehicle dock (habitat-solution.md, "Vehicle dock (v1, 2026-11-25)", kit md5 940f6274, 71 meshes; the
-            // numbers re-measured from the FBX): the bay frame (beams, roof, feet), the slot frame (pad, numbers,
-            // carriage), the pivot frames (the arm and the clamp at their top centres), MB_Post's frame (the posts) and
-            // the module frame on side 0 (the wall and its membrane, both at the module origin)
+            // the vehicle dock (habitat-solution.md, "Vehicle dock (v1, 2026-11-25)" and its fix pass, kit md5 340ac608,
+            // 73 meshes; the numbers re-measured from the FBX): the bay frame (beams, roof, feet), the slot frame (pad,
+            // numbers, carriage), the pivot frames (the arm, the claw and the shoulder at their top centres), MB_Post's
+            // frame (the posts, the bay's collar) and the module frame on side 0 (the wall and its membrane, both at the
+            // module origin)
             ExpectBounds(DockBeams, new Vector3(-4.993f, 6.25f, -2.493f), new Vector3(4.993f, 6.70f, 2.493f), ref fix);
-            ExpectBounds(DockRoof, new Vector3(-4.72f, 6.54f, -2.248f), new Vector3(4.72f, 7.18f, 2.248f), ref fix);
+            ExpectBounds(DockRoof, new Vector3(-4.72f, 6.54f, -2.248f), new Vector3(4.72f, 7.24f, 2.248f), ref fix);
             ExpectBounds(DockCarriage, new Vector3(-0.60f, 6.40f, -1.792f), new Vector3(0.60f, 6.70f, 1.798f), ref fix);
-            ExpectBounds(DockArm, new Vector3(-0.15f, -1.000f, -0.15f), new Vector3(0.15f, 0f, 0.15f), ref fix);
-            ExpectBounds(DockClamp, new Vector3(-0.70f, -0.25f, -0.883f), new Vector3(0.70f, 0f, 0.883f), ref fix);
+            ExpectBounds(DockArm, new Vector3(-0.2095f, -1.000f, -0.2095f), new Vector3(0.2095f, 0f, 0.2095f), ref fix);
+            ExpectBounds(DockClamp, new Vector3(-0.785f, -0.75f, -0.503f), new Vector3(0.785f, 0f, 0.503f), ref fix);
             ExpectBounds(DockPad, new Vector3(-2.20f, -0.15f, -2.20f), new Vector3(2.20f, 0.053f, 2.20f), ref fix);
             ExpectBounds(DockPadNumber(0), new Vector3(-0.65f, 0.056f, 0.60f), new Vector3(0.65f, 0.056f, 1.90f), ref fix);
             ExpectBounds(DockPadNumber(1), new Vector3(-0.65f, 0.056f, 0.60f), new Vector3(0.65f, 0.056f, 1.90f), ref fix);
             ExpectBounds(DockFeet, new Vector3(-4.9985f, -0.15f, -2.4985f), new Vector3(4.9985f, 0f, 2.4985f), ref fix);
-            ExpectBounds(DockPost, new Vector3(1.759f, 0f, 1.759f), new Vector3(2.5002f, 3.49f, 2.5002f), ref fix);
-            ExpectBounds(DockPostUpper, new Vector3(1.759f, 0f, 1.759f), new Vector3(2.5002f, 3.49f, 2.5002f), ref fix);
+            ExpectBounds(DockPost, new Vector3(1.759f, 0f, 1.759f), new Vector3(2.495f, 3.49f, 2.495f), ref fix);
+            ExpectBounds(DockPostUpper, new Vector3(1.759f, 0f, 1.759f), new Vector3(2.495f, 3.845f, 2.495f), ref fix);
             ExpectBounds(WallDock, new Vector3(-1.83f, 0.252f, 2.00f), new Vector3(1.83f, 3.21f, 2.62f), ref fix);
-            ExpectBounds(WallDockMembrane, new Vector3(-1.498f, 0.302f, 2.399f), new Vector3(1.498f, 2.698f, 2.52f), ref fix);
-            // dock fix pass (prepared; the numbers stated so far, the final ones in the modeller's report): the bay's
-            // collar as MB_StoreyCollar with its flats at 2.497; the shoulder reported as measured (pivot frame)
+            ExpectBounds(WallDockMembrane, new Vector3(-1.498f, 0.302f, 2.399f), new Vector3(1.498f, 2.698f, 2.65f), ref fix);
             ExpectBounds(DockCollar, new Vector3(1.7834f, 3.262f, 1.7834f), new Vector3(2.497f, 3.503f, 2.497f), ref fix);
-            if (_parts.TryGetValue(DockShoulder, out var shoulder) && TryBounds(shoulder, out var shoulderBounds))
-            {
-                var lo = Vector3.Min(_fix * shoulderBounds.min, _fix * shoulderBounds.max);
-                var hi = Vector3.Max(_fix * shoulderBounds.min, _fix * shoulderBounds.max);
-                fix += $"; {DockShoulder} spans {lo} .. {hi} (the arm hangs from y {D.ShoulderMouth:0.00}, {D.BayCarriageBottom - D.ShoulderMouth:0.00} under its pivot)";
-            }
+            ExpectBounds(DockShoulder, new Vector3(-0.405f, -0.6413f, -0.9618f), new Vector3(0.405f, 0.02f, 0.42f), ref fix);
             bool dockPost = _parts.ContainsKey(DockPost), dockPostUpper = _parts.ContainsKey(DockPostUpper);
             if (dockPost != dockPostUpper)
                 fix += $"; only {(dockPost ? DockPost : DockPostUpper)} of the pair -- WARNING: the Dock Bay keeps MB_Post / MB_PostUpper at its corners until the kit has both";
@@ -746,6 +740,33 @@ namespace AD3D_HabitatSolution.ModularBase
 
         // the Dock Bay's own corner posts, as a pair (OptionalDock)
         public static bool DockPosts => HasArt(DockPost) && HasArt(DockPostUpper);
+
+        // The Dock Bay roof slab's top (bay frame) for its collider: the kit's MB_DockRoof top less its rails
+        // (Dims.DockRoofRails: v1 7.02, fix pass 7.08), else the plain slab's BayHeight + 0.02. Follows HasArt, so a
+        // plain-built bay gets the plain top.
+        public static float DockRoofTop
+        {
+            get
+            {
+                float plain = D.BayHeight + 0.02f;
+                if (!HasArt(DockRoof) || !TryBounds(_parts[DockRoof], out var b))
+                    return plain;
+                return Mathf.Max(plain, Mathf.Max((_fix * b.min).y, (_fix * b.max).y) - D.DockRoofRails);
+            }
+        }
+
+        // The top of the bay's upper corner posts (bay frame, the post standing on Storey): the kit's MB_DockPostUpper
+        // when the bay uses the dock posts (fix pass: its dome at 7.345), else BayHeight as deployed. Never under
+        // BayHeight.
+        public static float DockPostTop
+        {
+            get
+            {
+                if (!DockPosts || !TryBounds(_parts[DockPostUpper], out var b))
+                    return D.BayHeight;
+                return Mathf.Max(D.BayHeight, D.Storey + Mathf.Max((_fix * b.min).y, (_fix * b.max).y));
+            }
+        }
 
         // How far the kit's MB_DockClamp reaches under its pivot (its jaw tips, art review (b)); 0 without the art.
         // Measured once.

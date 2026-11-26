@@ -35,7 +35,7 @@ namespace AD3D_HabitatSolution.ModularBase
         // dock fix pass (prepared): the shoulder holders (empty without MB_DockShoulder), where the arm hangs from, the
         // clamp's retracted height, and the claw's drop under the clamp's pivot (0: a clamp without jaws)
         public Transform[] Shoulders;
-        public float ArmTop = D.BayCarriageBottom, ClampUp = D.ClampRetracted, ClawDrop;
+        public float ArmTop = D.BayCarriageBottom, ClampUp = D.ClampRetracted, ClampMax = D.BayCarriageBottom - 0.05f, ClawDrop;
 
         [NonSerialized] public Habitat Habitat;
         [NonSerialized] public readonly ModuleController[] Back = new ModuleController[2];
@@ -1212,9 +1212,11 @@ namespace AD3D_HabitatSolution.ModularBase
         // COLLIDER box (colliders, wider than the hull as seen) stays inside them: a module built against the bay's end
         // stands right behind them.
         // Art review (d): "back" is where a long box's back goes (BackLimit at a capture, RedockBack at a re-dock).
-        // Dock fix pass: the height under the clamp parked on top, held 0.05 under the arm's top (5.55 under the
-        // carriage, so D.SlotMaxHeight 5.5 as before; 5.05 under a shoulder's mouth at 5.90).
-        private float MaxHeight => Mathf.Min(D.SlotMaxHeight, ArmTop - 0.05f - D.ClampHeadThick - D.BayPadTop - D.BayClearance);
+        // Dock fix pass: the tallest vehicle whose top leaves the clamp room under the highest it goes (ClampMax), the
+        // plate (ClampHeadThick) or the claw (its drop + ClawGap) over the top, the pad and BayClearance under it:
+        // without the sleeve 6.35 - 0.25 - 0.55 = 5.55, so D.SlotMaxHeight 5.5 as before; with the sleeve and the claw
+        // 5.80 - 0.77 - 0.55 = 4.48 m (a clamp without jaws under the sleeve: 5.00).
+        private float MaxHeight => Mathf.Min(D.SlotMaxHeight, ClampMax - (ClawDrop > 0f ? ClawDrop + D.ClawGap : D.ClampHeadThick) - D.BayPadTop - D.BayClearance);
 
         private string Fit(Bounds b, Bounds colliders, int slot, bool noseIn, Beside beside, float back, out Vector3 park, out Quaternion turn)
         {
@@ -1469,8 +1471,8 @@ namespace AD3D_HabitatSolution.ModularBase
         }
 
         // Art review (b), the claw (only when ClawDrop > 0): lower the clamp until the lowest of its four jaw tips
-        // (+-ClawTipX, -ClawDrop, +-ClawTipZ from its pivot, in the parked pose) is ClawGap over the highest point of the
-        // vehicle's own colliders under the tips. Found the same way at the capture and at a re-dock, so nothing is
+        // (edges at x +-ClawTipX, z +-ClawTipZ0 .. +-ClawTipZ1, ClawDrop under its pivot, in the parked pose; cast at
+        // both ends of each edge, eight casts) is ClawGap over the highest point of the vehicle's own colliders under them. Found the same way at the capture and at a re-dock, so nothing is
         // saved: the vehicle's colliders are read as shapes (DockCast), not cast against in the physics scene, because
         // the game turns its collision model off while it is docked (Vehicle: collisionModel[i].SetActive(false) for a
         // DockType.Base). NaN when no tip is over the hull (the clamp then parks as without jaws).
@@ -1489,7 +1491,7 @@ namespace AD3D_HabitatSolution.ModularBase
             bool check = when == "capture";
             var physics = new List<string>();
             foreach (float tx in new[] { -D.ClawTipX, D.ClawTipX })
-                foreach (float tz in new[] { -D.ClawTipZ, D.ClawTipZ })
+                foreach (float tz in new[] { -D.ClawTipZ1, -D.ClawTipZ0, D.ClawTipZ0, D.ClawTipZ1 })
                 {
                     // from the carriage down, in the vehicle's own frame as it is parked
                     var from = back * (new Vector3(xz.x + tx, D.BayCarriageBottom, xz.y + tz) - s.ParkLocal);
@@ -1509,7 +1511,7 @@ namespace AD3D_HabitatSolution.ModularBase
             ModularBaseSystem.Log($"Dock Bay {Id} {SlotName(i)}: the claw over the {v.GetName()} ({when}): hull under the tips at y {string.Join(" / ", tips.ToArray())}" +
                 (check ? $" (physics scene: {string.Join(" / ", physics.ToArray())})" : "") + "; " +
                 (hits > 0 ? $"the clamp parks at {clampY:0.000} (its tips {D.ClawGap:0.00} over {top:0.000})" : "no tip over the hull: parked on its top as without jaws") +
-                (hits > 0 && clampY > ArmTop - 0.05f ? $" -- WARNING: held at {ArmTop - 0.05f:0.00}, under the arm's top" : ""));
+                (hits > 0 && clampY > ClampMax ? $" -- WARNING: held at {ClampMax:0.000}, the highest the clamp goes" : ""));
             return clampY;
         }
 
@@ -1527,7 +1529,7 @@ namespace AD3D_HabitatSolution.ModularBase
                     // onto the vehicle's top, over its middle (its parking pose, shifted and turned: the arm follows a
                     // vehicle parked off its slot's centre, past the bay's middle too); a claw with its tips on the
                     // hull under them (ClawPark) when it found the hull there
-                    y = Mathf.Min(ArmTop - 0.05f, float.IsNaN(s.ClawY) ? s.ParkLocal.y + s.Box.max.y + D.ClampHeadThick : s.ClawY);
+                    y = Mathf.Min(ClampMax, float.IsNaN(s.ClawY) ? s.ParkLocal.y + s.Box.max.y + D.ClampHeadThick : s.ClawY);
                     xz = ClampXZOver(s);
                 }
                 float step = 2f * Time.deltaTime;
