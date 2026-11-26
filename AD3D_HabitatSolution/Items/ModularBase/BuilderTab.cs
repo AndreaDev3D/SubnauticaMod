@@ -59,8 +59,17 @@ namespace AD3D_HabitatSolution.ModularBase
                 // the pieces' names), CraftData's group and category, and the blueprints' section
                 groupEntry.WithPdaInfo(TabLabel);
                 categoryEntry.WithPdaInfo(CategoryLabel).RegisterToTechGroup(_group);
-                SetIcon("group" + Name);
                 _ready = true;
+                // a missing icon never cancels the tab (review of 3167fef)
+                try
+                {
+                    SetIcon("group" + Name);
+                }
+                catch (Exception ex)
+                {
+                    ModularBaseSystem.Warn($"the Habitat Builder tab's icon could not be set, the tab has none: {ex}");
+                }
+                IconWaiter.WatchMenu();
                 ModularBaseSystem.Log($"Habitat Builder tab \"{TabLabel}\" added ({_group}, tab {MenuGroups().IndexOf(_group) + 1})");
             }
             catch (Exception ex)
@@ -127,6 +136,58 @@ namespace AD3D_HabitatSolution.ModularBase
                     ModularBaseSystem.Warn("the Habitat Builder tab could not be added (its list did not grow), the pieces stay in Exterior modules");
                     return false;
                 }
+            }
+            return true;
+        }
+
+        // Once the game has made its builder menu (IconWaiter asks every frame until then; true = nothing more to do):
+        // its tab lists must have filled the grown array. A mod that Harmony-patched the menu's methods before this
+        // plugin loaded can have the old five-slot array compiled into them; the menu then throws as it is made, for
+        // every piece. No patch here: the menu is only read. Logged once, loud, with the mods that patch the menu.
+        private static FieldInfo _singleton;
+        private static bool _menuChecked;
+
+        public static bool CheckMenu()
+        {
+            if (!_ready || _menuChecked)
+                return true;
+            try
+            {
+                if (_singleton == null)
+                    _singleton = typeof(uGUI_BuilderMenu).GetField("singleton", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+                if (_singleton == null || _singleton.GetValue(null) == null)
+                    return _singleton == null;   // not made yet (no field: nothing to check against)
+                _menuChecked = true;
+                var groups = MenuGroups();
+                var lists = (List<TechType>[])GroupsTechTypesField().GetValue(null);
+                var initialized = typeof(uGUI_BuilderMenu).GetField("groupsTechTypesInitialized", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+                bool filled = groups != null && lists != null && lists.Length >= groups.Count && lists[groups.Count - 1] != null
+                    && initialized != null && (bool)initialized.GetValue(null);
+                if (filled)
+                {
+                    ModularBaseSystem.Log($"Habitat Builder menu made with {groups.Count} tabs, \"{TabLabel}\" lists {lists[groups.Count - 1].Count} piece(s)");
+                    return true;
+                }
+                var owners = new List<string>();
+                foreach (var method in HarmonyLib.Harmony.GetAllPatchedMethods())
+                {
+                    if (method.DeclaringType != typeof(uGUI_BuilderMenu))
+                        continue;
+                    var info = HarmonyLib.Harmony.GetPatchInfo(method);
+                    if (info != null)
+                        foreach (var owner in info.Owners)
+                            if (!owners.Contains(owner))
+                                owners.Add(owner);
+                }
+                Plugin.Logger.LogError("[ModularBase] ERROR: the Habitat Builder menu did not fill its tab lists: the \"" + TabLabel + "\" tab's list is " +
+                    "empty, and the menu may fail for every piece. Another mod that patches the builder menu (uGUI_BuilderMenu) has probably kept " +
+                    "its old five tabs. Harmony patches on uGUI_BuilderMenu: " + (owners.Count == 0 ? "none" : string.Join(", ", owners)) +
+                    ". Look at those mods in BepInEx/plugins, and at any mod that adds or changes Habitat Builder tabs.");
+            }
+            catch (Exception ex)
+            {
+                _menuChecked = true;
+                ModularBaseSystem.Warn($"checking the Habitat Builder menu failed: {ex.Message}");
             }
             return true;
         }

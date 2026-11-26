@@ -368,13 +368,19 @@ namespace AD3D_HabitatSolution.ModularBase
                 if (habitat == null && Back[j] != null && Back[j].IsFinished)
                     habitat = Back[j].Habitat;
             }
-            if (habitat != Habitat)
+            Habitat = habitat;
+            // logged when it says something new: HabitatSystem makes new Habitat objects at each recompute, so comparing
+            // them logged the same line every few seconds (340 lines in his 11:33 log)
+            string line = $"{(habitat != null ? $"part of {habitat.Name}" : "in no habitat")} (back modules {BackLine()}); " +
+                $"its slots are charged from {(habitat != null ? "that habitat's generators" : "nothing")}";
+            if (line != _habitatLine)
             {
-                ModularBaseSystem.Log($"Dock Bay {Id} ({when}): {(habitat != null ? $"part of {habitat.Name}" : "in no habitat")} (back modules {BackLine()}); " +
-                    $"its slots are charged from {(habitat != null ? "that habitat's generators" : "nothing")}");
-                Habitat = habitat;
+                ModularBaseSystem.Log($"Dock Bay {Id} ({when}): {line}");
+                _habitatLine = line;
             }
         }
+
+        private string _habitatLine;
 
         private string BackLine() => $"{(Back[0] != null ? Back[0].Id : "none")} / {(Back[1] != null ? Back[1].Id : "none")}";
 

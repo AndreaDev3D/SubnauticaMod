@@ -280,7 +280,8 @@ namespace AD3D_HabitatSolution.ModularBase
             stateSeen || (piece != null && piece.transform.parent != null && (parentCounts || !WaitScreen.IsWaiting));
     }
 
-    // Sets the borrowed builder icons once the game's sprite atlases have loaded (SpriteManager.hasInitialized).
+    // Sets the borrowed builder icons once the game's sprite atlases have loaded (SpriteManager.hasInitialized), then,
+    // with the builder tab, stays until the game has made its builder menu (BuilderTab.CheckMenu).
     public class IconWaiter : MonoBehaviour
     {
         private static readonly List<(TechType type, TechType borrowed, string classId)> _pending = new List<(TechType, TechType, string)>();
@@ -297,6 +298,15 @@ namespace AD3D_HabitatSolution.ModularBase
         public static void Later(string what, Action action)
         {
             _later.Add((what, action));
+            Ensure();
+        }
+
+        // Also waits for the game's builder menu, for BuilderTab.CheckMenu (the tab's lists filled).
+        private static bool _watchMenu;
+
+        public static void WatchMenu()
+        {
+            _watchMenu = true;
             Ensure();
         }
 
@@ -340,6 +350,8 @@ namespace AD3D_HabitatSolution.ModularBase
                 }
             }
             _later.Clear();
+            if (_watchMenu && !BuilderTab.CheckMenu())
+                return;   // kept until the game has made its builder menu: one reflection read a frame
             Destroy(gameObject);
             _instance = null;
         }
