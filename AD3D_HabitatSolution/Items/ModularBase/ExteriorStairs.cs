@@ -39,16 +39,24 @@ namespace AD3D_HabitatSolution.ModularBase
         public const float PlateLength = 1.40f, PlateHalf = 1.10f, FootRailLength = 0.40f;
         public const float FootNewelRadius = 0.12f, FootNewelTop = 1.05f;
         public const float FootRadius = 0.168f, FootX = 0.81f, FootZ0 = 0.34f, FootZ1 = 1.09f;
-        // the top unit's newels on the deck railing's line (x +-NewelX, radius NewelRadius, the dome's top NewelTop),
-        // the wing rail one tube (WingTube) at WingRailY from the newel out to WingEnd, and the bracket over the rim's
-        // face, x +-BracketHalf (clear of the drums at an edge joint), down to BracketBottom: it is cut out of a lone
-        // corner's leg drum, which is left out beside a flight (CutsDrum)
-        public const float NewelX = 0.69f, NewelZ = -D.DeckRailInset, NewelRadius = 0.11f, NewelTop = 1.045f;
+        // the top unit's newels on the deck railing's line (x +-NewelX, radius NewelRadius, their top NewelTop; the art
+        // re-check: slim, r about 0.085, about 1.15 .. 1.19 tall, the final numbers to come), the wing rail one tube
+        // (WingTube) at WingRailY from the newel out (WingLength), and the bracket over the rim's face, x +-BracketHalf
+        // (clear of the drums at an edge joint), down to BracketBottom: it is cut out of a lone corner's leg drum, which
+        // is left out beside a flight (CutsDrum)
+        public const float NewelX = 0.69f, NewelZ = -D.DeckRailInset, NewelRadius = 0.085f, NewelTop = 1.19f;
         public const float WingRailY = 1.075f, WingTube = 0.072f;
         public const float BracketHalf = 0.98f, BracketBottom = -0.55f;
-        // EX_StairsPost (kit only): the handrail's posts, both sides in one part, at a step's pivot every few risers
+        // EX_StairsWing (kit only, the art re-check): the +X wing rail, a straight tube exactly 1 m along +X from its
+        // pivot on the newel's axis, scaled in x to its derived length (WingLength) and mirrored for -X. It ends at the
+        // face of a deck railing's post standing at that end of the half (MB_RailingPost: RailPostHalf), WingCornerClear
+        // short of the wing line of a flight on the next side at the same corner, else at WingEnd
+        public const float RailPostHalf = 0.0483f, WingCornerClear = 0.23f;
+        // EX_StairsPost (kit only): the handrail's posts, both sides in one part about a step's pivot, PostZ past it; on
+        // the steps nearest even divisions of each run between its real supports, about every PostGap: the top newels
+        // (NewelZ), the landing's posts (LandingPostZ0 and 1 past its riser), the foot's newels (FootRailLength past its)
         public const int MaxPosts = 8;
-        public const float PostSpacing = 4f;
+        public const float PostZ = 0.17f, PostGap = 1.25f, LandingPostZ0 = 0.12f, LandingPostZ1 = 0.78f;
         // PF_LegDrum's radius (the kit: 0.538): a drum this close to the top unit's bracket is left out
         public const float DrumRadius = 0.54f;
         // the foot plate's feet reach this far under its top: the flight ends at the first riser whose plate meets the
@@ -75,28 +83,92 @@ namespace AD3D_HabitatSolution.ModularBase
             return z;
         }
 
-        // The risers whose step carries a post (EX_StairsPost) on a flight of n: in each run of steps (from the top unit
-        // to the landing, from the landing to the foot), evenly between the units that carry their own posts (the top
-        // unit as riser 0, the landing, the foot), about every PostSpacing risers
+        // The risers whose step carries a post (EX_StairsPost) on a flight of n, by distance (the art re-check): each run
+        // of steps (risers a .. b, from the top unit to the landing, from the landing to the foot) between its real
+        // supports z0 .. z1 is cut into round(L / PostGap) even gaps, a post on the step nearest each division. The
+        // widest gap on 2 .. 28 risers is 1.60 (1.70 on 4 risers, which has none); at most 6 posts (28 risers)
         public static List<int> PostRisers(int n)
         {
             var list = new List<int>();
             if (n <= 1)
                 return list;
             bool landing = HasLanding(n);
-            void Run(int a, int b)
+            void Run(int a, int b, float z0, float z1)
             {
-                if (b < a)
-                    return;
-                int span = b - a + 2;   // from the carrier before the run (riser a - 1) to the one after it (b + 1)
-                int gaps = Mathf.Max(1, Mathf.RoundToInt(span / PostSpacing));
+                float length = z1 - z0;
+                int gaps = Mathf.Max(1, Mathf.RoundToInt(length / PostGap));
                 for (int k = 1; k < gaps && list.Count < MaxPosts; k++)
-                    list.Add(a - 1 + Mathf.RoundToInt(k * span / (float)gaps));
+                {
+                    float at = z0 + k * length / gaps;
+                    int best = -1;
+                    float bestDistance = float.MaxValue;
+                    for (int i = a; i <= b; i++)
+                    {
+                        float d = Mathf.Abs(PivotZ(i, n) + PostZ - at);
+                        if (d < bestDistance && !list.Contains(i))
+                        {
+                            best = i;
+                            bestDistance = d;
+                        }
+                    }
+                    if (best > 0)
+                        list.Add(best);
+                }
             }
-            Run(1, (landing ? LandingAfter : n) - 1);
+            float foot = PivotZ(n, n) + FootRailLength;
             if (landing)
-                Run(LandingAfter + 1, n - 1);
+            {
+                float at = PivotZ(LandingAfter, n);
+                Run(1, LandingAfter - 1, NewelZ, at + LandingPostZ0);
+                Run(LandingAfter + 1, n - 1, at + LandingPostZ1, foot);
+            }
+            else
+                Run(1, n - 1, NewelZ, foot);
             return list;
+        }
+
+        // The wing rail's length on the end sx (+1 or -1) of a flight at (origin, rotation) (see RailPostHalf): from where
+        // the railings' posts and the other flights really are; derived again in every Apply, which a railing or a flight
+        // built or taken down brings (PlatformSystem.Recompute: DeriveRailings, then MarkAllDirty)
+        public static float WingLength(Vector3 origin, Quaternion rotation, int sx, ExteriorStairsController self)
+        {
+            var inverse = Quaternion.Inverse(rotation);
+            float tip = float.MaxValue;
+            // a deck railing's post on the wing's line past the newel, within the half's end (the node post at the
+            // side's middle 1.25, a corner post at 1.13 .. 1.37): the wing runs to its face
+            foreach (var f in FittingController.All)
+            {
+                if (f == null || f.Kind != FittingKind.Railing || f.Module != null || f.Platform == null || !f.IsFinished)
+                    continue;
+                for (int end = 0; end < 2; end++)
+                {
+                    if (!(end == 0 ? f.ShowNearPost : f.ShowFarPost))
+                        continue;
+                    var l = inverse * ((end == 0 ? f.DrawnNodeWorld : f.DrawnFarWorld) - origin);
+                    if (Mathf.Abs(l.y) < 0.1f && Mathf.Abs(l.z - WingZ) < 0.05f && l.x * sx > NewelX + 0.1f && l.x * sx < HalfOffset + 0.2f)
+                        tip = Mathf.Min(tip, l.x * sx - RailPostHalf);
+                }
+            }
+            if (tip < float.MaxValue)
+                return tip - NewelX;
+            tip = WingEnd;
+            // a flight on the next side at the same outer corner: its wing line (z WingZ in its frame) crosses this one
+            // past the newel
+            var corner = origin + rotation * new Vector3(sx * (HalfOffset - D.DeckRailInset), 0f, WingZ);
+            foreach (var e in ExteriorStairsController.All)
+            {
+                if (e == null || e == self || !e.PoseIsReal || Mathf.Abs(e.transform.position.y - origin.y) > 0.05f)
+                    continue;
+                if (Mathf.Abs(Vector3.Dot(e.transform.rotation * Vector3.forward, rotation * Vector3.forward)) > 0.1f)
+                    continue;
+                var c = Quaternion.Inverse(e.transform.rotation) * (corner - e.transform.position);
+                if (Mathf.Abs(c.z - WingZ) > 0.05f || Mathf.Abs(Mathf.Abs(c.x) - (HalfOffset - D.DeckRailInset)) > 0.05f)
+                    continue;
+                // its wing line in this frame
+                float line = (inverse * (e.transform.position + e.transform.rotation * new Vector3(0f, 0f, WingZ) - origin)).x * sx;
+                tip = Mathf.Min(tip, line - WingCornerClear);
+            }
+            return Mathf.Max(0.05f, tip - NewelX);
         }
 
         public static float PivotY(int i) => -Riser * (i - 1);
@@ -115,6 +187,9 @@ namespace AD3D_HabitatSolution.ModularBase
             public string LegGround;
             public bool Waiting;        // the world under it is not loaded yet
             public string Problem;
+            // with "the ground rises" (Problem; Risers 0): the riser where ground was first found, Ground and the leg
+            // measured for it; what a built flight that has no length yet draws (ExteriorStairsController.Remeasure)
+            public int Fallback;
         }
 
         private static readonly float[] FootXs = { -(PlateHalf - 0.1f), 0f, PlateHalf - 0.1f };
@@ -156,23 +231,25 @@ namespace AD3D_HabitatSolution.ModularBase
                     if (best > top + Riser)
                     {
                         m.Problem = "The ground rises in front of the stairs: there is no level place for their foot";
-                        return m;
+                        m.Fallback = k;
                     }
-                    m.Risers = k;
+                    else
+                        m.Risers = k;
                     m.Ground = what;
                     break;
                 }
             }
-            if (m.Risers == 0)
+            int length = m.Risers > 0 ? m.Risers : m.Fallback;
+            if (length == 0)
             {
                 m.Problem = $"Nothing to come down onto within {MaxRisers} steps ({MaxRisers * Riser:0} m) under this edge";
                 return m;
             }
-            if (HasLanding(m.Risers))
+            if (HasLanding(length))
             {
                 // the landing's leg, measured as a platform's: from its underside down (PlatformSystem.GroundUnder takes
                 // a deck top DeckThick over the underside)
-                var spot = origin + rotation * (LegSpot(m.Risers) + new Vector3(0f, D.DeckThick, 0f));
+                var spot = origin + rotation * (LegSpot(length) + new Vector3(0f, D.DeckThick, 0f));
                 if (!PlatformSystem.ColumnBuilt(spot))
                 {
                     m.Waiting = true;
@@ -377,6 +454,7 @@ namespace AD3D_HabitatSolution.ModularBase
         public const string LandingName = "Landing", FootName = "Foot", LegFrameName = "LegFrame";
         public static string StepName(int u) => "Step_" + u;
         public static string PostName(int u) => "Post_" + u;
+        public static string WingName(int sx) => sx > 0 ? "WingPlus" : "WingMinus";
 
         public static GameObject Build(string classId, TechType techType)
         {
@@ -407,6 +485,20 @@ namespace AD3D_HabitatSolution.ModularBase
                     var post = ModuleParts.Create(ModuleParts.StairsPost, model, -1, out _);
                     post.name = PostName(u);
                     post.SetActive(false);
+                }
+            // the wing rails (EX_StairsWing, the +X one in the kit): kit only (the plain top has its own bar); each in a
+            // frame with its origin on the part's pivot, turned half round for -X, scaled in x by Pose
+            if (ModuleParts.HasArt(ModuleParts.StairsWing))
+                foreach (int sx in new[] { -1, 1 })
+                {
+                    var wing = PlatformPrefab.Child(model, WingName(sx));
+                    var part = ModuleParts.Create(ModuleParts.StairsWing, wing, -1, out _).transform;
+                    // Create puts the kit's copy at its pivot in the stairs frame: the holder takes that back
+                    var pivot = part.childCount > 0 ? part.GetChild(0).localPosition
+                        : new Vector3(ExteriorStairsLayout.NewelX, ExteriorStairsLayout.WingRailY, ExteriorStairsLayout.WingZ);
+                    part.localPosition = -pivot;
+                    wing.localPosition = new Vector3(sx * Mathf.Abs(pivot.x), pivot.y, pivot.z);
+                    wing.localRotation = sx > 0 ? Quaternion.identity : Quaternion.Euler(0f, 180f, 0f);
                 }
             // the landing's leg: LegFrame at the landing's underside plus DeckThick (PlatformController.PoseLeg puts the
             // leg's pivot DeckThick under its parent's origin)
@@ -454,12 +546,19 @@ namespace AD3D_HabitatSolution.ModularBase
             return root;
         }
 
-        // The units at their risers for a flight of n (0: the top unit alone), and the landing's leg "legLength" under it
-        // (PlatformController.LegNone: none). The model, its build copy or the builder's ghost.
-        public static void Pose(Transform model, int n, float legLength)
+        // The units at their risers for a flight of n (0: the top unit alone), the landing's leg "legLength" under it
+        // (PlatformController.LegNone: none) and the wing rails wingMinus and wingPlus long (ExteriorStairsLayout
+        // .WingLength). The model, its build copy or the builder's ghost.
+        public static void Pose(Transform model, int n, float legLength, float wingMinus, float wingPlus)
         {
             if (model == null)
                 return;
+            foreach (int sx in new[] { -1, 1 })
+            {
+                var wing = model.Find(WingName(sx));
+                if (wing != null)
+                    wing.localScale = new Vector3(Mathf.Max(0.01f, sx > 0 ? wingPlus : wingMinus), 1f, 1f);
+            }
             int u = 0;
             for (int i = 1; i < n; i++)
             {
@@ -640,6 +739,8 @@ namespace AD3D_HabitatSolution.ModularBase
         private float _problemSince;
         private const float ProblemWarnAfter = 15f;
         private float _nextSecond, _nextMeasure, _waitingSince, _nextRefusalLog;
+        // the wing rails' lengths (ExteriorStairsLayout.WingLength), derived in Apply
+        private float _wingMinus = ExteriorStairsLayout.WingEnd - ExteriorStairsLayout.NewelX, _wingPlus = ExteriorStairsLayout.WingEnd - ExteriorStairsLayout.NewelX;
         private string _lastLine, _lastProblem, _lastRefusal, _colliderKey;
 
         public bool IsFinished => !_destroyed && Constructable != null && Constructable.constructed;
@@ -1003,10 +1104,29 @@ namespace AD3D_HabitatSolution.ModularBase
             Waiting = false;
             if (problem != null)
             {
+                // review of 06aba7d: a flight with no length yet (Risers starts at 0 after a load) that measures a
+                // problem is drawn and walkable to the best length there is (a finished flight is never taken away by
+                // a measure): the measure's own (the deck's rules broken; Find is run for it) or the riser where ground
+                // was first found (the ground rises). With nothing within MaxRisers, or no deck, only its top
+                bool fallback = false;
+                if (Risers == 0 && Platform != null)
+                {
+                    var best = m.Problem == null && m.Risers == 0 && m.Fallback == 0 ? ExteriorStairsLayout.Find(transform.position, transform.rotation) : m;
+                    int length = best.Waiting ? 0 : best.Risers > 0 ? best.Risers : best.Fallback;
+                    if (length > 0)
+                    {
+                        fallback = true;
+                        Risers = length;
+                        Ground = best.Ground;
+                        LegLength = best.LegLength;
+                        LegGround = best.LegGround;
+                    }
+                }
                 // review of 40a95b7: a flight read back before its deck has no deck for a second; while loading, or
                 // until it has once been measured, that is said as info and becomes a WARNING only if it lasts
                 bool early = !_measuredOnce || WaitScreen.IsWaiting;
-                string text = $"Exterior Stairs {Id} ({when}): {problem}; {(Risers > 0 ? $"the flight keeps its {Risers} riser(s)" : "only its top is drawn")}";
+                string text = $"Exterior Stairs {Id} ({when}): {problem}; " +
+                    (fallback ? $"drawn with {Risers} riser(s), to where ground was found ({Ground})" : Risers > 0 ? $"the flight keeps its {Risers} riser(s)" : "only its top is drawn");
                 if (problem != _lastProblem)
                 {
                     _problemSince = Time.time;
@@ -1055,10 +1175,19 @@ namespace AD3D_HabitatSolution.ModularBase
 
         private void Apply()
         {
-            ExteriorStairsPrefab.Pose(Model, Risers, LegLength);
-            ExteriorStairsPrefab.Pose(BuildCopy, Risers, LegLength);
+            if (PoseIsReal)
+            {
+                _wingMinus = ExteriorStairsLayout.WingLength(transform.position, transform.rotation, -1, this);
+                _wingPlus = ExteriorStairsLayout.WingLength(transform.position, transform.rotation, 1, this);
+            }
+            ExteriorStairsPrefab.Pose(Model, Risers, LegLength, _wingMinus, _wingPlus);
+            ExteriorStairsPrefab.Pose(BuildCopy, Risers, LegLength, _wingMinus, _wingPlus);
             KeepColliders();
         }
+
+        // the wing rail as drawn on the end sx: the kit's part as derived, the plain top's bar to WingEnd
+        private float WingDrawn(int sx) =>
+            ModuleParts.HasArt(ModuleParts.StairsWing) ? (sx > 0 ? _wingPlus : _wingMinus) : ExteriorStairsLayout.WingEnd - ExteriorStairsLayout.NewelX;
 
         // ---------------------------------------------------------------- the colliders
 
@@ -1076,7 +1205,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 _colliderKey = null;
                 return;
             }
-            string key = $"{Risers}/{(ExteriorStairsLayout.HasLanding(Risers) ? LegLength : 0f):0.00}";
+            string key = $"{Risers}/{(ExteriorStairsLayout.HasLanding(Risers) ? LegLength : 0f):0.00}/{WingDrawn(-1):0.000}/{WingDrawn(1):0.000}";
             if (holder != null && key == _colliderKey)
                 return;
             if (holder != null)
@@ -1114,7 +1243,7 @@ namespace AD3D_HabitatSolution.ModularBase
             // the wing rails along the deck's railing line, from the newels to WingEnd, railing high; the newels
             foreach (float sx in new[] { -1f, 1f })
             {
-                float a = ExteriorStairsLayout.NewelX, b = ExteriorStairsLayout.WingEnd;
+                float a = ExteriorStairsLayout.NewelX, b = a + WingDrawn((int)sx);
                 Box(holder, "Wing", new Vector3(sx * (a + b) / 2f, D.RailingColliderHeight / 2f, ExteriorStairsLayout.WingZ),
                     new Vector3(b - a, D.RailingColliderHeight, 2f * D.RailingHalfThick), Quaternion.identity, false);
                 float nd = 2f * ExteriorStairsLayout.NewelRadius, nh = ExteriorStairsLayout.NewelTop;

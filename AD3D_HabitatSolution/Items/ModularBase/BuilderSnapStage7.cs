@@ -30,7 +30,7 @@ namespace AD3D_HabitatSolution.ModularBase
             var ghost = Builder.GetGhostModel() != null ? Builder.GetGhostModel().transform : null;
             if (!Aim(MaxDistance, out var hit))
             {
-                ExteriorStairsPrefab.Pose(ghost, 0, PlatformController.LegNone);
+                ExteriorStairsPrefab.Pose(ghost, 0, PlatformController.LegNone, ExteriorStairsLayout.WingEnd - ExteriorStairsLayout.NewelX, ExteriorStairsLayout.WingEnd - ExteriorStairsLayout.NewelX);
                 LastResult = "exterior stairs: aiming at nothing";
                 return Refuse("Aim at the free edge of a Base Platform's deck", out reason);
             }
@@ -54,7 +54,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 deck = PlatformSystem.DeckUnder(hit.point);
             if (deck == null || !deck.PoseIsReal)
             {
-                ExteriorStairsPrefab.Pose(ghost, 0, PlatformController.LegNone);
+                ExteriorStairsPrefab.Pose(ghost, 0, PlatformController.LegNone, ExteriorStairsLayout.WingEnd - ExteriorStairsLayout.NewelX, ExteriorStairsLayout.WingEnd - ExteriorStairsLayout.NewelX);
                 LastResult = $"exterior stairs: aiming at '{hit.collider.name}', no Base Platform";
                 return Refuse("Aim at the free edge of a Base Platform's deck", out reason);
             }
@@ -162,7 +162,8 @@ namespace AD3D_HabitatSolution.ModularBase
             PlacePosition = ExteriorStairsController.HalfOrigin(deck, s, h);
             PlaceRotation = ExteriorStairsController.HalfRotation(deck, s);
             PlacementTarget = null;
-            ExteriorStairsPrefab.Pose(ghost, m.Risers, m.LegLength);
+            ExteriorStairsPrefab.Pose(ghost, m.Risers, m.LegLength,
+                ExteriorStairsLayout.WingLength(PlacePosition, PlaceRotation, -1, null), ExteriorStairsLayout.WingLength(PlacePosition, PlaceRotation, 1, null));
             LastResult = $"exterior stairs: Base Platform {deck.Id} side {s} half {(h > 0 ? "+" : "-")}";
         }
 

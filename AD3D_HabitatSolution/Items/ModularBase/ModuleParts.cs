@@ -59,7 +59,7 @@ namespace AD3D_HabitatSolution.ModularBase
         // base) seen from a room whose ceiling quarter at that corner is open (an Open Floor gallery above); a corner
         // part like MB_StoreyCollar (Blender -X -Y corner), owned by the lower module, z 3.20 .. 3.80; kit only
         public const string PostSleeve = "MB_PostSleeve";
-        public static readonly string[] Optional = { PostUpper, JointSaddleL, JointSaddleR, StairsLining, PostSleeve, PlatformUtility, PlatformDrum, StairsPost };
+        public static readonly string[] Optional = { PostUpper, JointSaddleL, JointSaddleR, StairsLining, PostSleeve, PlatformUtility, PlatformDrum, StairsPost, StairsWing };
         // stage 4, proposed (stage4-report.md): drawn from the kit when it has them, else plain boxes; not counted as
         // missing table parts until the kit that brings them makes them table parts
         public const string FloorQuarter = "MB_FloorQuarter", RoofQuarter = "MB_RoofQuarter", FloorCut = "MB_FloorCut";
@@ -122,6 +122,10 @@ namespace AD3D_HabitatSolution.ModularBase
         // the art review's fix pass: the handrail's posts out of EX_StairsStep, both sides in one part about a step's
         // pivot, never scaled, on every few risers (ExteriorStairsLayout.PostRisers); kit only, no plain stand-in
         public const string StairsPost = "EX_StairsPost";
+        // the art re-check: the +X wing rail out of EX_StairsTop, pivot on the top newel's axis at the rail's height, a
+        // tube 1 m along +X, scaled in x and mirrored for -X (ExteriorStairsLayout.WingLength); kit only, the plain top
+        // keeps its bar
+        public const string StairsWing = "EX_StairsWing";
 
         public static readonly Vector3 MembranePivot = new Vector3(0f, (D.DoorBottom + D.DoorTop) / 2f, D.Membrane);
 
@@ -481,8 +485,11 @@ namespace AD3D_HabitatSolution.ModularBase
             ExpectBounds(PlatformCap, new Vector3(-D.Half, D.CapBottom, -D.Half), new Vector3(D.Half, D.CapTop, D.Half), ref fix);
             // stage 7 (stage7-report.md): the stairs' parts in the stairs frame, about their own pivots; the hatch's
             // collar and ladder in the room's frame, quadrant 0. The modeller's final numbers after the art review's fix
-            // pass (kit md5 1cafb9ed, 80 meshes; re-measured from the FBX)
-            ExpectBounds(StairsTop, new Vector3(-1.02f, -0.55f, -0.25f), new Vector3(1.02f, 1.111f, 0.15f), ref fix);
+            // pass (kit md5 1cafb9ed, 80 meshes; re-measured from the FBX). The art re-check (provisional until the
+            // modeller's report): the top without its wing rails and with slim newels (r 0.085, about 1.19 tall), the
+            // wing rail its own part along +X from the newel's axis
+            ExpectBounds(StairsTop, new Vector3(-0.98f, -0.55f, -0.25f), new Vector3(0.98f, 1.19f, 0.15f), ref fix);
+            ExpectBounds(StairsWing, new Vector3(0.69f, 1.039f, -0.156f), new Vector3(1.69f, 1.111f, -0.084f), ref fix);
             ExpectBounds(StairsStep, new Vector3(-0.757f, -0.60f, 0f), new Vector3(0.757f, 0.925f, 0.3429f), ref fix);
             ExpectBounds(StairsPost, new Vector3(-0.707f, -0.054f, 0.133f), new Vector3(0.707f, 0.756f, 0.207f), ref fix);
             ExpectBounds(StairsLanding, new Vector3(-0.757f, -0.60f, 0f), new Vector3(0.757f, 0.925f, 0.90f), ref fix);
