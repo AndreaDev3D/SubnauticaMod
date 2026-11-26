@@ -488,7 +488,7 @@ namespace AD3D_HabitatSolution.ModularBase
             ExpectBounds(WallDock, new Vector3(-1.83f, 0.252f, 2.00f), new Vector3(1.83f, 3.21f, 2.62f), ref fix);
             ExpectBounds(WallDockMembrane, new Vector3(-1.498f, 0.302f, 2.399f), new Vector3(1.498f, 2.698f, 2.65f), ref fix);
             ExpectBounds(DockCollar, new Vector3(1.7834f, 3.262f, 1.7834f), new Vector3(2.497f, 3.503f, 2.497f), ref fix);
-            ExpectBounds(DockShoulder, new Vector3(-0.405f, -0.6413f, -0.9618f), new Vector3(0.405f, 0.02f, 0.42f), ref fix);
+            ExpectBounds(DockShoulder, new Vector3(-0.405f, -0.6438f, -0.9618f), new Vector3(0.405f, 0.02f, 0.42f), ref fix);
             bool dockPost = _parts.ContainsKey(DockPost), dockPostUpper = _parts.ContainsKey(DockPostUpper);
             if (dockPost != dockPostUpper)
                 fix += $"; only {(dockPost ? DockPost : DockPostUpper)} of the pair -- WARNING: the Dock Bay keeps MB_Post / MB_PostUpper at its corners until the kit has both";

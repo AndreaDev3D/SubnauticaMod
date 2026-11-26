@@ -1226,16 +1226,17 @@ namespace AD3D_HabitatSolution.ModularBase
         // 5.5 either way, as deployed. A vehicle at or under the limit keeps BayClearance exactly.
         private float SlackHeight => Mathf.Min(D.SlotMaxHeight, ClampHeightLimit + D.BayClearance - D.BayClearanceMin);
 
-        // docked: a re-dock, never refused on its height (it is in the slot already): it sits as low as the slack lets
-        // it, and the clamp is held at ClampMax (AnimateClamps)
+        // docked: a re-dock. A vehicle taller than the slack is not refused there (it is in the slot already) but not
+        // re-fitted either: the misfit keeps its saved pose (Redock), so a saved vehicle never moves (review of 56a0ef0)
         private string Fit(Bounds b, Bounds colliders, int slot, bool noseIn, Beside beside, float back, bool docked, out Vector3 park, out Quaternion turn)
         {
             park = Vector3.zero;
             turn = noseIn ? Quaternion.Euler(0f, 180f, 0f) : Quaternion.identity;
             float w = b.size.x, h = b.size.y, l = b.size.z, hw = b.extents.x;
             float maxHeight = MaxHeight, slackHeight = SlackHeight;
-            if (!docked && h > slackHeight)
-                return $"it is {h:0.00} m high, the bay takes {maxHeight:0.00} m" + (slackHeight > maxHeight + 0.001f ? $" ({slackHeight:0.00} m sitting lower over the pad)" : "");
+            if (h > slackHeight)
+                return $"it is {h:0.00} m high, the bay takes {maxHeight:0.00} m" + (slackHeight > maxHeight + 0.001f ? $" ({slackHeight:0.00} m sitting lower over the pad)" : "") +
+                    (docked ? ": kept at its saved pose" : "");
             float clearance = D.BayClearance - Mathf.Clamp(h - maxHeight, 0f, D.BayClearance - D.BayClearanceMin);
             if (l > D.SlotMaxLength)
                 return $"it is {l:0.0} m long, the bay takes {D.SlotMaxLength:0.0} m";
