@@ -1828,7 +1828,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 $"{drawn} leg(s) drawn (one per grid point on the ground; corner rays: {inDeck} with the ground up in the deck, {none} over nothing within {D.LegReach:0} m" +
                 (unmeasured > 0 ? $", {unmeasured} not measured yet" : "") + (kept > 0 ? $", {kept} kept from the last measure (the world under them is not loaded)" : "") +
                 // a corner not measured yet (at the load) is not known either (his 11:33 log said NOT before the measure)
-                $"); {(supported ? "every piece stands" : g.Pieces.Any(p => p.GroundUnknown) || unmeasured > 0 ? "not known yet whether every piece stands (the world under some is not loaded)" : "NOT every piece has ground under it or beside it")}; " +
+                $"); {(supported ? "every piece stands" : g.Pieces.Any(p => p.GroundUnknown) || unmeasured > 0 ? "not known yet whether every piece stands " + (unmeasured > 0 ? "(some corners are not measured yet)" : "(the world under some is not loaded)") :"NOT every piece has ground under it or beside it")}; " +
                 $"modules on it: {(modules.Count > 0 ? string.Join(", ", modules) : "none")}; Dock Bays on it: {(bays.Count > 0 ? string.Join(", ", bays) : "none")}; railings: {railings}";
         }
 
