@@ -58,6 +58,7 @@ namespace AD3D_HabitatSolution.ModularBase
         // hatch, open floor, railing, stairs), platform, dock (bay, membrane): only the platform moves, ahead of the bay.
         public static void Register()
         {
+            Application.quitting += () => _appQuitting = true;
             BuilderTab.Setup();
             ModuleType = RegisterPiece(ModuleClassId, "Habitat Module",
                 "A 5 x 5 m room of the modular habitat. Place it beside another module (aim at a solid wall, from outside or inside) and the two become one open room, with one air supply and one power level; aim at a roof or a ceiling to stack it on top. Build a Bubble Door on a wall to get in.",
@@ -244,8 +245,12 @@ namespace AD3D_HabitatSolution.ModularBase
         // The game scene is being torn down (quit to the main menu or to the desktop): every object is going, the player
         // too, in no set order. An OnDestroy then only forgets its piece and changes nothing in the world; the game's own
         // Pickupable.OnDestroy checks SceneCleaner.isLoading the same way. During play this is false, so a real fault
-        // in an OnDestroy is still logged.
-        public static bool TearingDown => SceneCleaner.isLoading || IngameMenu.IsQuitting();
+        // in an OnDestroy is still logged. Quit to the desktop goes through Application.Quit without the SceneCleaner,
+        // and IngameMenu.main may be gone before our pieces: Application.quitting (raised before any object is
+        // destroyed) covers it.
+        public static bool TearingDown => _appQuitting || SceneCleaner.isLoading || IngameMenu.IsQuitting();
+
+        private static bool _appQuitting;
 
         // Keeps a helper object of ours through the game's SceneCleaner (it destroys every root object without a
         // SceneCleanerPreserve when the game goes back to the main menu; Nautilus marks its own the same way).
