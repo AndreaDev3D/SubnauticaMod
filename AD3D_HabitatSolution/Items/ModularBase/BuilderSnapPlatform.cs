@@ -799,6 +799,16 @@ namespace AD3D_HabitatSolution.ModularBase
             var turn = Quaternion.LookRotation(dirWorld, Vector3.up);
             var railCentre = mid + Vector3.up * (D.RailingColliderHeight / 2f + 0.02f);
             var railHalf = new Vector3(D.RailingHalfThick + 0.02f, D.RailingColliderHeight / 2f, D.Half / 2f - 0.05f);
+            // stage 7 review: on a cap, clear of a Roof Hatch's collar and of where it lets the player off on the roof
+            var hatch = deck.Capped ? RoofHatchOf(deck.Room) : null;
+            if (hatch != null)
+            {
+                int clash = RoofHatchClash(hatch.transform.position, hatch.transform.rotation, railCentre, railHalf, turn);
+                if (clash == 1)
+                    return "The Roof Hatch's collar stands here: a Railing on this roof goes clear of it";
+                if (clash == 2)
+                    return "The Roof Hatch lets you off on the roof here: a Railing there would bar the way";
+            }
             foreach (var p in PanelController.All)
             {
                 if (p == null || p.Kind != PanelKind.Door || p.Module == null || !p.Module.StepsDownOn(p.Side))

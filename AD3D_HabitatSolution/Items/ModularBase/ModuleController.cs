@@ -152,17 +152,27 @@ namespace AD3D_HabitatSolution.ModularBase
 
         public bool PoseIsReal => ModularBaseSystem.PoseIsReal(this, _stateSeen, false);
 
+        // Review of 40a95b7: Start and OnConstructedChanged never let a throw out (Constructable.NotifyConstructedChanged
+        // has no catch: it would reach SetState and OnProtoDeserialize, the save loader). The dirty flag is set outside
+        // the try, so the habitat is derived again next tick; EverySecond makes what is missing again.
         private void Start()
         {
-            FixParent("start");
-            EnsureShell();
-            if (PoseIsReal)
-                CheckFeet();
-            Pool?.Attach();
-            if (BuildTarget != null)
-                BuildTarget.SetActive(false);
+            try
+            {
+                FixParent("start");
+                EnsureShell();
+                if (PoseIsReal)
+                    CheckFeet();
+                Pool?.Attach();
+                if (BuildTarget != null)
+                    BuildTarget.SetActive(false);
+                ModularBaseSystem.Log($"module {Id} started at {transform.position}, yaw {transform.eulerAngles.y:0}, finished {IsFinished}, loading {WaitScreen.IsWaiting}, ground {FeetState}");
+            }
+            catch (Exception ex)
+            {
+                ModularBaseSystem.WarnLimited("module.Start", $"module {Id} Start failed: {ex}");
+            }
             HabitatSystem.MarkDirty();
-            ModularBaseSystem.Log($"module {Id} started at {transform.position}, yaw {transform.eulerAngles.y:0}, finished {IsFinished}, loading {WaitScreen.IsWaiting}, ground {FeetState}");
         }
 
         private void OnDestroy()
@@ -236,46 +246,53 @@ namespace AD3D_HabitatSolution.ModularBase
         public void OnConstructedChanged(bool constructed)
         {
             _stateSeen = true;   // the pose is set before SetState (Builder.TryPlace, Constructable.OnProtoDeserialize)
-            ModularBaseSystem.Log($"module {Id}: {(constructed ? "FINISHED" : "unfinished (being built or taken down)")}, loading {WaitScreen.IsWaiting}");
-            FixParent(constructed ? "finished" : "placed");
-            if (BuildTarget != null)
-                BuildTarget.SetActive(!constructed);
-            if (constructed)
+            try
             {
-                _wasFinished = true;
-                EnsureShell();
-                Pool?.Attach();
-                if (!WaitScreen.IsWaiting)
-                    HabitatSystem.OnModuleFinished(this);
+                ModularBaseSystem.Log($"module {Id}: {(constructed ? "FINISHED" : "unfinished (being built or taken down)")}, loading {WaitScreen.IsWaiting}");
+                FixParent(constructed ? "finished" : "placed");
+                if (BuildTarget != null)
+                    BuildTarget.SetActive(!constructed);
+                if (constructed)
+                {
+                    _wasFinished = true;
+                    EnsureShell();
+                    Pool?.Attach();
+                    if (!WaitScreen.IsWaiting)
+                        HabitatSystem.OnModuleFinished(this);
+                }
+                else
+                {
+                    if (_wasFinished)
+                    {
+                        _wasFinished = false;
+                        try
+                        {
+                            RemoveFloatingFloorFitting();
+                        }
+                        catch (Exception ex)
+                        {
+                            ModularBaseSystem.Warn($"module {Id}: removing its floating floor fitting failed: {ex}");
+                        }
+                    }
+                    if (Shell != null)
+                    {
+                        Destroy(Shell.gameObject);
+                        Shell = null;
+                    }
+                    DestroyClip();
+                    if (Lights != null)
+                        Lights.SetActive(false);
+                    var player = Player.main;
+                    if (player != null && Sub != null && player.currentSub == Sub)
+                    {
+                        ModularBaseSystem.Warn($"module {Id} became unfinished while it was the player's current sub: clearing it");
+                        player.SetCurrentSub(null, true);
+                    }
+                }
             }
-            else
+            catch (Exception ex)
             {
-                if (_wasFinished)
-                {
-                    _wasFinished = false;
-                    try
-                    {
-                        RemoveFloatingFloorFitting();
-                    }
-                    catch (Exception ex)
-                    {
-                        ModularBaseSystem.Warn($"module {Id}: removing its floating floor fitting failed: {ex}");
-                    }
-                }
-                if (Shell != null)
-                {
-                    Destroy(Shell.gameObject);
-                    Shell = null;
-                }
-                DestroyClip();
-                if (Lights != null)
-                    Lights.SetActive(false);
-                var player = Player.main;
-                if (player != null && Sub != null && player.currentSub == Sub)
-                {
-                    ModularBaseSystem.Warn($"module {Id} became unfinished while it was the player's current sub: clearing it");
-                    player.SetCurrentSub(null, true);
-                }
+                ModularBaseSystem.WarnLimited("module.OnConstructedChanged", $"module {Id} OnConstructedChanged({constructed}) failed: {ex}");
             }
             HabitatSystem.MarkDirty();
         }

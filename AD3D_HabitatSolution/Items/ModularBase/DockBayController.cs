@@ -328,9 +328,16 @@ namespace AD3D_HabitatSolution.ModularBase
                 ModularBaseSystem.Log($"Dock Bay {Id} started before its saved pose arrived (at {transform.position}): resolved when it is in place");
                 return;
             }
-            FixParent("start");
-            Resolve("start");
-            ModularBaseSystem.Log($"Dock Bay {Id} started at {transform.position} yaw {transform.eulerAngles.y:0}: finished {IsFinished}, back modules {BackLine()}, {(Habitat != null ? Habitat.Name : "no habitat")}");
+            try
+            {
+                FixParent("start");
+                Resolve("start");
+                ModularBaseSystem.Log($"Dock Bay {Id} started at {transform.position} yaw {transform.eulerAngles.y:0}: finished {IsFinished}, back modules {BackLine()}, {(Habitat != null ? Habitat.Name : "no habitat")}");
+            }
+            catch (Exception ex)
+            {
+                ModularBaseSystem.WarnLimited("dockbay.Start", $"Dock Bay {Id} Start failed: {ex}");
+            }
         }
 
         private void OnDestroy()
@@ -398,20 +405,37 @@ namespace AD3D_HabitatSolution.ModularBase
         public void OnConstructedChanged(bool constructed)
         {
             _stateSeen = true;
-            ModularBaseSystem.Log($"Dock Bay {Id}: {(constructed ? "FINISHED" : "unfinished (being built or taken down)")} at {transform.position}, loading {WaitScreen.IsWaiting}");
-            FixParent(constructed ? "finished" : "placed");
-            Resolve(constructed ? "finished" : "placed");
-            if (constructed && Relay != null && Power != null)
-                Relay.AddInboundPower(Power);
-            // Constructable.SetupRenderers puts every renderer of the hierarchy on one layer (Default: no SubRoot above
-            // the bay): a vehicle already under a slot would have its renderers relayered too (its colliders and
-            // triggers keep theirs). Not expected (the save sets the state before the children load, and the bay is never
-            // taken down while it holds one), so only said if it happens.
-            for (int i = 0; i < 2; i++)
+            // review of 40a95b7: never let a throw out (Constructable.NotifyConstructedChanged has no catch: it would reach
+            // SetState and OnProtoDeserialize, the save loader). Two parts, so a failed Resolve (made again every second
+            // by Update) never costs the slots their power link (made here only)
+            try
             {
-                var v = VehicleUnder(i);
-                if (v != null)
-                    ModularBaseSystem.Warn($"Dock Bay {Id}: its state changed while the {v.GetName()} hung in {SlotName(i)}: the game put the vehicle's renderers on the Default layer");
+                ModularBaseSystem.Log($"Dock Bay {Id}: {(constructed ? "FINISHED" : "unfinished (being built or taken down)")} at {transform.position}, loading {WaitScreen.IsWaiting}");
+                FixParent(constructed ? "finished" : "placed");
+                Resolve(constructed ? "finished" : "placed");
+            }
+            catch (Exception ex)
+            {
+                ModularBaseSystem.WarnLimited("dockbay.OnConstructedChanged", $"Dock Bay {Id} OnConstructedChanged({constructed}) failed: {ex}");
+            }
+            try
+            {
+                if (constructed && Relay != null && Power != null)
+                    Relay.AddInboundPower(Power);
+                // Constructable.SetupRenderers puts every renderer of the hierarchy on one layer (Default: no SubRoot above
+                // the bay): a vehicle already under a slot would have its renderers relayered too (its colliders and
+                // triggers keep theirs). Not expected (the save sets the state before the children load, and the bay is never
+                // taken down while it holds one), so only said if it happens.
+                for (int i = 0; i < 2; i++)
+                {
+                    var v = VehicleUnder(i);
+                    if (v != null)
+                        ModularBaseSystem.Warn($"Dock Bay {Id}: its state changed while the {v.GetName()} hung in {SlotName(i)}: the game put the vehicle's renderers on the Default layer");
+                }
+            }
+            catch (Exception ex)
+            {
+                ModularBaseSystem.WarnLimited("dockbay.OnConstructedChanged.power", $"Dock Bay {Id} OnConstructedChanged({constructed}): the power link or the slot check failed: {ex}");
             }
             HabitatSystem.MarkDirty();
         }

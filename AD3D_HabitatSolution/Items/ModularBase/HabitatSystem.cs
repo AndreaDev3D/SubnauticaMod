@@ -807,8 +807,10 @@ namespace AD3D_HabitatSolution.ModularBase
             while (queue.Count > 0)
             {
                 var m = queue.Dequeue();
-                // stage 7: a finished Roof Hatch on a room with nothing on it is a way out (onto its roof)
-                if (m.RoofHatchOpen && m.RoofHatch != closed)
+                // stage 7: a finished Roof Hatch on a room with nothing on it is a way out (onto its roof), while nothing
+                // stands where it lets him off there (review of 40a95b7: a vehicle parked on the roof)
+                if (m.RoofHatchOpen && m.RoofHatch != closed
+                    && RoofHatchUse.ExitBlocked(m.RoofHatch.transform, m.RoofHatch.transform.position, m.RoofHatch.Frame, true) == null)
                     return true;
                 for (int s = 0; s < 4; s++)
                 {

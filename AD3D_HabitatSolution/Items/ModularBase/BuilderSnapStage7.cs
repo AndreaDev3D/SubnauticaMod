@@ -103,8 +103,31 @@ namespace AD3D_HabitatSolution.ModularBase
             return new Vector2(local.x - mid.x, local.z - mid.z).sqrMagnitude;
         }
 
-        // the ground and the room of a flight on that half: measured, nothing in its way, the player not in it
+        // Review of 40a95b7: the measure and the room test cost up to about 340 physics queries a half, so a half's answer
+        // is kept for StairsCacheTime (the aim moves between the eight halves of a deck every few frames; the player, a
+        // vehicle or the ground changing shows a quarter of a second late)
+        private const float StairsCacheTime = 0.25f;
+        private static readonly Dictionary<(int deck, int side, int half), (float until, Vector3 origin, string why, ExteriorStairsLayout.Measure m)> _stairsCache =
+            new Dictionary<(int, int, int), (float, Vector3, string, ExteriorStairsLayout.Measure)>();
+
         private static string StairsHereProblem(PlatformController deck, int s, int h, out ExteriorStairsLayout.Measure m)
+        {
+            var key = (deck.GetInstanceID(), s, h);
+            var origin = ExteriorStairsController.HalfOrigin(deck, s, h);
+            if (_stairsCache.TryGetValue(key, out var kept) && Time.time < kept.until && (kept.origin - origin).sqrMagnitude < 1e-6f)
+            {
+                m = kept.m;
+                return kept.why;
+            }
+            if (_stairsCache.Count > 64)
+                _stairsCache.Clear();
+            string why = MeasureStairsHere(deck, s, h, out m);
+            _stairsCache[key] = (Time.time + StairsCacheTime, origin, why, m);
+            return why;
+        }
+
+        // the ground and the room of a flight on that half: measured, nothing in its way, the player not in it
+        private static string MeasureStairsHere(PlatformController deck, int s, int h, out ExteriorStairsLayout.Measure m)
         {
             var origin = ExteriorStairsController.HalfOrigin(deck, s, h);
             var rotation = ExteriorStairsController.HalfRotation(deck, s);
@@ -293,6 +316,20 @@ namespace AD3D_HabitatSolution.ModularBase
                     return $"A {fitting.Name} stands on this part of the roof: remove it first";
                 return $"{ThingName(hitCollider.gameObject)} is on this part of the roof: move it first";
             }
+            // a Railing on the cap (any state: an unfinished one has no collider yet) over the collar or the roof exit
+            var cap = PlatformSystem.CapOn(m);
+            if (cap != null)
+                foreach (var f in FittingController.All)
+                {
+                    if (f == null || f.Kind != FittingKind.Railing || f.Module != null || f.Platform != cap)
+                        continue;
+                    DeckRailBox(cap, f, out var rc, out var rh, out var rr);
+                    int clash = RoofHatchClash(origin, frame, rc, rh, rr);
+                    if (clash == 1)
+                        return "A Railing stands on this part of the roof: remove it first";
+                    if (clash == 2)
+                        return "A Railing stands where the hatch would let you off on the roof: remove it first";
+                }
             // where the climbs let the player off
             string roofExit = RoofHatchUse.ExitBlocked(null, origin, frame, true);
             if (roofExit != null)
@@ -301,6 +338,31 @@ namespace AD3D_HabitatSolution.ModularBase
             if (roomExit != null)
                 return $"{roomExit} stands where the ladder lets you off in the room: move it first";
             return null;
+        }
+
+        // Review of 40a95b7: does an upright box (a deck railing's room) meet the collar (1) or the room where the climb
+        // up lets the player off on the roof (2) of a Roof Hatch at (origin: the room's, frame: its quadrant frame)? 0: no
+        internal static int RoofHatchClash(Vector3 origin, Quaternion frame, Vector3 centre, Vector3 half, Quaternion rotation)
+        {
+            var c = D.HatchCentre0;
+            float collar = RoofHatchUse.CollarHalf, top = FittingPrefab.RoofHatchCollarTop;
+            if (UprightBoxesOverlap(centre, half, rotation, origin + frame * new Vector3(c.x, (D.RoofTop + top) / 2f, c.z),
+                new Vector3(collar, (top - D.RoofTop) / 2f, collar), frame))
+                return 1;
+            var e = RoofHatchUse.ExitLocal(true);
+            if (UprightBoxesOverlap(centre, half, rotation, origin + frame * new Vector3(e.x, D.RoofTop + 1.0f, e.z), new Vector3(0.4f, 0.95f, 0.4f), frame))
+                return 2;
+            return 0;
+        }
+
+        // a deck railing's room, as PlatformRailingProblem measures it (from its saved segment, not its drawn pose)
+        private static void DeckRailBox(PlatformController deck, FittingController f, out Vector3 centre, out Vector3 half, out Quaternion rotation)
+        {
+            var dir = (f.FarWorld - f.NodeWorld).normalized;
+            var node = f.NodeWorld + deck.transform.up * D.FloorTop;
+            rotation = Quaternion.LookRotation(dir, Vector3.up);
+            centre = node + dir * (D.Half / 2f) + Vector3.up * (D.RailingColliderHeight / 2f + 0.02f);
+            half = new Vector3(D.RailingHalfThick + 0.02f, D.RailingColliderHeight / 2f, D.Half / 2f - 0.05f);
         }
 
         // the Roof Hatch of room m, any state: the one HabitatSystem keeps, else any whose Resolve put it in m, else one

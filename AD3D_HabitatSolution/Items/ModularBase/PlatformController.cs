@@ -124,9 +124,16 @@ namespace AD3D_HabitatSolution.ModularBase
                 ModularBaseSystem.Log($"Base Platform {Id} started before its saved pose arrived (at {transform.position}): resolved when it is in place");
                 return;
             }
-            FixParent("start");
+            try
+            {
+                FixParent("start");
+                ModularBaseSystem.Log($"Base Platform {Id} started at {transform.position} yaw {transform.eulerAngles.y:0}: finished {IsFinished}, loading {WaitScreen.IsWaiting}");
+            }
+            catch (Exception ex)
+            {
+                ModularBaseSystem.WarnLimited("platform.Start", $"Base Platform {Id} Start failed: {ex}");
+            }
             PlatformSystem.MarkDirty();
-            ModularBaseSystem.Log($"Base Platform {Id} started at {transform.position} yaw {transform.eulerAngles.y:0}: finished {IsFinished}, loading {WaitScreen.IsWaiting}");
         }
 
         private void OnDestroy()
@@ -163,27 +170,44 @@ namespace AD3D_HabitatSolution.ModularBase
         public void OnConstructedChanged(bool constructed)
         {
             _stateSeen = true;
-            ModularBaseSystem.Log($"Base Platform {Id}: {(constructed ? "FINISHED" : "unfinished (being built or taken down)")} at {transform.position}, loading {WaitScreen.IsWaiting}");
-            FixParent(constructed ? "finished" : "placed");
-            if (!constructed)
+            // review of 40a95b7: never let a throw out (Constructable.NotifyConstructedChanged has no catch: it would reach
+            // SetState and OnProtoDeserialize, the save loader); the dirty flags are set outside the try
+            try
             {
-                // review S3: a deconstruction stopped halfway (BuilderTool starts it with SetState(false, false), so the
-                // amount is still about 1) keeps the deck box, so nothing on it falls through; its legs go with the
-                // drawn legs. A new placement (Builder.TryPlace: SetState(false), amount 0) has none until finished.
-                if (Constructable != null && Constructable.constructedAmount > 0f && PoseIsReal)
+                ModularBaseSystem.Log($"Base Platform {Id}: {(constructed ? "FINISHED" : "unfinished (being built or taken down)")} at {transform.position}, loading {WaitScreen.IsWaiting}");
+                FixParent(constructed ? "finished" : "placed");
+                if (!constructed)
                 {
-                    if (Shell == null)
-                        Shell = PlatformShell.Create(this);
-                    Shell.Rebuild(true);
+                    // review S3: a deconstruction stopped halfway (BuilderTool starts it with SetState(false, false), so the
+                    // amount is still about 1) keeps the deck box, so nothing on it falls through; its legs go with the
+                    // drawn legs. A new placement (Builder.TryPlace: SetState(false), amount 0) has none until finished.
+                    if (Constructable != null && Constructable.constructedAmount > 0f && PoseIsReal)
+                    {
+                        if (Shell == null)
+                            Shell = PlatformShell.Create(this);
+                        Shell.Rebuild(true);
+                    }
+                    else
+                        DestroyShell();
+                    ShowLone();
                 }
                 else
-                    DestroyShell();
-                ShowLone();
+                    NextLegs = 0f;
             }
-            else
+            catch (Exception ex)
+            {
+                ModularBaseSystem.WarnLimited("platform.OnConstructedChanged", $"Base Platform {Id} OnConstructedChanged({constructed}) failed: {ex}");
                 NextLegs = 0f;
+            }
             PlatformSystem.MarkDirty();
-            PlatformSystem.FeetAbove(this);
+            try
+            {
+                PlatformSystem.FeetAbove(this);
+            }
+            catch (Exception ex)
+            {
+                ModularBaseSystem.WarnLimited("platform.FeetAbove", $"Base Platform {Id}: the feet above it failed: {ex}");
+            }
             HabitatSystem.MarkDirty();
         }
 

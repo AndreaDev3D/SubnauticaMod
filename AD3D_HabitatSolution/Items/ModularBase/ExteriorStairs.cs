@@ -69,6 +69,10 @@ namespace AD3D_HabitatSolution.ModularBase
         }
 
         private static readonly float[] FootXs = { -0.6f, 0f, 0.6f };
+        private static readonly float[] FootZs = { 0.1f, PlateLength - 0.1f };
+        // the casts' shared buffers (main thread only; the builder snap and the controllers' Update)
+        private static readonly RaycastHit[] RayBuffer = new RaycastHit[64];
+        private static readonly Collider[] OverlapBuffer = new Collider[256];
 
         // Walks the foot outward riser by riser: the flight ends at the first riser whose foot plate meets what counts as
         // ground (the legs' rule, PlatformSystem.CountsAsGround: terrain, a vanilla piece, another deck; and a room's
@@ -83,7 +87,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 float best = float.NegativeInfinity;
                 string what = null;
                 foreach (float x in FootXs)
-                    foreach (float dz in new[] { 0.1f, PlateLength - 0.1f })
+                    foreach (float dz in FootZs)
                     {
                         var p = origin + rotation * new Vector3(x, 0f, z0 + dz);
                         if (!PlatformSystem.TerrainBuilt(new Vector3(p.x, deck, p.z), 0.5f, Riser * k + FootDrop + 0.5f))
@@ -133,14 +137,17 @@ namespace AD3D_HabitatSolution.ModularBase
 
         // the highest point that counts as ground on a vertical line from "from" down to "to", and what it is; a terrain
         // surface over "from" (a slope rising across the flight, the ray starting inside it) is found from 4.5 m over the
-        // deck as PlatformSystem's TerrainInDeck does
+        // deck as PlatformSystem's TerrainInDeck does, and with its overhang test: not when a ray up from "from" meets
+        // the terrain first (the underside of a rock overhang over open water; from inside the terrain, a buried
+        // spot, it meets nothing: mesh colliders are hit from their front only)
         private static bool GroundTop(Vector3 p, float from, float to, out float y, out string what)
         {
             y = float.NegativeInfinity;
             what = null;
-            var hits = Physics.RaycastAll(new Vector3(p.x, from, p.z), Vector3.down, from - to, ~((1 << LayerID.Player) | (1 << LayerID.Trigger)), QueryTriggerInteraction.Ignore);
-            foreach (var hit in hits)
+            int count = Physics.RaycastNonAlloc(new Vector3(p.x, from, p.z), Vector3.down, RayBuffer, from - to, ~((1 << LayerID.Player) | (1 << LayerID.Trigger)), QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < count; i++)
             {
+                var hit = RayBuffer[i];
                 var c = hit.collider;
                 if (c == null || c.isTrigger || hit.point.y <= y)
                     continue;
@@ -156,11 +163,17 @@ namespace AD3D_HabitatSolution.ModularBase
                 y = hit.point.y;
                 what = GroundName(c);
             }
-            if (Physics.Raycast(new Vector3(p.x, from + 4.2f, p.z), Vector3.down, out var high, 4.2f, 1 << LayerID.TerrainCollider, QueryTriggerInteraction.Ignore)
+            int terrain = 1 << LayerID.TerrainCollider;
+            if (Physics.Raycast(new Vector3(p.x, from + 4.2f, p.z), Vector3.down, out var high, 4.2f, terrain, QueryTriggerInteraction.Ignore)
                 && high.point.y > y)
             {
-                y = high.point.y;
-                what = "the sea floor";
+                float up = high.point.y - from - 0.02f;
+                bool overhang = up > 0f && Physics.Raycast(new Vector3(p.x, from, p.z), Vector3.up, up, terrain, QueryTriggerInteraction.Ignore);
+                if (!overhang)
+                {
+                    y = high.point.y;
+                    what = "the sea floor";
+                }
             }
             return what != null;
         }
@@ -218,8 +231,10 @@ namespace AD3D_HabitatSolution.ModularBase
                 var bay = DockBayController.BayOverlapping(centre, h, rotation);
                 if (bay != null)
                     return $"Dock Bay {bay.Id} (its berths and the room over them stay clear)";
-                foreach (var col in Physics.OverlapBox(centre, h, rotation, ~(1 << LayerID.Trigger), QueryTriggerInteraction.Ignore))
+                int count = Physics.OverlapBoxNonAlloc(centre, h, OverlapBuffer, rotation, ~(1 << LayerID.Trigger), QueryTriggerInteraction.Ignore);
+                for (int i = 0; i < count; i++)
                 {
+                    var col = OverlapBuffer[i];
                     if (col == null || col.isTrigger)
                         continue;
                     if (col.GetComponentInParent<Player>() != null)
@@ -513,7 +528,9 @@ namespace AD3D_HabitatSolution.ModularBase
         [NonSerialized] public string Problem;     // why the flight was not measured again (it keeps its last), or null
         [NonSerialized] public bool Waiting;
 
-        private bool _destroyed, _stateSeen;
+        private bool _destroyed, _stateSeen, _measuredOnce, _problemWarned;
+        private float _problemSince;
+        private const float ProblemWarnAfter = 15f;
         private float _nextSecond, _nextMeasure, _waitingSince, _nextRefusalLog;
         private string _lastLine, _lastProblem, _lastRefusal, _colliderKey;
 
@@ -740,6 +757,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 Platform = best;
                 Side = side;
                 Half = half;
+                _nextMeasure = 0f;   // measured again at once on its new deck
             }
         }
 
@@ -858,8 +876,26 @@ namespace AD3D_HabitatSolution.ModularBase
             Waiting = false;
             if (problem != null)
             {
+                // review of 40a95b7: a flight read back before its deck has no deck for a second; while loading, or
+                // until it has once been measured, that is said as info and becomes a WARNING only if it lasts
+                bool early = !_measuredOnce || WaitScreen.IsWaiting;
+                string text = $"Exterior Stairs {Id} ({when}): {problem}; {(Risers > 0 ? $"the flight keeps its {Risers} riser(s)" : "only its top is drawn")}";
                 if (problem != _lastProblem)
-                    ModularBaseSystem.Warn($"Exterior Stairs {Id} ({when}): {problem}; {(Risers > 0 ? $"the flight keeps its {Risers} riser(s)" : "only its top is drawn")}");
+                {
+                    _problemSince = Time.time;
+                    _problemWarned = !early;
+                    if (early)
+                        ModularBaseSystem.Log(text + " (checked again: a WARNING if it lasts)");
+                    else
+                        ModularBaseSystem.Warn(text);
+                }
+                else if (!_problemWarned && !WaitScreen.IsWaiting && Time.time - _problemSince >= ProblemWarnAfter)
+                {
+                    _problemWarned = true;
+                    ModularBaseSystem.Warn(text + $" (for {Time.time - _problemSince:0} s)");
+                }
+                if (Platform == null)
+                    _nextMeasure = Mathf.Min(_nextMeasure, Time.time + 1f);
                 _lastProblem = problem;
                 Problem = problem;
                 Apply();
@@ -868,6 +904,7 @@ namespace AD3D_HabitatSolution.ModularBase
             if (_lastProblem != null)
                 ModularBaseSystem.Log($"Exterior Stairs {Id} ({when}): measured again ({_lastProblem} no longer)");
             _lastProblem = Problem = null;
+            _measuredOnce = true;
             Risers = m.Risers;
             Ground = m.Ground;
             LegLength = m.LegLength;

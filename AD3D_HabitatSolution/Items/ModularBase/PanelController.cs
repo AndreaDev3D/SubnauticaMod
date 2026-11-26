@@ -87,19 +87,28 @@ namespace AD3D_HabitatSolution.ModularBase
 
         public bool PoseIsReal => ModularBaseSystem.PoseIsReal(this, _stateSeen, true);
 
+        // Review of 40a95b7: Start and OnConstructedChanged never let a throw out (Constructable.NotifyConstructedChanged
+        // has no catch: it would reach SetState and OnProtoDeserialize, the save loader); Update resolves again
         private void Start()
         {
-            if (Membrane != null)
-                _membraneScale = Membrane.localScale;
-            if (!PoseIsReal)
+            try
             {
-                ModularBaseSystem.Log($"{Name} {Id} started before its saved pose arrived (at {transform.position}, no parent): resolved when it is in place");
-                return;
+                if (Membrane != null)
+                    _membraneScale = Membrane.localScale;
+                if (!PoseIsReal)
+                {
+                    ModularBaseSystem.Log($"{Name} {Id} started before its saved pose arrived (at {transform.position}, no parent): resolved when it is in place");
+                    return;
+                }
+                Resolve("start");
+                if (IsFinished)
+                    EnsureBlocker();
+                ModularBaseSystem.Log($"{Name} {Id} started at {transform.position}: module {(Module != null ? Module.Id : "NONE")}, side {Side}, finished {IsFinished}");
             }
-            Resolve("start");
-            if (IsFinished)
-                EnsureBlocker();
-            ModularBaseSystem.Log($"{Name} {Id} started at {transform.position}: module {(Module != null ? Module.Id : "NONE")}, side {Side}, finished {IsFinished}");
+            catch (Exception ex)
+            {
+                ModularBaseSystem.WarnLimited("panel.Start", $"{Name} {Id} Start failed: {ex}");
+            }
         }
 
         private void OnDestroy()
@@ -168,16 +177,23 @@ namespace AD3D_HabitatSolution.ModularBase
         public void OnConstructedChanged(bool constructed)
         {
             _stateSeen = true;   // Builder.TryPlace and Constructable.OnProtoDeserialize call SetState after the pose is set
-            ModularBaseSystem.Log($"{Name} {Id}: {(constructed ? "FINISHED" : "unfinished")} (module {(Module != null ? Module.Id : "?")}, side {Side})");
-            Resolve(constructed ? "finished" : "placed");
-            if (constructed)
-                EnsureBlocker();
-            else if (Blocker != null)
+            try
             {
-                Destroy(Blocker.gameObject);
-                Blocker = null;
+                ModularBaseSystem.Log($"{Name} {Id}: {(constructed ? "FINISHED" : "unfinished")} (module {(Module != null ? Module.Id : "?")}, side {Side})");
+                Resolve(constructed ? "finished" : "placed");
+                if (constructed)
+                    EnsureBlocker();
+                else if (Blocker != null)
+                {
+                    Destroy(Blocker.gameObject);
+                    Blocker = null;
+                }
+                KeepSteps();
             }
-            KeepSteps();
+            catch (Exception ex)
+            {
+                ModularBaseSystem.WarnLimited("panel.OnConstructedChanged", $"{Name} {Id} OnConstructedChanged({constructed}) failed: {ex}");
+            }
             HabitatSystem.MarkDirty();
         }
 

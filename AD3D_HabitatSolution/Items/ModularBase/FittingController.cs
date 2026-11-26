@@ -219,7 +219,10 @@ namespace AD3D_HabitatSolution.ModularBase
         // Stage 7: a Roof Hatch's roof with the opening (MB_RoofHatch) mirrored across the quadrant frame's diagonal in
         // quadrants 1 and 3, as the Ladder Hatch's (ShowEdge), so its ceiling fixtures run as in the other modules; the
         // collar, the ladder and the triggers stay as they are (the opening is centred on that diagonal)
-        public static void ShowRoofHatch(Transform model, int quadrant)
+        // drawRoof false (the unfinished piece's build copy, review of 40a95b7): no roof of its own, since the room
+        // still draws MB_Roof in the same place until the hatch is finished and the two would flicker; the collar and
+        // the ladder are drawn
+        public static void ShowRoofHatch(Transform model, int quadrant, bool drawRoof = true)
         {
             if (model == null)
                 return;
@@ -229,6 +232,8 @@ namespace AD3D_HabitatSolution.ModularBase
                 {
                     t.localRotation = swap ? Quaternion.Euler(0f, 90f, 0f) : Quaternion.identity;
                     t.localScale = swap ? new Vector3(-1f, 1f, 1f) : Vector3.one;
+                    if (t.gameObject.activeSelf != drawRoof)
+                        t.gameObject.SetActive(drawRoof);
                 }
         }
 
@@ -434,7 +439,7 @@ namespace AD3D_HabitatSolution.ModularBase
             if (Kind == FittingKind.RoofHatch)
             {
                 ShowRoofHatch(Model, side);
-                ShowRoofHatch(BuildCopy, side);
+                ShowRoofHatch(BuildCopy, side, false);
             }
             if (Kind == FittingKind.OpenFloor)
             {
