@@ -163,7 +163,7 @@ namespace AD3D_HabitatSolution.ModularBase
             PlaceRotation = ExteriorStairsController.HalfRotation(deck, s);
             PlacementTarget = null;
             ExteriorStairsPrefab.Pose(ghost, m.Risers, m.LegLength,
-                ExteriorStairsLayout.WingLength(PlacePosition, PlaceRotation, -1, null), ExteriorStairsLayout.WingLength(PlacePosition, PlaceRotation, 1, null));
+                ExteriorStairsLayout.WingLength(PlacePosition, PlaceRotation, -1, null, out _), ExteriorStairsLayout.WingLength(PlacePosition, PlaceRotation, 1, null, out _));
             LastResult = $"exterior stairs: Base Platform {deck.Id} side {s} half {(h > 0 ? "+" : "-")}";
         }
 
