@@ -33,8 +33,7 @@ namespace AD3D_HabitatSolution.ModularBase
 
         public static GameObject Build(string classId, TechType techType, FittingKind kind)
         {
-            var root = new GameObject(classId);
-            root.SetActive(false);
+            var root = ModularBaseSystem.NewPrefabRoot(classId);   // inactive; destroyed if the build throws
             PrefabUtils.AddBasicComponents(root, classId, techType, LargeWorldEntity.CellLevel.Global);
             var model = new GameObject("Model").transform;
             model.SetParent(root.transform, false);

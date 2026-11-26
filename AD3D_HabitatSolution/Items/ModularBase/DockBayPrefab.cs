@@ -29,16 +29,14 @@ namespace AD3D_HabitatSolution.ModularBase
 
         public static GameObject Build(string classId, TechType techType)
         {
-            var root = new GameObject(classId);
-            root.SetActive(false);
+            var root = ModularBaseSystem.NewPrefabRoot(classId);   // inactive; destroyed if the build throws
             PrefabUtils.AddBasicComponents(root, classId, techType, LargeWorldEntity.CellLevel.Global);
 
             var model = Child(root.transform, "Model");
             // the corner posts: each cell's two outer corners (cell 0 at -X: corners 2 and 3; cell 1 at +X: 0 and 1). The
             // dock kit's own posts (navy all round, no room quarter) when it has both, with MB_Post's transforms; else
             // MB_Post / MB_PostUpper as before. MB_StoreyCollar either way.
-            bool dockPosts = ModuleParts.DockPosts;
-            bool upper = ModuleParts.HasArt(ModuleParts.PostUpper), collar = ModuleParts.HasArt(ModuleParts.StoreyCollar);
+            bool dockPosts = ModuleParts.DockPosts;            bool upper = ModuleParts.HasArt(ModuleParts.PostUpper), collar = ModuleParts.HasArt(ModuleParts.StoreyCollar);
             string lowPost = dockPosts ? ModuleParts.DockPost : ModuleParts.Post;
             string highPost = dockPosts ? ModuleParts.DockPostUpper : upper ? ModuleParts.PostUpper : ModuleParts.Post;
             for (int i = 0; i < 2; i++)
@@ -101,12 +99,11 @@ namespace AD3D_HabitatSolution.ModularBase
             foreach (float sx in new[] { -1f, 1f })
                 foreach (float sz in new[] { -1f, 1f })
                     Box(colliders, "Post", new Vector3(sx * px, (y0 + y1) / 2f, sz * pz), new Vector3(2f * ph, y1 - y0, 2f * ph));
-            // the roof slab: the plain box's full footprint; the kit's slab stops at +-4.72 x +-2.248 inside the posts (its
-            // corners notched round the post caps, which the post colliders hold), and its top is 7.02 either way
-            bool kitRoof = ModuleParts.HasArt(ModuleParts.DockRoof);
-            float rx = kitRoof ? D.BayKitRoofHalfLength : D.BayHalfLength + 0.02f, rz = kitRoof ? D.BayKitRoofHalfDepth : D.BayHalfDepth + 0.02f;
+            // the roof slab: the full footprint with the kit's roof too (its slab stops at +-4.72 x +-2.248 inside the
+            // posts; the reviewer: a 0.3 m ledge of air past the slab's edge is less odd than a gap to drop into over
+            // the beams), its top 7.02 either way
             Box(colliders, "Roof", new Vector3(0f, (D.BayRoofBottom + D.BayHeight + 0.02f) / 2f, 0f),
-                new Vector3(2f * rx, D.BayHeight + 0.02f - D.BayRoofBottom, 2f * rz));
+                new Vector3(2f * D.BayHalfLength + 0.04f, D.BayHeight + 0.02f - D.BayRoofBottom, 2f * D.BayHalfDepth + 0.04f));
             float bd = 0.40f, bc = (D.BayBeamBottom + D.BayRoofBottom) / 2f, bs = D.BayRoofBottom - D.BayBeamBottom;
             Box(colliders, "BeamFront", new Vector3(0f, bc, D.BayHalfDepth - bd / 2f), new Vector3(2f * D.BayPostX, bs, bd));
             Box(colliders, "BeamBack", new Vector3(0f, bc, -D.BayHalfDepth + bd / 2f), new Vector3(2f * D.BayPostX, bs, bd));

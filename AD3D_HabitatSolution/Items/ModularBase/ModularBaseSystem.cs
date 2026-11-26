@@ -105,9 +105,9 @@ namespace AD3D_HabitatSolution.ModularBase
                 "A wide entrance closed by a membrane, for a solid wall of a ground-floor Habitat Module that faces a Dock Bay: where you meet your docked vehicle. Click the membrane from inside to board it.",
                 new List<Ingredient> { new Ingredient(TechType.Titanium, 2) }, TechType.BaseUpgradeConsole,
                 (id, type) => PanelPrefab.Build(id, type, PanelKind.DockMembrane));
-            // stage 6, the Base Platform (icon borrowed until the kit brings Habitat_Platform.png)
+            // stage 6, the Base Platform: the icon Habitat_Platform.png from the bundle, else the foundation's (WithIconFor)
             PlatformType = RegisterPiece(PlatformClassId, "Base Platform",
-                "A 5 x 5 m deck on legs for the modular habitat, level whatever the sea floor does. Aim at the ground: the rotate keys raise or lower the deck; aim beside a platform and the next piece joins it at the same height. Build Habitat Modules, a Dock Bay and Railings on it. Its icon is the foundation's for now.",
+                "A 5 x 5 m deck on legs for the modular habitat, level whatever the sea floor does. Aim at the ground: the rotate keys raise or lower the deck; aim beside a platform and the next piece joins it at the same height. Build Habitat Modules, a Dock Bay and Railings on it.",
                 new List<Ingredient> { new Ingredient(TechType.Titanium, 2) }, TechType.BaseFoundation,
                 (id, type) => PlatformPrefab.Build(id, type));
             TestBoxStub.Register();
@@ -174,16 +174,72 @@ namespace AD3D_HabitatSolution.ModularBase
         private static IEnumerator GetGameObject(IOut<GameObject> result, Func<GameObject> build, string classId)
         {
             yield return Runtime.GlassModifier.WaitUntilReady();   // window glass and kit art take the game's glass
+            // The safety net: a prefab whose instances hold saved things or the player is always returned. When the
+            // build with the kit's art throws, the half-built root is destroyed and the same prefab is built once more
+            // from plain boxes only (ModuleParts.PlainBuild); the plain build is never retried, so nothing can loop.
             GameObject go = null;
             try
             {
-                go = build();
+                go = Attempt(build);
             }
             catch (Exception ex)
             {
-                Plugin.Logger.LogError($"[ModularBase] building the prefab {classId} failed: {ex}");
+                bool kit;
+                try
+                {
+                    kit = ModuleParts.KitInUse;
+                }
+                catch
+                {
+                    kit = true;   // the kit itself may be what threw: the plain build never looks at it
+                }
+                if (!kit || ModuleParts.PlainOnly)
+                    Plugin.Logger.LogError($"[ModularBase] building the prefab {classId} failed: {ex}");
+                else
+                {
+                    Plugin.Logger.LogError($"[ModularBase] ERROR: building the prefab {classId} with the kit's art failed, built again from plain boxes: {ex}");
+                    try
+                    {
+                        go = ModuleParts.PlainBuild(() => Attempt(build));
+                    }
+                    catch (Exception again)
+                    {
+                        Plugin.Logger.LogError($"[ModularBase] building the prefab {classId} failed: {again}");
+                    }
+                }
             }
             result.Set(go);
+        }
+
+        // The root of the prefab being built (NewPrefabRoot), so that a build that throws leaves nothing behind.
+        private static GameObject _buildingRoot;
+
+        // Every modular-base builder makes its root here: inactive, named after the class id.
+        public static GameObject NewPrefabRoot(string classId)
+        {
+            var root = new GameObject(classId);
+            root.SetActive(false);
+            _buildingRoot = root;
+            return root;
+        }
+
+        private static GameObject Attempt(Func<GameObject> build)
+        {
+            _buildingRoot = null;
+            try
+            {
+                return build();
+            }
+            catch
+            {
+                if (_buildingRoot != null)
+                    UnityEngine.Object.DestroyImmediate(_buildingRoot);   // with its children: never returned, never left in the scene
+                throw;
+            }
+            finally
+            {
+                _buildingRoot = null;
+            }
         }
 
         public static void Log(string message) => Plugin.Logger.LogInfo("[ModularBase] " + message);
@@ -371,8 +427,6 @@ namespace AD3D_HabitatSolution.ModularBase
         public const float BayHalfLength = Cell, BayHalfDepth = Half, BayHeight = 2f * Storey;
         public const float BayRoofBottom = 6.70f, BayBeamBottom = 6.25f;
         public const float BayCarriageBottom = 6.40f;      // the arm hangs from here (the carriage, under the roof)
-        // the dock kit's roof slab (MB_DockRoof, v1): inside the posts, its top 7.02 (its rails, beacon and hood to 7.18)
-        public const float BayKitRoofHalfLength = 4.72f, BayKitRoofHalfDepth = 2.248f;
         public const float BayPadTop = 0.05f, BayPadHalf = 2.2f, BayPadThick = 0.20f;   // a pad per slot, on the ground (-0.15)
         public const float BayClearance = 0.50f;           // a parked vehicle's lowest point over the pad
         public const float BayPostX = 4.23f, BayPostZ = 1.73f;   // the corner posts take |x| 4.23 .. 5.0 and |z| 1.73 .. 2.5

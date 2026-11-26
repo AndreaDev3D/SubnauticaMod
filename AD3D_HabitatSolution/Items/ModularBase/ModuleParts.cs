@@ -651,8 +651,30 @@ namespace AD3D_HabitatSolution.ModularBase
 
         public static bool HasArt(string part)
         {
+            if (PlainOnly)
+                return false;
             LoadKit();
             return _parts.ContainsKey(part);
+        }
+
+        // The prefab safety net (ModularBaseSystem.GetGameObject): while a prefab is built again after its build with
+        // the kit's art threw, every part is a plain box (HasArt, KitInUse and Create see no kit; the kit is not even
+        // looked at). The kit's layout facts (SegmentAxis, the fixtures, StairsLined) stay as they are: the runtime
+        // reads them too, and the plain parts follow the same layout. Only for the one build inside PlainBuild.
+        public static bool PlainOnly { get; private set; }
+
+        public static T PlainBuild<T>(System.Func<T> build)
+        {
+            bool was = PlainOnly;
+            PlainOnly = true;
+            try
+            {
+                return build();
+            }
+            finally
+            {
+                PlainOnly = was;
+            }
         }
 
         // the Dock Bay's own corner posts, as a pair (OptionalDock)
@@ -662,6 +684,8 @@ namespace AD3D_HabitatSolution.ModularBase
         {
             get
             {
+                if (PlainOnly)
+                    return false;
                 LoadKit();
                 return _parts.Count > 0;
             }
@@ -673,7 +697,8 @@ namespace AD3D_HabitatSolution.ModularBase
         // the art or the plain model, both in the part's own frame (side 0, corner 0, quadrant 0, or the segment frame).
         public static GameObject Create(string part, Transform parent, int turn, out bool art)
         {
-            LoadKit();
+            if (!PlainOnly)
+                LoadKit();
             var holder = new GameObject(turn >= 0 ? $"{part}_{turn}" : part);
             holder.transform.SetParent(parent, false);
             holder.transform.localRotation = turn >= 0 ? D.SideRotation(turn) : Quaternion.identity;
@@ -688,7 +713,8 @@ namespace AD3D_HabitatSolution.ModularBase
                 content = pivot;
             }
 
-            art = _parts.TryGetValue(part, out var source);
+            GameObject source = null;
+            art = !PlainOnly && _parts.TryGetValue(part, out source);
             if (art)
             {
                 var copy = Object.Instantiate(source);

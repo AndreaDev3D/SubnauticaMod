@@ -24,8 +24,7 @@ namespace AD3D_HabitatSolution.ModularBase
 
         public static GameObject Build(string classId, TechType techType, PanelKind kind)
         {
-            var root = new GameObject(classId);
-            root.SetActive(false);
+            var root = ModularBaseSystem.NewPrefabRoot(classId);   // inactive; destroyed if the build throws
             PrefabUtils.AddBasicComponents(root, classId, techType, LargeWorldEntity.CellLevel.Global);
 
             var model = new GameObject("Model").transform;
@@ -51,6 +50,8 @@ namespace AD3D_HabitatSolution.ModularBase
                 Box(model, "CollarRight", new Vector3(dw + 0.10f, (d0 + d1 + 0.2f) / 2f, zc), new Vector3(0.20f, d1 - d0 + 0.2f, zs));
                 Box(model, "CollarTop", new Vector3(0f, d1 + 0.10f, zc), new Vector3(2f * dw, 0.20f, zs));
                 Box(model, "Sill", new Vector3(0f, (ThresholdBottom + D.FloorTop) / 2f, zc), new Vector3(2f * dw + 0.4f, D.FloorTop - ThresholdBottom, zs));
+                if (ModuleParts.HasArt(ModuleParts.WallDock))
+                    DockCorners(model, dw, d1);
             }
             else
             {
@@ -179,6 +180,34 @@ namespace AD3D_HabitatSolution.ModularBase
             sky.renderers = root.GetComponentsInChildren<Renderer>(true);
             sky.anchorSky = Skies.Auto;
             return root;
+        }
+
+        // The kit's MB_WallDock rounds the opening's top corners (r 0.80: centres (+-0.70, 1.90); measured from the FBX,
+        // clear only to y 2.17 at x +-1.45 and 2.52 at +-1.2), where the collar's colliders leave the square corner open
+        // and the player's head would clip into the art. One box per corner, turned 45 degrees about Z, with its inner
+        // face on the arc's tangent at 45 degrees: it never reaches into the opening (a tangent lies outside the
+        // circle) and leaves at most about 0.10 m of the art uncovered at the ends of the arc. Through the wall from
+        // the inner face to the collar's outer edge. Kit art only (the plain wall's opening is square).
+        public const float DockCornerRadius = 0.80f;
+
+        private static void DockCorners(Transform model, float halfWidth, float top)
+        {
+            const float thick = 0.40f, length = 0.70f;
+            float r = DockCornerRadius, z0 = D.WallInner, z1 = D.DoorCollarOuter;
+            var normal = new Vector2(1f, 1f).normalized;
+            foreach (float sx in new[] { -1f, 1f })
+            {
+                // the arc's centre and its 45-degree tangent point, then the box's middle half its thickness out
+                var centre = new Vector2(halfWidth - r, top - r);
+                var tangent = centre + normal * r;
+                var middle = tangent + normal * (thick / 2f);
+                var go = new GameObject(sx < 0f ? "CornerLeft" : "CornerRight");
+                go.transform.SetParent(model, false);
+                go.transform.localPosition = new Vector3(sx * middle.x, middle.y, (z0 + z1) / 2f);
+                go.transform.localRotation = Quaternion.Euler(0f, 0f, sx * -45f);
+                var collider = go.AddComponent<BoxCollider>();
+                collider.size = new Vector3(length, thick, z1 - z0);
+            }
         }
 
         private static void Box(Transform parent, string name, Vector3 center, Vector3 size)
