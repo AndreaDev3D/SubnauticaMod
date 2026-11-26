@@ -1307,10 +1307,10 @@ namespace AD3D_HabitatSolution.ModularBase
                         // a middle point (four) or between two diagonal pieces (the leg on the point); not where a room, a
                         // cap's room or a Dock Bay touches the point; not on a leg pushed clear of a room
                         bool outerPoint = quadrants.Count == 1 || (quadrants.Count == 2 && SideBySide(quadrants));
-                        // stage 7 fix pass: nor where Exterior Stairs come down beside the point (their bracket is cut
-                        // into the drum)
+                        // stage 7 fix pass: nor at a lone corner where Exterior Stairs come down beside it (their bracket
+                        // is cut into that drum; at an edge joint it stays clear of the drum, kit 1cafb9ed)
                         p.DrumAt[k] = p == owner && outerPoint && !moved && !RoomAtPoint(point, p.DeckTop)
-                            && !ExteriorStairsController.CutsDrum(p.transform.TransformPoint(spot), p.DeckTop);
+                            && !(quadrants.Count == 1 && ExteriorStairsController.CutsDrum(p.transform.TransformPoint(spot), p.DeckTop));
                     }
                 }
             }

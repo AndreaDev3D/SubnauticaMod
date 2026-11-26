@@ -480,11 +480,13 @@ namespace AD3D_HabitatSolution.ModularBase
             // the cap over a room (Dims.CapBottom .. CapTop)
             ExpectBounds(PlatformCap, new Vector3(-D.Half, D.CapBottom, -D.Half), new Vector3(D.Half, D.CapTop, D.Half), ref fix);
             // stage 7 (stage7-report.md): the stairs' parts in the stairs frame, about their own pivots; the hatch's
-            // collar and ladder in the room's frame, quadrant 0
-            ExpectBounds(StairsTop, new Vector3(-1.02f, -0.558f, -0.25f), new Vector3(1.02f, 1.15f, 0.15f), ref fix);
-            ExpectBounds(StairsStep, new Vector3(-0.76f, -0.60f, 0f), new Vector3(0.76f, 0.93f, 0.3429f), ref fix);
-            ExpectBounds(StairsLanding, new Vector3(-0.76f, -0.60f, 0f), new Vector3(0.76f, 0.93f, 0.90f), ref fix);
-            ExpectBounds(StairsFoot, new Vector3(-1.10f, -0.50f, 0f), new Vector3(1.10f, 0.93f, 1.40f), ref fix);
+            // collar and ladder in the room's frame, quadrant 0. The modeller's final numbers after the art review's fix
+            // pass (kit md5 1cafb9ed, 80 meshes; re-measured from the FBX)
+            ExpectBounds(StairsTop, new Vector3(-1.02f, -0.55f, -0.25f), new Vector3(1.02f, 1.111f, 0.15f), ref fix);
+            ExpectBounds(StairsStep, new Vector3(-0.757f, -0.60f, 0f), new Vector3(0.757f, 0.925f, 0.3429f), ref fix);
+            ExpectBounds(StairsPost, new Vector3(-0.707f, -0.054f, 0.133f), new Vector3(0.707f, 0.756f, 0.207f), ref fix);
+            ExpectBounds(StairsLanding, new Vector3(-0.757f, -0.60f, 0f), new Vector3(0.757f, 0.925f, 0.90f), ref fix);
+            ExpectBounds(StairsFoot, new Vector3(-1.10f, -0.50f, 0f), new Vector3(1.10f, 0.925f, 1.40f), ref fix);
             ExpectBounds(RoofHatchCollar, new Vector3(-1.90f, 3.137f, -1.90f), new Vector3(-0.60f, 3.78f, -0.60f), ref fix);
             ExpectBounds(RoofLadder, new Vector3(-0.883f, 0.30f, -1.50f), new Vector3(-0.748f, 3.30f, -1.00f), ref fix);
             // the vehicle dock (habitat-solution.md, "Vehicle dock (v1, 2026-11-25)" and its fix pass, kit md5 340ac608,
