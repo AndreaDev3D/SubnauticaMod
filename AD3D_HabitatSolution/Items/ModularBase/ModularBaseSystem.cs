@@ -423,6 +423,7 @@ namespace AD3D_HabitatSolution.ModularBase
         public const float BayCarriageBottom = 6.40f;      // the arm hangs from here (the carriage, under the roof)
         public const float BayPadTop = 0.05f, BayPadHalf = 2.2f, BayPadThick = 0.20f;   // a pad per slot, on the ground (-0.15)
         public const float BayClearance = 0.50f;           // a parked vehicle's lowest point over the pad
+        public const float BayClearanceMin = 0.25f;        // ... a tall vehicle's, at the least (DockBayController.Fit)
         public const float BayPostX = 4.23f, BayPostZ = 1.73f;   // the corner posts take |x| 4.23 .. 5.0 and |z| 1.73 .. 2.5
         public static readonly float[] SlotX = { -Half, Half };
         // what a slot takes: the vehicle level and facing the open front (or nose in), centred in depth, or, when longer

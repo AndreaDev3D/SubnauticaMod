@@ -105,8 +105,17 @@ namespace AD3D_HabitatSolution.ModularBase
                 ModuleParts.Create(ModuleParts.DockClamp, clamp, -1, out bool clampArt);
                 clawArt |= clampArt;
                 var box = clamp.gameObject.AddComponent<BoxCollider>();
-                box.center = new Vector3(0f, -D.ClampHeadThick / 2f, 0f);
-                box.size = new Vector3(1.40f, D.ClampHeadThick, 1.80f);
+                // the claw's own box when the kit's clamp has jaws (fix pass: 1.57 x 0.75 x 1.006), else the plate's
+                if (clampArt && ModuleParts.DockClampDrop >= D.ClawMinDrop && ModuleParts.DockClampBounds(out var claw))
+                {
+                    box.center = claw.center;
+                    box.size = claw.size;
+                }
+                else
+                {
+                    box.center = new Vector3(0f, -D.ClampHeadThick / 2f, 0f);
+                    box.size = new Vector3(1.40f, D.ClampHeadThick, 1.80f);
+                }
                 box.enabled = false;
                 clampUses[i] = clamp.gameObject.AddComponent<DockClampUse>();
                 clampUses[i].Slot = i;

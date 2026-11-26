@@ -670,7 +670,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 return;
             }
             // Dugong pass: against the bay's free span now, beside whatever the other slot holds
-            string misfit = Fit(box, size, i, noseIn, BesideNow(i), BackLimit, out var park, out var turn);
+            string misfit = Fit(box, size, i, noseIn, BesideNow(i), BackLimit, false, out var park, out var turn);
             if (misfit != null)
             {
                 Say("fit", $"The {name} does not fit this Dock Bay: {misfit}");
@@ -845,7 +845,7 @@ namespace AD3D_HabitatSolution.ModularBase
                         continue;
                     int other = 1 - k;
                     var beside = move[other] ? placed[other] ? BesideOf(other, park[other], turn[other], box[other], present[other]) : new Beside() : BesideNow(k);
-                    string why2 = measured[k] ? Fit(box[k], size[k], k, noseIn[k], beside, RedockBack(k, present[k], box[k], noseIn[k]), out park[k], out turn[k]) : "not measured";
+                    string why2 = measured[k] ? Fit(box[k], size[k], k, noseIn[k], beside, RedockBack(k, present[k], box[k], noseIn[k]), true, out park[k], out turn[k]) : "not measured";
                     if (why2 != null)
                     {
                         fits = false;
@@ -1216,16 +1216,27 @@ namespace AD3D_HabitatSolution.ModularBase
         // plate (ClampHeadThick) or the claw (its drop + ClawGap) over the top, the pad and BayClearance under it:
         // without the sleeve 6.35 - 0.25 - 0.55 = 5.55, so D.SlotMaxHeight 5.5 as before; with the sleeve and the claw
         // 5.80 - 0.77 - 0.55 = 4.48 m (a clamp without jaws under the sleeve: 5.00).
-        private float MaxHeight => Mathf.Min(D.SlotMaxHeight, ClampMax - (ClawDrop > 0f ? ClawDrop + D.ClawGap : D.ClampHeadThick) - D.BayPadTop - D.BayClearance);
+        private float ClampHeightLimit => ClampMax - (ClawDrop > 0f ? ClawDrop + D.ClawGap : D.ClampHeadThick) - D.BayPadTop - D.BayClearance;
 
-        private string Fit(Bounds b, Bounds colliders, int slot, bool noseIn, Beside beside, float back, out Vector3 park, out Quaternion turn)
+        private float MaxHeight => Mathf.Min(D.SlotMaxHeight, ClampHeightLimit);
+
+        // Slack for a tall vehicle (the Prawn Suit clears 4.48 by 8 cm): over the clamp's limit by up to BayClearance -
+        // BayClearanceMin (0.25) it sits that much lower over the pad, so its top stays where the clamp's room allows
+        // (with the sleeve and the claw up to 4.73 m). Never past D.SlotMaxHeight: without the sleeve the limit is
+        // 5.5 either way, as deployed. A vehicle at or under the limit keeps BayClearance exactly.
+        private float SlackHeight => Mathf.Min(D.SlotMaxHeight, ClampHeightLimit + D.BayClearance - D.BayClearanceMin);
+
+        // docked: a re-dock, never refused on its height (it is in the slot already): it sits as low as the slack lets
+        // it, and the clamp is held at ClampMax (AnimateClamps)
+        private string Fit(Bounds b, Bounds colliders, int slot, bool noseIn, Beside beside, float back, bool docked, out Vector3 park, out Quaternion turn)
         {
             park = Vector3.zero;
             turn = noseIn ? Quaternion.Euler(0f, 180f, 0f) : Quaternion.identity;
             float w = b.size.x, h = b.size.y, l = b.size.z, hw = b.extents.x;
-            float maxHeight = MaxHeight;
-            if (h > maxHeight)
-                return $"it is {h:0.0} m high, the bay takes {maxHeight:0.0} m";
+            float maxHeight = MaxHeight, slackHeight = SlackHeight;
+            if (!docked && h > slackHeight)
+                return $"it is {h:0.00} m high, the bay takes {maxHeight:0.00} m" + (slackHeight > maxHeight + 0.001f ? $" ({slackHeight:0.00} m sitting lower over the pad)" : "");
+            float clearance = D.BayClearance - Mathf.Clamp(h - maxHeight, 0f, D.BayClearance - D.BayClearanceMin);
             if (l > D.SlotMaxLength)
                 return $"it is {l:0.0} m long, the bay takes {D.SlotMaxLength:0.0} m";
             float zc = l / 2f <= -back ? 0f : back + l / 2f;
@@ -1254,9 +1265,10 @@ namespace AD3D_HabitatSolution.ModularBase
                     ? $"no room beside the {beside.Name} parked here: needs {w:0.00} m, {Mathf.Max(0f, free):0.00} m free"
                     : $"it is {w:0.00} m wide, the bay has {free:0.00} m {(posts ? "between its corner posts" : "from end to end")}";
             float cx = Mathf.Clamp(sx, lo + hw, hi - hw);
-            // the box's centre at (cx - sx, ., zc) in the slot frame, its bottom BayClearance over the pad
+            // the box's centre at (cx - sx, ., zc) in the slot frame, its bottom "clearance" over the pad (BayClearance,
+            // less a tall vehicle's slack)
             var c = turn * b.center;
-            park = new Vector3(cx - sx - c.x, D.BayPadTop + D.BayClearance - b.min.y, zc - c.z);
+            park = new Vector3(cx - sx - c.x, D.BayPadTop + clearance - b.min.y, zc - c.z);
             return null;
         }
 
@@ -1476,7 +1488,22 @@ namespace AD3D_HabitatSolution.ModularBase
         // saved: the vehicle's colliders are read as shapes (DockCast), not cast against in the physics scene, because
         // the game turns its collision model off while it is docked (Vehicle: collisionModel[i].SetActive(false) for a
         // DockType.Base). NaN when no tip is over the hull (the clamp then parks as without jaws).
+        // Never throws (review): at a re-dock it runs before Park, and a throw there would repeat every frame and leave
+        // the vehicle under its slot but not parked; a failure parks the clamp as when no tip finds the hull.
         private float ClawPark(int i, Vehicle v, string when)
+        {
+            try
+            {
+                return ClawParkSteps(i, v, when);
+            }
+            catch (Exception ex)
+            {
+                ModularBaseSystem.WarnLimited("dockbay.ClawPark", $"Dock Bay {Id} {SlotName(i)}: finding the claw's height over the {(v != null ? v.GetName() : "vehicle")} ({when}) failed: {ex}");
+                return float.NaN;
+            }
+        }
+
+        private float ClawParkSteps(int i, Vehicle v, string when)
         {
             if (ClawDrop <= 0f || v == null)
                 return float.NaN;
@@ -1510,7 +1537,7 @@ namespace AD3D_HabitatSolution.ModularBase
             float clampY = hits > 0 ? top + D.ClawGap + ClawDrop : float.NaN;
             ModularBaseSystem.Log($"Dock Bay {Id} {SlotName(i)}: the claw over the {v.GetName()} ({when}): hull under the tips at y {string.Join(" / ", tips.ToArray())}" +
                 (check ? $" (physics scene: {string.Join(" / ", physics.ToArray())})" : "") + "; " +
-                (hits > 0 ? $"the clamp parks at {clampY:0.000} (its tips {D.ClawGap:0.00} over {top:0.000})" : "no tip over the hull: parked on its top as without jaws") +
+                (hits > 0 ? $"the clamp parks at {clampY:0.000} (its tips {D.ClawGap:0.00} over {top:0.000})" : $"no tip over the hull: its tips {D.ClawGap:0.00} over the vehicle's top") +
                 (hits > 0 && clampY > ClampMax ? $" -- WARNING: held at {ClampMax:0.000}, the highest the clamp goes" : ""));
             return clampY;
         }
@@ -1529,7 +1556,9 @@ namespace AD3D_HabitatSolution.ModularBase
                     // onto the vehicle's top, over its middle (its parking pose, shifted and turned: the arm follows a
                     // vehicle parked off its slot's centre, past the bay's middle too); a claw with its tips on the
                     // hull under them (ClawPark) when it found the hull there
-                    y = Mathf.Min(ClampMax, float.IsNaN(s.ClawY) ? s.ParkLocal.y + s.Box.max.y + D.ClampHeadThick : s.ClawY);
+                    // no tip over the hull: on its top, the plate ClampHeadThick over it, a claw its drop + ClawGap
+                    float over = ClawDrop > 0f ? ClawDrop + D.ClawGap : D.ClampHeadThick;
+                    y = Mathf.Min(ClampMax, float.IsNaN(s.ClawY) ? s.ParkLocal.y + s.Box.max.y + over : s.ClawY);
                     xz = ClampXZOver(s);
                 }
                 float step = 2f * Time.deltaTime;

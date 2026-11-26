@@ -473,7 +473,10 @@ namespace AD3D_HabitatSolution.ModularBase
             // module origin)
             ExpectBounds(DockBeams, new Vector3(-4.993f, 6.25f, -2.493f), new Vector3(4.993f, 6.70f, 2.493f), ref fix);
             ExpectBounds(DockRoof, new Vector3(-4.72f, 6.54f, -2.248f), new Vector3(4.72f, 7.24f, 2.248f), ref fix);
-            ExpectBounds(DockCarriage, new Vector3(-0.60f, 6.40f, -1.792f), new Vector3(0.60f, 6.70f, 1.798f), ref fix);
+            // the carriage: its track +-0.60 wide (v1, fix pass), or +-DockCarriageWide after the modeller's last pass
+            // (widened so the Dugong's off-centre shoulder does not overhang it; the figure to be confirmed)
+            ExpectBoundsEither(DockCarriage, new Vector3(-0.60f, 6.40f, -1.792f), new Vector3(0.60f, 6.70f, 1.798f),
+                new Vector3(-DockCarriageWide, 6.40f, -1.792f), new Vector3(DockCarriageWide, 6.70f, 1.798f), ref fix);
             ExpectBounds(DockArm, new Vector3(-0.2095f, -1.000f, -0.2095f), new Vector3(0.2095f, 0f, 0.2095f), ref fix);
             ExpectBounds(DockClamp, new Vector3(-0.785f, -0.75f, -0.503f), new Vector3(0.785f, 0f, 0.503f), ref fix);
             ExpectBounds(DockPad, new Vector3(-2.20f, -0.15f, -2.20f), new Vector3(2.20f, 0.053f, 2.20f), ref fix);
@@ -657,6 +660,24 @@ namespace AD3D_HabitatSolution.ModularBase
 
         // a WARNING appended to the kit line when a part's bounds (module space, after the kit turn) are off what the
         // modeller stated by more than about 3 cm on each axis (5 cm as a distance per corner)
+        // the widened carriage's half width (the modeller's last pass; set to his figure when it comes)
+        public const float DockCarriageWide = 0.80f;
+
+        // as ExpectBounds with two accepted boxes (a part between two kit versions); its measured span always logged
+        private static void ExpectBoundsEither(string name, Vector3 min, Vector3 max, Vector3 min2, Vector3 max2, ref string fix)
+        {
+            if (!_parts.TryGetValue(name, out var part) || !TryBounds(part, out var b))
+                return;
+            var lo = Vector3.Min(_fix * b.min, _fix * b.max);
+            var hi = Vector3.Max(_fix * b.min, _fix * b.max);
+            const float tolerance = 0.03f * 1.75f;
+            bool first = Vector3.Distance(lo, min) <= tolerance && Vector3.Distance(hi, max) <= tolerance;
+            bool second = Vector3.Distance(lo, min2) <= tolerance && Vector3.Distance(hi, max2) <= tolerance;
+            fix += $"; {name} spans {lo} .. {hi}";
+            if (!first && !second)
+                fix += $" -- WARNING: expected {min} .. {max} or {min2} .. {max2}";
+        }
+
         private static void ExpectBounds(string name, Vector3 min, Vector3 max, ref string fix)
         {
             if (!_parts.TryGetValue(name, out var part) || !TryBounds(part, out var b))
@@ -784,6 +805,17 @@ namespace AD3D_HabitatSolution.ModularBase
                     drop = Mathf.Max(0f, -Mathf.Min((_fix * b.min).y, (_fix * b.max).y));
                 return _dockClampDrop = drop;
             }
+        }
+
+        // The kit's MB_DockClamp box in its pivot frame (the claw's click box); false without the art.
+        public static bool DockClampBounds(out Bounds bounds)
+        {
+            bounds = default;
+            LoadKit();
+            if (!_parts.TryGetValue(DockClamp, out var part) || !TryBounds(part, out var b))
+                return false;
+            bounds.SetMinMax(Vector3.Min(_fix * b.min, _fix * b.max), Vector3.Max(_fix * b.min, _fix * b.max));
+            return true;
         }
 
         // How far the Dock Membrane's dome stands out of its plane (D.Membrane), at rest: the kit's MB_WallDockMembrane
