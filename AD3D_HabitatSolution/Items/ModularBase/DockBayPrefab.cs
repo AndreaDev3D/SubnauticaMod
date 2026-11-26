@@ -36,7 +36,8 @@ namespace AD3D_HabitatSolution.ModularBase
             // the corner posts: each cell's two outer corners (cell 0 at -X: corners 2 and 3; cell 1 at +X: 0 and 1). The
             // dock kit's own posts (navy all round, no room quarter) when it has both, with MB_Post's transforms; else
             // MB_Post / MB_PostUpper as before. MB_StoreyCollar either way.
-            bool dockPosts = ModuleParts.DockPosts;            bool upper = ModuleParts.HasArt(ModuleParts.PostUpper), collar = ModuleParts.HasArt(ModuleParts.StoreyCollar);
+            bool dockPosts = ModuleParts.DockPosts;
+            bool upper = ModuleParts.HasArt(ModuleParts.PostUpper), collar = ModuleParts.HasArt(ModuleParts.StoreyCollar);
             string lowPost = dockPosts ? ModuleParts.DockPost : ModuleParts.Post;
             string highPost = dockPosts ? ModuleParts.DockPostUpper : upper ? ModuleParts.PostUpper : ModuleParts.Post;
             for (int i = 0; i < 2; i++)

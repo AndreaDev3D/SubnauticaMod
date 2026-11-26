@@ -175,8 +175,9 @@ namespace AD3D_HabitatSolution.ModularBase
         {
             yield return Runtime.GlassModifier.WaitUntilReady();   // window glass and kit art take the game's glass
             // The safety net: a prefab whose instances hold saved things or the player is always returned. When the
-            // build with the kit's art throws, the half-built root is destroyed and the same prefab is built once more
-            // from plain boxes only (ModuleParts.PlainBuild); the plain build is never retried, so nothing can loop.
+            // build throws, the half-built root is destroyed and the same prefab is built once more from plain boxes
+            // only (ModuleParts.PlainBuild); the plain build is never retried, so nothing can loop. (The kit's own
+            // loading never throws into a build: ModuleParts.LoadKit falls back to no kit.)
             GameObject go = null;
             try
             {
@@ -184,20 +185,13 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             catch (Exception ex)
             {
-                bool kit;
-                try
-                {
-                    kit = ModuleParts.KitInUse;
-                }
-                catch
-                {
-                    kit = true;   // the kit itself may be what threw: the plain build never looks at it
-                }
-                if (!kit || ModuleParts.PlainOnly)
+                // always once more in plain (review of 5c2de5e: not only when the kit is in use; without one it simply
+                // fails the same way and is logged); never from inside the plain build itself
+                if (ModuleParts.PlainOnly)
                     Plugin.Logger.LogError($"[ModularBase] building the prefab {classId} failed: {ex}");
                 else
                 {
-                    Plugin.Logger.LogError($"[ModularBase] ERROR: building the prefab {classId} with the kit's art failed, built again from plain boxes: {ex}");
+                    Plugin.Logger.LogError($"[ModularBase] ERROR: building the prefab {classId} failed, built again from plain boxes only: {ex}");
                     try
                     {
                         go = ModuleParts.PlainBuild(() => Attempt(build));

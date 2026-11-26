@@ -179,16 +179,58 @@ namespace AD3D_HabitatSolution.ModularBase
 
         // ---------------------------------------------------------------- the kit art
 
+        // Looked for once. Safe (review of 5c2de5e): an exception anywhere in the loading is logged once as an ERROR naming
+        // the step and leaves the "no kit" state (no parts, the layout facts as without a kit, plain boxes everywhere,
+        // the kit line saying so); it never reaches a prefab build, and a half-filled part list is never used.
+        private static string _loadStep;
+
         private static void LoadKit()
         {
             if (_searched)
                 return;
             _searched = true;
+            _loadStep = "start";
+            try
+            {
+                LoadKitSteps();
+            }
+            catch (System.Exception ex)
+            {
+                string step = _loadStep;
+                try
+                {
+                    _parts.Clear();
+                    KitMaterials.Clear();
+                    _fix = Quaternion.identity;
+                    _segmentAxis = Vector3.left;
+                    _fixturesAtEdges = false;
+                    _fixtureOffset = D.HatchOffset;
+                    _fixtureSpots = null;
+                    _stairsLined = false;
+                    if (_kit != null)
+                        Object.Destroy(_kit);
+                    _kit = null;
+                }
+                catch (System.Exception again)
+                {
+                    _parts.Clear();
+                    _kit = null;
+                    Plugin.Logger.LogError($"[ModularBase] ERROR: clearing the kit after its failure failed too: {again}");
+                }
+                KitState = $"{KitName}: loading it failed at the step '{step}' ({ex.GetType().Name}: {ex.Message}): every part is a plain box";
+                Plugin.Logger.LogError($"[ModularBase] ERROR: loading the kit failed at the step '{step}', every part is a plain box: {ex}");
+            }
+        }
+
+        private static void LoadKitSteps()
+        {
+            _loadStep = "the bundle";
             if (Plugin.AssetBundle == null)
             {
                 KitState = "no bundle: every part is a plain box";
                 return;
             }
+            _loadStep = "loading the kit prefab from the bundle";
             var asset = Plugin.AssetBundle.LoadAsset<GameObject>(KitName + ".prefab") ?? Plugin.AssetBundle.LoadAsset<GameObject>(KitName);
             if (asset == null)
             {
@@ -198,11 +240,13 @@ namespace AD3D_HabitatSolution.ModularBase
             // The prefab (Unity project, 2026-11-24): root Habitat_ModuleKit at identity with one child, the FBX turned
             // -90 deg about X (its axis conversion); the MB_ parts are under that child. Every part's module-space
             // transform is taken relative to the kit ROOT (KitLocal), whatever the children carry.
+            _loadStep = "instantiating the kit";
             _kit = Object.Instantiate(asset);
             _kit.name = KitName + "(template)";
             _kit.SetActive(false);
             Object.DontDestroyOnLoad(_kit);
 
+            _loadStep = "checking the cut";
             bool oldFrame = FindDeep(_kit.transform, OldFrame) != null;
             bool hasPost = FindDeep(_kit.transform, Post) != null, hasFrame = FindDeep(_kit.transform, SideFrame) != null;
             if (oldFrame || !hasPost || !hasFrame)
@@ -216,11 +260,14 @@ namespace AD3D_HabitatSolution.ModularBase
                 return;
             }
 
+            _loadStep = "ApplySNShaders";
             MaterialUtils.ApplySNShaders(_kit, 4f, 1f, 1f, new Runtime.GlassModifier());
+            _loadStep = "removing the kit's colliders";
             foreach (var collider in _kit.GetComponentsInChildren<Collider>(true))
                 Object.DestroyImmediate(collider);
             // the kit's own copies of its materials: the light strips' glow (HabitatLighting) is set on these, never on a
             // material another piece of the mod might share (the trim sheet)
+            _loadStep = "copying the materials";
             var copies = new Dictionary<Material, Material>();
             foreach (var renderer in _kit.GetComponentsInChildren<Renderer>(true))
             {
@@ -237,6 +284,7 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             KitMaterials.AddRange(copies.Values);
 
+            _loadStep = "finding the parts";
             var missing = new List<string>();
             var proposed = new List<string>();
             foreach (var name in Table)
@@ -292,6 +340,7 @@ namespace AD3D_HabitatSolution.ModularBase
 
             // the walls are modelled on one side: find which, so that side 0 ends up on +Z in module space; the same
             // turn is applied to every part (a kit turned as a whole is turned back as a whole)
+            _loadStep = "measuring the kit turn and the bounds";
             string fix = "no MB_WallSolid to measure: the kit taken as modelled (walls on +Z)";
             if (_parts.TryGetValue(WallSolid, out var wall) && TryBounds(wall, out var wallBounds))
             {
@@ -458,6 +507,7 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             // the kit's materials as the game shader took them (Nautilus: "cutout" in the name = alpha clip, "transparent"
             // = blended; a glow when the material had _EMISSION on), by name
+            _loadStep = "reading the materials";
             var kinds = new SortedDictionary<string, string>();
             foreach (var material in copies.Values)
             {
@@ -478,6 +528,7 @@ namespace AD3D_HabitatSolution.ModularBase
             // Detail fix 2: the kit that brought MB_StairsLining is the one with the troffers at the quadrant centres
             // (MB_Roof 1,292 triangles in the modeller's count), so the lining's presence decides first and the counts
             // only tell the kits before it apart (a count Unity reads differently can then never move this kit's lamps)
+            _loadStep = "the fixtures and the stairs";
             int roofTris = KitTriangles(Roof), stairsTris = KitTriangles(Stairs);
             if (_parts.ContainsKey(StairsLining))
             {
@@ -519,6 +570,7 @@ namespace AD3D_HabitatSolution.ModularBase
             fix += (_fixtureSpots != null ? $"; ceiling fixtures {fixtures}" :
                 $"; MB_Roof {roofTris} triangles{(_parts.ContainsKey(StairsLining) ? " (kit with MB_StairsLining)" : "")}: ceiling fixtures {(_fixturesAtEdges ? "at the edge midpoints" : "at the quadrant centres")}, {_fixtureOffset:0.00} out{fixtures}") +
                 $"; stairs {lining}";
+            _loadStep = "the kit line";
             KitState =$"{KitName} (revision 3 cut) found: {Table.Length - missing.Count} of {Table.Length} table parts" +
                 (missing.Count > 0 ? $"; MISSING (plain boxes, or nothing for the parts drawn from the kit only): {string.Join(", ", missing.ToArray())}" : "") +
                 (proposed.Count > 0 ? $"; one-piece parts present: {string.Join(", ", proposed.ToArray())}" : "") +
