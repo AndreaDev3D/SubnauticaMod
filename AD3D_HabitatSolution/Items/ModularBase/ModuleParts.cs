@@ -85,7 +85,13 @@ namespace AD3D_HabitatSolution.ModularBase
         //   pair only, else MB_Post / MB_PostUpper as before (a mixed pair would put two kinds of column on one corner).
         public const string DockFeet = "MB_DockFeet", DockPost = "MB_DockPost", DockPostUpper = "MB_DockPostUpper";
         public static string DockPadNumber(int slot) => "MB_DockPadNumber" + slot;
-        public static readonly string[] OptionalDock = { DockFeet, DockPadNumber(0), DockPadNumber(1), DockPost, DockPostUpper };
+        // dock fix pass (prepared; kit only, no plain stand-in):
+        // - MB_DockCollar: the bay's own storey collar, MB_StoreyCollar's frame and turns, its flats pulled back to
+        //   2.497 off a room's collar; on the bay in place of MB_StoreyCollar when the kit has it (rooms keep theirs);
+        // - MB_DockShoulder: the sleeve under the carriage with its hose and pivot discs, pivot at its top centre, at
+        //   (arm x, 6.40, arm z) moving with the arm, which then hangs from its mouth (Dims.ShoulderMouth)
+        public const string DockCollar = "MB_DockCollar", DockShoulder = "MB_DockShoulder";
+        public static readonly string[] OptionalDock = { DockFeet, DockPadNumber(0), DockPadNumber(1), DockPost, DockPostUpper, DockCollar, DockShoulder };
         // stage 6, proposed (stage6-report.md, "Proposed kit parts"): the Base Platform, in the PLATFORM frame (Dims, "the
         // Base Platform": origin at the cell's centre at the deck top); a side part on side 0 (+Z), a corner part at corner
         // 0 (+X +Z); the leg's three parts each about their own pivot (see the table)
@@ -477,6 +483,15 @@ namespace AD3D_HabitatSolution.ModularBase
             ExpectBounds(DockPostUpper, new Vector3(1.759f, 0f, 1.759f), new Vector3(2.5002f, 3.49f, 2.5002f), ref fix);
             ExpectBounds(WallDock, new Vector3(-1.83f, 0.252f, 2.00f), new Vector3(1.83f, 3.21f, 2.62f), ref fix);
             ExpectBounds(WallDockMembrane, new Vector3(-1.498f, 0.302f, 2.399f), new Vector3(1.498f, 2.698f, 2.52f), ref fix);
+            // dock fix pass (prepared; the numbers stated so far, the final ones in the modeller's report): the bay's
+            // collar as MB_StoreyCollar with its flats at 2.497; the shoulder reported as measured (pivot frame)
+            ExpectBounds(DockCollar, new Vector3(1.7834f, 3.262f, 1.7834f), new Vector3(2.497f, 3.503f, 2.497f), ref fix);
+            if (_parts.TryGetValue(DockShoulder, out var shoulder) && TryBounds(shoulder, out var shoulderBounds))
+            {
+                var lo = Vector3.Min(_fix * shoulderBounds.min, _fix * shoulderBounds.max);
+                var hi = Vector3.Max(_fix * shoulderBounds.min, _fix * shoulderBounds.max);
+                fix += $"; {DockShoulder} spans {lo} .. {hi} (the arm hangs from y {D.ShoulderMouth:0.00}, {D.BayCarriageBottom - D.ShoulderMouth:0.00} under its pivot)";
+            }
             bool dockPost = _parts.ContainsKey(DockPost), dockPostUpper = _parts.ContainsKey(DockPostUpper);
             if (dockPost != dockPostUpper)
                 fix += $"; only {(dockPost ? DockPost : DockPostUpper)} of the pair -- WARNING: the Dock Bay keeps MB_Post / MB_PostUpper at its corners until the kit has both";
@@ -731,6 +746,24 @@ namespace AD3D_HabitatSolution.ModularBase
 
         // the Dock Bay's own corner posts, as a pair (OptionalDock)
         public static bool DockPosts => HasArt(DockPost) && HasArt(DockPostUpper);
+
+        // How far the kit's MB_DockClamp reaches under its pivot (its jaw tips, art review (b)); 0 without the art.
+        // Measured once.
+        private static float _dockClampDrop = -1f;
+
+        public static float DockClampDrop
+        {
+            get
+            {
+                if (_dockClampDrop >= 0f)
+                    return _dockClampDrop;
+                LoadKit();
+                float drop = 0f;
+                if (_parts.TryGetValue(DockClamp, out var part) && TryBounds(part, out var b))
+                    drop = Mathf.Max(0f, -Mathf.Min((_fix * b.min).y, (_fix * b.max).y));
+                return _dockClampDrop = drop;
+            }
+        }
 
         // How far the Dock Membrane's dome stands out of its plane (D.Membrane), at rest: the kit's MB_WallDockMembrane
         // as measured (v1 0.12; the review asks 0.25 .. 0.30), else the plain dome's D.MembraneBulge. Measured once.

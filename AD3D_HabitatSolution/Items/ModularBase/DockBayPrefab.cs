@@ -35,9 +35,12 @@ namespace AD3D_HabitatSolution.ModularBase
             var model = Child(root.transform, "Model");
             // the corner posts: each cell's two outer corners (cell 0 at -X: corners 2 and 3; cell 1 at +X: 0 and 1). The
             // dock kit's own posts (navy all round, no room quarter) when it has both, with MB_Post's transforms; else
-            // MB_Post / MB_PostUpper as before. MB_StoreyCollar either way.
+            // MB_Post / MB_PostUpper as before. The bay's own MB_DockCollar when the kit has it (dock fix pass: it stays
+            // on its side of the cell line), else MB_StoreyCollar.
             bool dockPosts = ModuleParts.DockPosts;
-            bool upper = ModuleParts.HasArt(ModuleParts.PostUpper), collar = ModuleParts.HasArt(ModuleParts.StoreyCollar);
+            bool upper = ModuleParts.HasArt(ModuleParts.PostUpper);
+            string collarPart = ModuleParts.HasArt(ModuleParts.DockCollar) ? ModuleParts.DockCollar : ModuleParts.StoreyCollar;
+            bool collar = ModuleParts.HasArt(collarPart);
             string lowPost = dockPosts ? ModuleParts.DockPost : ModuleParts.Post;
             string highPost = dockPosts ? ModuleParts.DockPostUpper : upper ? ModuleParts.PostUpper : ModuleParts.Post;
             for (int i = 0; i < 2; i++)
@@ -48,7 +51,7 @@ namespace AD3D_HabitatSolution.ModularBase
                     low.localPosition = new Vector3(D.SlotX[i], 0f, 0f);
                     ModuleParts.Create(lowPost, low, k, out _);
                     if (collar)
-                        ModuleParts.Create(ModuleParts.StoreyCollar, low, k, out _);
+                        ModuleParts.Create(collarPart, low, k, out _);
                     var high = Child(model, $"PostHigh_{i}_{k}");
                     high.localPosition = new Vector3(D.SlotX[i], D.Storey, 0f);
                     ModuleParts.Create(highPost, high, k, out _);
@@ -60,8 +63,15 @@ namespace AD3D_HabitatSolution.ModularBase
 
             var arms = new Transform[2];
             var clamps = new Transform[2];
+            var shoulders = new Transform[2];
             var clampColliders = new Collider[2];
             var clampUses = new DockClampUse[2];
+            // dock fix pass (prepared): the shoulder sleeve the arm hangs from, and a clamp with jaws, kit only; decided
+            // here and kept on the controller, so it follows what this prefab draws (a plain-built bay has neither)
+            bool shoulder = ModuleParts.HasArt(ModuleParts.DockShoulder);
+            float armTop = shoulder ? D.ShoulderMouth : D.BayCarriageBottom;
+            float clampUp = shoulder ? D.ClampRetractedShoulder : D.ClampRetracted;
+            bool clawArt = false;
             for (int i = 0; i < 2; i++)
             {
                 var slotArt = Child(model, $"SlotArt{i}");
@@ -73,17 +83,26 @@ namespace AD3D_HabitatSolution.ModularBase
                 if (ModuleParts.HasArt(number))
                     ModuleParts.Create(number, slotArt, -1, out _);
                 ModuleParts.Create(ModuleParts.DockCarriage, slotArt, -1, out _);
-                // the arm: pivot on the carriage's underside, its art 1 m long downwards, scaled by the controller
+                // the shoulder: pivot at its top centre on the carriage's underside, over the arm (moved with it by the
+                // controller); an empty holder without the part, so the array is always full
+                var sleeve = Child(slotArt, "Shoulder");
+                sleeve.localPosition = new Vector3(0f, D.BayCarriageBottom, 0f);
+                if (shoulder)
+                    ModuleParts.Create(ModuleParts.DockShoulder, sleeve, -1, out _);
+                shoulders[i] = sleeve;
+                // the arm: pivot on the carriage's underside (or the shoulder's mouth), its art 1 m long downwards,
+                // scaled by the controller
                 var arm = Child(slotArt, "Arm");
-                arm.localPosition = new Vector3(0f, D.BayCarriageBottom, 0f);
+                arm.localPosition = new Vector3(0f, armTop, 0f);
                 ModuleParts.Create(ModuleParts.DockArm, arm, -1, out _);
-                arm.localScale = new Vector3(1f, D.BayCarriageBottom - D.ClampRetracted, 1f);
+                arm.localScale = new Vector3(1f, armTop - clampUp, 1f);
                 arms[i] = arm;
                 // the clamp head: pivot at its top centre; its collider is the parked vehicle's hand target (on only
                 // while a vehicle is docked in the slot)
                 var clamp = Child(slotArt, "Clamp");
-                clamp.localPosition = new Vector3(0f, D.ClampRetracted, 0f);
-                ModuleParts.Create(ModuleParts.DockClamp, clamp, -1, out _);
+                clamp.localPosition = new Vector3(0f, clampUp, 0f);
+                ModuleParts.Create(ModuleParts.DockClamp, clamp, -1, out bool clampArt);
+                clawArt |= clampArt;
                 var box = clamp.gameObject.AddComponent<BoxCollider>();
                 box.center = new Vector3(0f, -D.ClampHeadThick / 2f, 0f);
                 box.size = new Vector3(1.40f, D.ClampHeadThick, 1.80f);
@@ -177,13 +196,21 @@ namespace AD3D_HabitatSolution.ModularBase
             controller.Slots = slots;
             controller.Arms = arms;
             controller.Clamps = clamps;
+            controller.Shoulders = shoulders;
             controller.ClampColliders = clampColliders;
+            controller.ArmTop = armTop;
+            controller.ClampUp = clampUp;
+            // the claw's drop under the clamp's pivot, 0 for a clamp without jaws (v1, plain): the park rule follows it
+            float drop = clawArt ? ModuleParts.DockClampDrop : 0f;
+            controller.ClawDrop = drop >= D.ClawMinDrop ? drop : 0f;
             power.Bay = controller;
             foreach (var use in clampUses)
                 use.Bay = controller;
 
             ModularBaseSystem.Log($"{classId} prefab built ({(ModuleParts.KitInUse ? "kit posts where the kit has them, the rest plain boxes" : "plain boxes")}; " +
-                $"Dock Membrane dome {ModuleParts.DockMembraneDepth:0.000} m deep, a parked vehicle's back at most at z {DockBayController.BackLimit:0.000}; {ModuleParts.KitState})");
+                $"Dock Membrane dome {ModuleParts.DockMembraneDepth:0.000} m deep, a parked vehicle's back at most at z {DockBayController.BackLimit:0.000}; " +
+                $"collars {collarPart}; arm from y {armTop:0.00}{(shoulder ? " (MB_DockShoulder)" : "")}, clamp up at {clampUp:0.00}; " +
+                $"{(controller.ClawDrop > 0f ? $"claw, its tips {controller.ClawDrop:0.000} under the clamp: parked on the hull under them" : "clamp without jaws: parked on the vehicle's top")}; {ModuleParts.KitState})");
             return root;
         }
 

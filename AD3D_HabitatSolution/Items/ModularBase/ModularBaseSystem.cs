@@ -439,6 +439,16 @@ namespace AD3D_HabitatSolution.ModularBase
         // thruster ducts stick out; colliders are off while docked).
         public const float SlotPostMargin = 0.05f, SlotEndMargin = 0.05f, SlotGap = 0.15f;
         public const float ClampHeadThick = 0.25f, ClampRetracted = 6.20f;
+        // dock fix pass (prepared, PROVISIONAL until the modeller's report): with MB_DockShoulder the arm hangs from the
+        // sleeve's mouth (ShoulderMouth, slot frame y) instead of the carriage's underside, and the retracted clamp keeps
+        // today's 0.20 m of arm under it (ClampRetractedShoulder)
+        public const float ShoulderMouth = 5.90f, ClampRetractedShoulder = 5.70f;
+        // the claw (art review (b), PROVISIONAL): its four jaw tips at (+-ClawTipX, -drop, +-ClawTipZ) from the clamp's
+        // pivot, the drop measured from MB_DockClamp (its lowest point); parked with the lowest tip ClawGap over the
+        // highest point of the hull under the tips
+        public const float ClawTipX = 0.65f, ClawTipZ = 0.70f, ClawGap = 0.02f;
+        // a clamp whose art reaches this far under its pivot has jaws (v1 and the plain clamp: ClampHeadThick, 0.25)
+        public const float ClawMinDrop = 0.35f;
 
         // stage 6, the Base Platform, in the PLATFORM frame: origin at the middle of its 5 x 5 m cell at the DECK TOP, +Z
         // side 0, corner k between sides k and k + 1 (corner 0 at +X +Z), as a module's. A module on a ground deck stands

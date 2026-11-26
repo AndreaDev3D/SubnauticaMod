@@ -32,6 +32,10 @@ namespace AD3D_HabitatSolution.ModularBase
         public DockPowerSource Power;
         public Transform[] Slots, Arms, Clamps;
         public Collider[] ClampColliders;
+        // dock fix pass (prepared): the shoulder holders (empty without MB_DockShoulder), where the arm hangs from, the
+        // clamp's retracted height, and the claw's drop under the clamp's pivot (0: a clamp without jaws)
+        public Transform[] Shoulders;
+        public float ArmTop = D.BayCarriageBottom, ClampUp = D.ClampRetracted, ClawDrop;
 
         [NonSerialized] public Habitat Habitat;
         [NonSerialized] public readonly ModuleController[] Back = new ModuleController[2];
@@ -62,8 +66,11 @@ namespace AD3D_HabitatSolution.ModularBase
             // they may touch a corner post); the body and its own value, given back when the slot is free
             public Rigidbody HeldBody;
             public float HeldDepenetration;
-            public float ClampY = D.ClampRetracted;
+            public float ClampY = D.ClampRetracted;   // set to the bay's ClampUp in Awake
             public Vector2 ClampXZ;
+            // art review (b): the claw's parked height (slot frame), found on the hull at the capture and again at a
+            // re-dock (ClawPark); NaN: not found, the vehicle's top + ClampHeadThick as without jaws
+            public float ClawY = float.NaN;
         }
 
         private readonly Slot[] _slots = { new Slot(), new Slot() };
@@ -310,6 +317,8 @@ namespace AD3D_HabitatSolution.ModularBase
             }
             if (Power != null)
                 Power.Bay = this;
+            foreach (var s in _slots)
+                s.ClampY = ClampUp;
         }
 
         private void Start()
@@ -550,6 +559,7 @@ namespace AD3D_HabitatSolution.ModularBase
             s.Vehicle = null;
             s.Measured = false;
             s.ExitMembrane = null;
+            s.ClawY = float.NaN;
             if (ClampColliders != null && i < ClampColliders.Length && ClampColliders[i] != null)
                 ClampColliders[i].enabled = false;
         }
@@ -693,6 +703,7 @@ namespace AD3D_HabitatSolution.ModularBase
             s.ExitMembrane = membrane;
             if (ClampColliders[i] != null)
                 ClampColliders[i].enabled = false;
+            s.ClawY = ClawPark(i, v, "capture");
             // R2: held kinematic with its collision model off for the glide: no pilot forces, no knocks on the posts
             Grab(v, true);
             ModularBaseSystem.Log($"Dock Bay {Id} {SlotName(i)}: capturing the {name} ({v.GetType().Name}) at {speed:0.0} m/s from {s.FromPosition}, {off:0} degrees off the slot's line; " +
@@ -874,6 +885,7 @@ namespace AD3D_HabitatSolution.ModularBase
                     sk.ParkLocal = vk.transform.localPosition;
                     sk.ParkTurn = vk.transform.localRotation;
                 }
+                sk.ClawY = ClawPark(k, vk, "re-dock");
                 Park(k, vk, fits);
                 sk.State = SlotState.Docked;
                 sk.Vehicle = vk;
@@ -1200,13 +1212,18 @@ namespace AD3D_HabitatSolution.ModularBase
         // COLLIDER box (colliders, wider than the hull as seen) stays inside them: a module built against the bay's end
         // stands right behind them.
         // Art review (d): "back" is where a long box's back goes (BackLimit at a capture, RedockBack at a re-dock).
-        private static string Fit(Bounds b, Bounds colliders, int slot, bool noseIn, Beside beside, float back, out Vector3 park, out Quaternion turn)
+        // Dock fix pass: the height under the clamp parked on top, held 0.05 under the arm's top (5.55 under the
+        // carriage, so D.SlotMaxHeight 5.5 as before; 5.05 under a shoulder's mouth at 5.90).
+        private float MaxHeight => Mathf.Min(D.SlotMaxHeight, ArmTop - 0.05f - D.ClampHeadThick - D.BayPadTop - D.BayClearance);
+
+        private string Fit(Bounds b, Bounds colliders, int slot, bool noseIn, Beside beside, float back, out Vector3 park, out Quaternion turn)
         {
             park = Vector3.zero;
             turn = noseIn ? Quaternion.Euler(0f, 180f, 0f) : Quaternion.identity;
             float w = b.size.x, h = b.size.y, l = b.size.z, hw = b.extents.x;
-            if (h > D.SlotMaxHeight)
-                return $"it is {h:0.0} m high, the bay takes {D.SlotMaxHeight:0.0} m";
+            float maxHeight = MaxHeight;
+            if (h > maxHeight)
+                return $"it is {h:0.0} m high, the bay takes {maxHeight:0.0} m";
             if (l > D.SlotMaxLength)
                 return $"it is {l:0.0} m long, the bay takes {D.SlotMaxLength:0.0} m";
             float zc = l / 2f <= -back ? 0f : back + l / 2f;
@@ -1444,6 +1461,58 @@ namespace AD3D_HabitatSolution.ModularBase
 
         // ---------------------------------------------------------------- the clamp
 
+        // where the clamp stands over a parked vehicle (slot frame x, z): over its fitted box's middle
+        private static Vector2 ClampXZOver(Slot s)
+        {
+            var middle = s.ParkLocal + s.ParkTurn * s.Box.center;
+            return new Vector2(middle.x, middle.z);
+        }
+
+        // Art review (b), the claw (only when ClawDrop > 0): lower the clamp until the lowest of its four jaw tips
+        // (+-ClawTipX, -ClawDrop, +-ClawTipZ from its pivot, in the parked pose) is ClawGap over the highest point of the
+        // vehicle's own colliders under the tips. Found the same way at the capture and at a re-dock, so nothing is
+        // saved: the vehicle's colliders are read as shapes (DockCast), not cast against in the physics scene, because
+        // the game turns its collision model off while it is docked (Vehicle: collisionModel[i].SetActive(false) for a
+        // DockType.Base). NaN when no tip is over the hull (the clamp then parks as without jaws).
+        private float ClawPark(int i, Vehicle v, string when)
+        {
+            if (ClawDrop <= 0f || v == null)
+                return float.NaN;
+            var s = _slots[i];
+            var xz = ClampXZOver(s);
+            var back = Quaternion.Inverse(s.ParkTurn);
+            var down = back * Vector3.down;
+            float top = float.NegativeInfinity;
+            int hits = 0;
+            var tips = new List<string>();
+            // at the capture the colliders are still on: the physics scene's answer is logged beside, to check the shapes
+            bool check = when == "capture";
+            var physics = new List<string>();
+            foreach (float tx in new[] { -D.ClawTipX, D.ClawTipX })
+                foreach (float tz in new[] { -D.ClawTipZ, D.ClawTipZ })
+                {
+                    // from the carriage down, in the vehicle's own frame as it is parked
+                    var from = back * (new Vector3(xz.x + tx, D.BayCarriageBottom, xz.y + tz) - s.ParkLocal);
+                    if (DockCast.Down(v, from, down, D.BayCarriageBottom + 1f, out var hit))
+                    {
+                        float y = s.ParkLocal.y + (s.ParkTurn * hit).y;
+                        top = Mathf.Max(top, y);
+                        hits++;
+                        tips.Add($"{y:0.000}");
+                    }
+                    else
+                        tips.Add("-");
+                    if (check)
+                        physics.Add(DockCast.PhysicsDown(v, from, down, D.BayCarriageBottom + 1f, out var ph) ? $"{s.ParkLocal.y + (s.ParkTurn * ph).y:0.000}" : "-");
+                }
+            float clampY = hits > 0 ? top + D.ClawGap + ClawDrop : float.NaN;
+            ModularBaseSystem.Log($"Dock Bay {Id} {SlotName(i)}: the claw over the {v.GetName()} ({when}): hull under the tips at y {string.Join(" / ", tips.ToArray())}" +
+                (check ? $" (physics scene: {string.Join(" / ", physics.ToArray())})" : "") + "; " +
+                (hits > 0 ? $"the clamp parks at {clampY:0.000} (its tips {D.ClawGap:0.00} over {top:0.000})" : "no tip over the hull: parked on its top as without jaws") +
+                (hits > 0 && clampY > ArmTop - 0.05f ? $" -- WARNING: held at {ArmTop - 0.05f:0.00}, under the arm's top" : ""));
+            return clampY;
+        }
+
         private void AnimateClamps()
         {
             if (Clamps == null || Arms == null)
@@ -1451,15 +1520,15 @@ namespace AD3D_HabitatSolution.ModularBase
             for (int i = 0; i < 2 && i < Clamps.Length && i < Arms.Length; i++)
             {
                 var s = _slots[i];
-                float y = D.ClampRetracted;
+                float y = ClampUp;
                 var xz = Vector2.zero;
                 if ((s.State == SlotState.Arriving || s.State == SlotState.Docked) && s.Vehicle != null)
                 {
                     // onto the vehicle's top, over its middle (its parking pose, shifted and turned: the arm follows a
-                    // vehicle parked off its slot's centre, past the bay's middle too)
-                    var middle = s.ParkLocal + s.ParkTurn * s.Box.center;
-                    y = Mathf.Min(D.BayCarriageBottom - 0.05f, s.ParkLocal.y + s.Box.max.y + D.ClampHeadThick);
-                    xz = new Vector2(middle.x, middle.z);
+                    // vehicle parked off its slot's centre, past the bay's middle too); a claw with its tips on the
+                    // hull under them (ClawPark) when it found the hull there
+                    y = Mathf.Min(ArmTop - 0.05f, float.IsNaN(s.ClawY) ? s.ParkLocal.y + s.Box.max.y + D.ClampHeadThick : s.ClawY);
+                    xz = ClampXZOver(s);
                 }
                 float step = 2f * Time.deltaTime;
                 s.ClampY = Mathf.MoveTowards(s.ClampY, y, step);
@@ -1468,9 +1537,13 @@ namespace AD3D_HabitatSolution.ModularBase
                     Clamps[i].localPosition = new Vector3(s.ClampXZ.x, s.ClampY, s.ClampXZ.y);
                 if (Arms[i] != null)
                 {
-                    Arms[i].localPosition = new Vector3(s.ClampXZ.x, D.BayCarriageBottom, s.ClampXZ.y);
-                    Arms[i].localScale = new Vector3(1f, Mathf.Max(0.01f, D.BayCarriageBottom - s.ClampY), 1f);
+                    Arms[i].localPosition = new Vector3(s.ClampXZ.x, ArmTop, s.ClampXZ.y);
+                    Arms[i].localScale = new Vector3(1f, Mathf.Max(0.01f, ArmTop - s.ClampY), 1f);
                 }
+                // the shoulder sleeve rides the carriage over the arm (its pivot on the carriage's underside)
+                var sleeve = Shoulders != null && i < Shoulders.Length ? Shoulders[i] : null;
+                if (sleeve != null)
+                    sleeve.localPosition = new Vector3(s.ClampXZ.x, D.BayCarriageBottom, s.ClampXZ.y);
             }
         }
 
@@ -1686,6 +1759,185 @@ namespace AD3D_HabitatSolution.ModularBase
         {
             if (Bay != null)
                 Bay.Board(Slot, "from the clamp");
+        }
+    }
+
+    // Art review (b): a ray against a vehicle's own colliders read as shapes (box, sphere, capsule, mesh), active or
+    // not: the game turns a docked vehicle's collision model off, so the physics scene cannot answer at a re-dock, and
+    // one rule for the capture and the re-dock gives the same claw height both times. The colliders are those the
+    // fit measures (DockBayController.MeasureColliders: enabled, solid, not the player's). A MeshCollider whose mesh
+    // cannot be read (no Read/Write) counts as its mesh's box. All in the vehicle's own frame.
+    internal static class DockCast
+    {
+        public static bool Down(Vehicle v, Vector3 fromLocal, Vector3 dirLocal, float maxDistance, out Vector3 hitLocal)
+        {
+            hitLocal = Vector3.zero;
+            var origin = v.transform.TransformPoint(fromLocal);
+            var dir = v.transform.TransformDirection(dirLocal).normalized;
+            float best = float.PositiveInfinity;
+            foreach (var c in v.GetComponentsInChildren<Collider>(true))
+            {
+                if (c == null || !c.enabled || c.isTrigger || c.GetComponentInParent<Player>() != null)
+                    continue;
+                var t = c.transform;
+                var o = t.InverseTransformPoint(origin);
+                var d = t.InverseTransformPoint(origin + dir) - o;   // a world metre per unit of the ray parameter
+                float hit = Shape(c, o, d);
+                if (hit >= 0f && hit <= maxDistance && hit < best)
+                    best = hit;
+            }
+            if (float.IsInfinity(best))
+                return false;
+            hitLocal = v.transform.InverseTransformPoint(origin + dir * best);
+            return true;
+        }
+
+        // the same ray in the physics scene (the capture's cross-check, while the colliders are still on)
+        public static bool PhysicsDown(Vehicle v, Vector3 fromLocal, Vector3 dirLocal, float maxDistance, out Vector3 hitLocal)
+        {
+            hitLocal = Vector3.zero;
+            var ray = new Ray(v.transform.TransformPoint(fromLocal), v.transform.TransformDirection(dirLocal).normalized);
+            float best = float.PositiveInfinity;
+            foreach (var c in v.GetComponentsInChildren<Collider>(false))
+            {
+                if (c == null || !c.enabled || c.isTrigger || !c.gameObject.activeInHierarchy || c.GetComponentInParent<Player>() != null)
+                    continue;
+                if (c.Raycast(ray, out var hit, maxDistance) && hit.distance < best)
+                    best = hit.distance;
+            }
+            if (float.IsInfinity(best))
+                return false;
+            hitLocal = v.transform.InverseTransformPoint(ray.GetPoint(best));
+            return true;
+        }
+
+        // the ray's first entry into the collider's shape (its own space), or -1
+        private static float Shape(Collider c, Vector3 o, Vector3 d)
+        {
+            switch (c)
+            {
+                case BoxCollider box:
+                    return Box(o, d, box.center - box.size / 2f, box.center + box.size / 2f);
+                case SphereCollider sphere:
+                    return Sphere(o, d, sphere.center, sphere.radius);
+                case CapsuleCollider capsule:
+                {
+                    var axis = capsule.direction == 0 ? Vector3.right : capsule.direction == 2 ? Vector3.forward : Vector3.up;
+                    float half = Mathf.Max(0f, capsule.height / 2f - capsule.radius);
+                    return Capsule(o, d, capsule.center - axis * half, capsule.center + axis * half, capsule.radius);
+                }
+                case MeshCollider mesh when mesh.sharedMesh != null:
+                {
+                    var m = mesh.sharedMesh;
+                    if (!m.isReadable)
+                        return Box(o, d, m.bounds.min, m.bounds.max);
+                    var vertices = m.vertices;
+                    var triangles = m.triangles;
+                    float best = -1f;
+                    for (int k = 0; k + 2 < triangles.Length; k += 3)
+                    {
+                        float t = Triangle(o, d, vertices[triangles[k]], vertices[triangles[k + 1]], vertices[triangles[k + 2]]);
+                        if (t >= 0f && (best < 0f || t < best))
+                            best = t;
+                    }
+                    return best;
+                }
+                default:
+                    return -1f;
+            }
+        }
+
+        private static float Box(Vector3 o, Vector3 d, Vector3 min, Vector3 max)
+        {
+            float t0 = float.NegativeInfinity, t1 = float.PositiveInfinity;
+            for (int a = 0; a < 3; a++)
+            {
+                if (Mathf.Abs(d[a]) < 1e-9f)
+                {
+                    if (o[a] < min[a] || o[a] > max[a])
+                        return -1f;
+                    continue;
+                }
+                float ta = (min[a] - o[a]) / d[a], tb = (max[a] - o[a]) / d[a];
+                if (ta > tb)
+                {
+                    float x = ta;
+                    ta = tb;
+                    tb = x;
+                }
+                t0 = Mathf.Max(t0, ta);
+                t1 = Mathf.Min(t1, tb);
+                if (t0 > t1)
+                    return -1f;
+            }
+            return t1 < 0f ? -1f : Mathf.Max(0f, t0);
+        }
+
+        private static float Sphere(Vector3 o, Vector3 d, Vector3 centre, float r)
+        {
+            var w = o - centre;
+            float a = Vector3.Dot(d, d), b = 2f * Vector3.Dot(d, w), q = Vector3.Dot(w, w) - r * r;
+            float disc = b * b - 4f * a * q;
+            if (a < 1e-12f || disc < 0f)
+                return -1f;
+            float s = Mathf.Sqrt(disc);
+            float t = (-b - s) / (2f * a);
+            if (t < 0f)
+                t = (-b + s) / (2f * a) >= 0f ? 0f : -1f;   // from inside: at once
+            return t;
+        }
+
+        private static float Capsule(Vector3 o, Vector3 d, Vector3 p0, Vector3 p1, float r)
+        {
+            float best = -1f;
+            void Take(float t)
+            {
+                if (t >= 0f && (best < 0f || t < best))
+                    best = t;
+            }
+            Take(Sphere(o, d, p0, r));
+            Take(Sphere(o, d, p1, r));
+            var axis = p1 - p0;
+            float length = axis.magnitude;
+            if (length > 1e-6f)
+            {
+                var u = axis / length;
+                var w = o - p0;
+                var dp = d - Vector3.Dot(d, u) * u;
+                var wp = w - Vector3.Dot(w, u) * u;
+                float a = Vector3.Dot(dp, dp), b = 2f * Vector3.Dot(dp, wp), q = Vector3.Dot(wp, wp) - r * r;
+                float disc = b * b - 4f * a * q;
+                if (a > 1e-12f && disc >= 0f)
+                {
+                    float t = (-b - Mathf.Sqrt(disc)) / (2f * a);
+                    float s = Vector3.Dot(w + d * t, u);
+                    if (t >= 0f && s >= 0f && s <= length)
+                        Take(t);
+                }
+            }
+            return best;
+        }
+
+        // Moller-Trumbore, both faces
+        private static float Triangle(Vector3 o, Vector3 d, Vector3 a, Vector3 b, Vector3 c)
+        {
+            var e1 = b - a;
+            var e2 = c - a;
+            var p = Vector3.Cross(d, e2);
+            float det = Vector3.Dot(e1, p);
+            if (Mathf.Abs(det) < 1e-12f)
+                return -1f;
+            float inv = 1f / det;
+            var s = o - a;
+            float u = Vector3.Dot(s, p) * inv;
+            if (u < 0f || u > 1f)
+                return -1f;
+            var q = Vector3.Cross(s, e1);
+            float v = Vector3.Dot(d, q) * inv;
+            if (v < 0f || u + v > 1f)
+                return -1f;
+            float t = Vector3.Dot(e2, q) * inv;
+            return t >= 0f ? t : -1f;
         }
     }
 }
