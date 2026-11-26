@@ -89,6 +89,12 @@ namespace AD3D_HabitatSolution.ModularBase
             }
         }
 
+        // The number painted on slot i's pad, read from the open front: "1" on the left, which is +X (slot 1), "2" on
+        // the right (slot 0). Log lines name a slot by it, with its object (Slot0 / Slot1, the saved hierarchy).
+        public static int PadNumber(int i) => i == 0 ? 2 : 1;
+
+        private static string SlotName(int i) => $"pad {PadNumber(i)} (Slot{i})";
+
         public SlotState StateOf(int i) => i >= 0 && i < 2 ? _slots[i].State : SlotState.Free;
         public Vehicle VehicleIn(int i) => i >= 0 && i < 2 ? _slots[i].Vehicle : null;
         public bool Holds(Vehicle v) => v != null && (_slots[0].Vehicle == v || _slots[1].Vehicle == v);
@@ -381,7 +387,7 @@ namespace AD3D_HabitatSolution.ModularBase
             {
                 var v = VehicleUnder(i);
                 if (v != null)
-                    ModularBaseSystem.Warn($"Dock Bay {Id}: its state changed while the {v.GetName()} hung in slot {i}: the game put the vehicle's renderers on the Default layer");
+                    ModularBaseSystem.Warn($"Dock Bay {Id}: its state changed while the {v.GetName()} hung in {SlotName(i)}: the game put the vehicle's renderers on the Default layer");
             }
             HabitatSystem.MarkDirty();
         }
@@ -539,7 +545,7 @@ namespace AD3D_HabitatSolution.ModularBase
             if (s.State == SlotState.Arriving)
                 Grab(s.Vehicle, false);
             GiveBackDepenetration(s);
-            ModularBaseSystem.Log($"Dock Bay {Id} slot {i}: free ({why})");
+            ModularBaseSystem.Log($"Dock Bay {Id} {SlotName(i)}: free ({why})");
             s.State = SlotState.Free;
             s.Vehicle = null;
             s.Measured = false;
@@ -654,14 +660,14 @@ namespace AD3D_HabitatSolution.ModularBase
                 return;
             }
             // Dugong pass: against the bay's free span now, beside whatever the other slot holds
-            string misfit = Fit(box, size, i, noseIn, BesideNow(i), out var park, out var turn);
+            string misfit = Fit(box, size, i, noseIn, BesideNow(i), BackLimit, out var park, out var turn);
             if (misfit != null)
             {
                 Say("fit", $"The {name} does not fit this Dock Bay: {misfit}");
                 if (Time.time >= _nextFitLog)
                 {
                     _nextFitLog = Time.time + 10f;
-                    ModularBaseSystem.Log($"Dock Bay {Id} slot {i}: the {name} refused: {measures}");
+                    ModularBaseSystem.Log($"Dock Bay {Id} {SlotName(i)}: the {name} refused: {measures}");
                 }
                 return;
             }
@@ -689,7 +695,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 ClampColliders[i].enabled = false;
             // R2: held kinematic with its collision model off for the glide: no pilot forces, no knocks on the posts
             Grab(v, true);
-            ModularBaseSystem.Log($"Dock Bay {Id} slot {i}: capturing the {name} ({v.GetType().Name}) at {speed:0.0} m/s from {s.FromPosition}, {off:0} degrees off the slot's line; " +
+            ModularBaseSystem.Log($"Dock Bay {Id} {SlotName(i)}: capturing the {name} ({v.GetType().Name}) at {speed:0.0} m/s from {s.FromPosition}, {off:0} degrees off the slot's line; " +
                 $"{measures}; parked {(noseIn ? "nose in" : "facing out")} at slot {park} ({SpanLine(i, park, turn, box)}) over {s.Duration:0.0} s " +
                 $"(held: kinematic {(rb != null && rb.isKinematic)}); the player will be let off behind Dock Membrane {membrane.Id} at {exit}");
         }
@@ -733,7 +739,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 ClampColliders[i].enabled = true;
             bool piloted = v.GetPilotingMode();
             bool seated = piloted && SeatOut(i, v);
-            ModularBaseSystem.Log($"Dock Bay {Id} slot {i}: the {v.GetName()} is DOCKED at {v.transform.position} (under '{v.transform.parent.name}', docked {v.docked}, kinematic {(rb != null && rb.isKinematic)}); " +
+            ModularBaseSystem.Log($"Dock Bay {Id} {SlotName(i)}: the {v.GetName()} is DOCKED at {v.transform.position} (under '{v.transform.parent.name}', docked {v.docked}, kinematic {(rb != null && rb.isKinematic)}); " +
                 (piloted ? seated ? "the player was let off into the habitat" : "letting the player off FAILED: he stays in the vehicle (it will be pushed out)" : "nobody in it (the pilot left on the way in)"));
             HabitatDiagnostics.Schedule("a vehicle docked", 1f);
         }
@@ -828,11 +834,11 @@ namespace AD3D_HabitatSolution.ModularBase
                         continue;
                     int other = 1 - k;
                     var beside = move[other] ? placed[other] ? BesideOf(other, park[other], turn[other], box[other], present[other]) : new Beside() : BesideNow(k);
-                    string why2 = measured[k] ? Fit(box[k], size[k], k, noseIn[k], beside, out park[k], out turn[k]) : "not measured";
+                    string why2 = measured[k] ? Fit(box[k], size[k], k, noseIn[k], beside, RedockBack(k, present[k], box[k], noseIn[k]), out park[k], out turn[k]) : "not measured";
                     if (why2 != null)
                     {
                         fits = false;
-                        misfit = misfit ?? $"slot {k}: {why2}";
+                        misfit = misfit ?? $"{SlotName(k)}: {why2}";
                         break;
                     }
                     placed[k] = true;
@@ -873,7 +879,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 sk.Vehicle = vk;
                 if (ClampColliders[k] != null)
                     ClampColliders[k].enabled = true;
-                ModularBaseSystem.Log($"Dock Bay {Id} slot {k}: the {vk.GetName()} re-docked ({(k == i ? why : $"placed again with slot {i}'s re-dock")}): " +
+                ModularBaseSystem.Log($"Dock Bay {Id} {SlotName(k)}: the {vk.GetName()} re-docked ({(k == i ? why : $"placed again with {SlotName(i)}'s re-dock")}): " +
                     (fits ? $"at its parking pose {sk.ParkLocal} {(noseIn[k] ? "nose in" : "facing out")} ({SpanLine(k, sk.ParkLocal, sk.ParkTurn, sk.Box)})" : $"at its saved pose ({misfit})") +
                     $"; {measures[k]}; docked {vk.docked}, kinematic {(rb != null && rb.isKinematic)}, piloted {vk.GetPilotingMode()}");
             }
@@ -1153,19 +1159,48 @@ namespace AD3D_HabitatSolution.ModularBase
             return true;
         }
 
+        // Art review (d): the furthest back a parked box's back may go (slot frame z): MembraneMargin clear of the Dock
+        // Membrane's dome at the deepest of its breath (the dome's depth out of its plane, ModuleParts.DockMembraneDepth,
+        // times 1 + MembranePulse, about the plane 2.40 out of the module = bay z -2.60), and never further back than
+        // D.SlotBack (the collar). With the v1 membrane (0.12) and the plain dome that is D.SlotBack itself; a 0.25 dome
+        // gives -2.21.
+        public const float MembraneMargin = 0.05f;
+
+        public static float BackLimit
+        {
+            get
+            {
+                float apex = D.Membrane + ModuleParts.DockMembraneDepth * (1f + PanelController.MembranePulse) - 2f * D.Half;
+                return Mathf.Max(D.SlotBack, apex + MembraneMargin);
+            }
+        }
+
+        // At a re-dock the back limit is never forward of where the vehicle's back already is (as loaded): a vehicle
+        // parked against an older, shallower membrane stays where it is (the deeper dome then breathes into its back by
+        // at most a few cm, no collider), and takes BackLimit at its next capture. Never further back than D.SlotBack.
+        private float RedockBack(int k, Vehicle v, Bounds box, bool noseIn)
+        {
+            if (v == null || Slots == null || k >= Slots.Length || Slots[k] == null)
+                return BackLimit;
+            var turn = noseIn ? Quaternion.Euler(0f, 180f, 0f) : Quaternion.identity;
+            float back = Slots[k].InverseTransformPoint(v.transform.position).z + (turn * box.center).z - box.extents.z;
+            return Mathf.Max(D.SlotBack, Mathf.Min(BackLimit, back));
+        }
+
         // Does a vehicle of this box fit slot i, beside what the other slot holds? Null when it does, with its origin's
         // place and turn in the slot frame (level, facing out or nose in, its lowest point BayClearance over the pad);
         // else why not.
         //
         // Dugong pass (was R1's fixed 4.15 m per slot): across, the bay's free span. In depth the box is centred (its back
-        // at SlotBack when longer than 2 x 2.35); where its length reaches the corner posts' |z| (BayPostZ) the span
+        // at "back" when longer than twice -back, 2 x 2.35 with today's membrane); where its length reaches the corner posts' |z| (BayPostZ) the span
         // ends SlotPostMargin inside the posts' inner faces (|x| BayPostX), else SlotEndMargin inside the bay's ends.
         // Towards the other slot: the far side's limit when that slot is empty, else SlotGap off the neighbour's near
         // side. The vehicle goes as near its slot's centre as that span lets it.
         // Review D3: a vehicle short enough to sit between the posts has the bay's ends as its limit, and there its
         // COLLIDER box (colliders, wider than the hull as seen) stays inside them: a module built against the bay's end
         // stands right behind them.
-        private static string Fit(Bounds b, Bounds colliders, int slot, bool noseIn, Beside beside, out Vector3 park, out Quaternion turn)
+        // Art review (d): "back" is where a long box's back goes (BackLimit at a capture, RedockBack at a re-dock).
+        private static string Fit(Bounds b, Bounds colliders, int slot, bool noseIn, Beside beside, float back, out Vector3 park, out Quaternion turn)
         {
             park = Vector3.zero;
             turn = noseIn ? Quaternion.Euler(0f, 180f, 0f) : Quaternion.identity;
@@ -1174,7 +1209,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 return $"it is {h:0.0} m high, the bay takes {D.SlotMaxHeight:0.0} m";
             if (l > D.SlotMaxLength)
                 return $"it is {l:0.0} m long, the bay takes {D.SlotMaxLength:0.0} m";
-            float zc = l / 2f <= -D.SlotBack ? 0f : D.SlotBack + l / 2f;
+            float zc = l / 2f <= -back ? 0f : back + l / 2f;
             bool posts = zc + l / 2f > D.BayPostZ || zc - l / 2f < -D.BayPostZ;
             float limit = posts ? D.BayPostX - D.SlotPostMargin : D.BayHalfLength - D.SlotEndMargin;
             float sx = D.SlotX[slot];
@@ -1268,11 +1303,11 @@ namespace AD3D_HabitatSolution.ModularBase
                 {
                     membrane = s.ExitMembrane;
                     exit = s.Exit;
-                    ModularBaseSystem.Warn($"Dock Bay {Id} slot {i}: {blocked ?? "no free spot behind a Dock Membrane now"}; using the spot found at the capture, {exit}");
+                    ModularBaseSystem.Warn($"Dock Bay {Id} {SlotName(i)}: {blocked ?? "no free spot behind a Dock Membrane now"}; using the spot found at the capture, {exit}");
                 }
                 else
                 {
-                    ModularBaseSystem.Warn($"Dock Bay {Id} slot {i}: no Dock Membrane to let the player off at ({blocked ?? "none finished"})");
+                    ModularBaseSystem.Warn($"Dock Bay {Id} {SlotName(i)}: no Dock Membrane to let the player off at ({blocked ?? "none finished"})");
                     return false;
                 }
             }
@@ -1286,7 +1321,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 MainCameraControl.main.LookAt(module.transform.TransformPoint(new Vector3(0f, D.FloorTop + 1.65f, 0f)));
             PanelController.RefreshPlayerIgnores();
             HabitatSystem.TrackNow();
-            ModularBaseSystem.Log($"Dock Bay {Id} slot {i}: the player was let off the {v.GetName()} behind Dock Membrane {membrane.Id} (module {module.Id}) at {exit}: " +
+            ModularBaseSystem.Log($"Dock Bay {Id} {SlotName(i)}: the player was let off the {v.GetName()} behind Dock Membrane {membrane.Id} (module {module.Id}) at {exit}: " +
                 $"mode {player.GetMode()}, currentSub '{(player.currentSub != null ? player.currentSub.name : "null")}', vehicle {(player.currentMountedVehicle != null ? player.currentMountedVehicle.name : "none")}");
             return true;
         }
@@ -1309,7 +1344,7 @@ namespace AD3D_HabitatSolution.ModularBase
             Release(i, $"boarded {from}");
             v.OnHandClick(player.guiHand);
             if (!v.GetPilotingMode())
-                ModularBaseSystem.Warn($"Dock Bay {Id} slot {i}: Vehicle.OnHandClick did not seat the player in the {v.GetName()} (mode {player.GetMode()}); it is pushed out empty");
+                ModularBaseSystem.Warn($"Dock Bay {Id} {SlotName(i)}: Vehicle.OnHandClick did not seat the player in the {v.GetName()} (mode {player.GetMode()}); it is pushed out empty");
         }
 
         private void Release(int i, string why)
@@ -1334,7 +1369,7 @@ namespace AD3D_HabitatSolution.ModularBase
                     UWE.Utils.SetIsKinematicAndUpdateInterpolation(rb, false);
                 rb.velocity = transform.forward * PushSpeed;
             }
-            ModularBaseSystem.Log($"Dock Bay {Id} slot {i}: the {v.GetName()} UNDOCKED ({why}): pushed out of the front at {PushSpeed:0} m/s; under '{(v.transform.parent != null ? v.transform.parent.name : "nothing")}', docked {v.docked}");
+            ModularBaseSystem.Log($"Dock Bay {Id} {SlotName(i)}: the {v.GetName()} UNDOCKED ({why}): pushed out of the front at {PushSpeed:0} m/s; under '{(v.transform.parent != null ? v.transform.parent.name : "nothing")}', docked {v.docked}");
             HabitatDiagnostics.Schedule("a vehicle undocked", 2f);
         }
 
@@ -1468,7 +1503,7 @@ namespace AD3D_HabitatSolution.ModularBase
                     membranes.Add($"{p.Id} (module {p.Module.Id} side {p.Side}, cell {cell}{(p.IsFinished ? "" : ", unfinished")})");
             return $"Dock Bay {Id} at {transform.position} yaw {transform.eulerAngles.y:0}: {(IsFinished ? "finished" : "UNFINISHED")}, pose {(PoseIsReal ? "in place" : "not arrived yet")}, " +
                 $"parent '{(transform.parent != null ? transform.parent.name : "none")}', back modules {BackLine()}, {(Habitat != null ? Habitat.Name : "no habitat")}; " +
-                $"Dock Membranes {(membranes.Count > 0 ? string.Join(", ", membranes) : "none")}; relay power {power}; slot 0: {SlotLine(0)}; slot 1: {SlotLine(1)}";
+                $"Dock Membranes {(membranes.Count > 0 ? string.Join(", ", membranes) : "none")}; relay power {power}; {SlotName(0)}: {SlotLine(0)}; {SlotName(1)}: {SlotLine(1)}";
         }
 
         private string SlotLine(int i)

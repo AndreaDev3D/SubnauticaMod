@@ -67,9 +67,11 @@ namespace AD3D_HabitatSolution.ModularBase
                 var slotArt = Child(model, $"SlotArt{i}");
                 slotArt.localPosition = new Vector3(D.SlotX[i], 0f, 0f);
                 ModuleParts.Create(ModuleParts.DockPad, slotArt, -1, out _);
-                // the slot's number on the pad ("1" for slot 0, "2" for slot 1): a decal quad, kit only
-                if (ModuleParts.HasArt(ModuleParts.DockPadNumber(i)))
-                    ModuleParts.Create(ModuleParts.DockPadNumber(i), slotArt, -1, out _);
+                // the slot's number on the pad (DockBayController.PadNumber: "1" on the left seen from the open front,
+                // slot 1 at +X; MB_DockPadNumber0 is the "1"): a decal quad in the slot frame, kit only
+                string number = ModuleParts.DockPadNumber(DockBayController.PadNumber(i) - 1);
+                if (ModuleParts.HasArt(number))
+                    ModuleParts.Create(number, slotArt, -1, out _);
                 ModuleParts.Create(ModuleParts.DockCarriage, slotArt, -1, out _);
                 // the arm: pivot on the carriage's underside, its art 1 m long downwards, scaled by the controller
                 var arm = Child(slotArt, "Arm");
@@ -180,7 +182,8 @@ namespace AD3D_HabitatSolution.ModularBase
             foreach (var use in clampUses)
                 use.Bay = controller;
 
-            ModularBaseSystem.Log($"{classId} prefab built ({(ModuleParts.KitInUse ? "kit posts where the kit has them, the rest plain boxes" : "plain boxes")}; {ModuleParts.KitState})");
+            ModularBaseSystem.Log($"{classId} prefab built ({(ModuleParts.KitInUse ? "kit posts where the kit has them, the rest plain boxes" : "plain boxes")}; " +
+                $"Dock Membrane dome {ModuleParts.DockMembraneDepth:0.000} m deep, a parked vehicle's back at most at z {DockBayController.BackLimit:0.000}; {ModuleParts.KitState})");
             return root;
         }
 

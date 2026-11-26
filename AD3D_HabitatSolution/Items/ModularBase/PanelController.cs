@@ -408,7 +408,11 @@ namespace AD3D_HabitatSolution.ModularBase
                     renderer.gameObject.layer = LayerID.Default;
         }
 
-        // a slow breath: the dome bulges a little more and less, and its colour comes and goes a little
+        // a slow breath: the dome bulges a little more and less (its depth out of the membrane plane times 1 +- MembranePulse;
+        // the Dock Bay keeps a parked vehicle clear of the deepest, DockBayController.BackLimit), and its colour comes and
+        // goes a little
+        public const float MembranePulse = 0.35f;
+
         private void Pulse()
         {
             if (Membrane == null)
@@ -426,7 +430,7 @@ namespace AD3D_HabitatSolution.ModularBase
                     _baseAlpha = 0f;
             }
             float wave = Mathf.Sin(Time.time * 2f * Mathf.PI / 4f);   // one breath in 4 s
-            Membrane.localScale = new Vector3(_membraneScale.x, _membraneScale.y, _membraneScale.z * (1f + 0.35f * wave));
+            Membrane.localScale = new Vector3(_membraneScale.x, _membraneScale.y, _membraneScale.z * (1f + MembranePulse * wave));
             if (_baseAlpha > 0f)
                 foreach (var material in _membraneMaterials)
                     if (material != null && material.HasProperty("_Color"))

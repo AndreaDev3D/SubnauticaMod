@@ -732,6 +732,24 @@ namespace AD3D_HabitatSolution.ModularBase
         // the Dock Bay's own corner posts, as a pair (OptionalDock)
         public static bool DockPosts => HasArt(DockPost) && HasArt(DockPostUpper);
 
+        // How far the Dock Membrane's dome stands out of its plane (D.Membrane), at rest: the kit's MB_WallDockMembrane
+        // as measured (v1 0.12; the review asks 0.25 .. 0.30), else the plain dome's D.MembraneBulge. Measured once.
+        private static float _dockMembraneDepth = -1f;
+
+        public static float DockMembraneDepth
+        {
+            get
+            {
+                if (_dockMembraneDepth >= 0f)
+                    return _dockMembraneDepth;
+                LoadKit();
+                float depth = D.MembraneBulge;
+                if (_parts.TryGetValue(WallDockMembrane, out var part) && TryBounds(part, out var b))
+                    depth = Mathf.Max(0f, Mathf.Max((_fix * b.min).z, (_fix * b.max).z) - D.Membrane);
+                return _dockMembraneDepth = depth;
+            }
+        }
+
         public static bool KitInUse
         {
             get

@@ -427,7 +427,8 @@ namespace AD3D_HabitatSolution.ModularBase
         public static readonly float[] SlotX = { -Half, Half };
         // what a slot takes: the vehicle level and facing the open front (or nose in), centred in depth, or, when longer
         // than 2 x 2.35, its back at SlotBack, clear of a Dock Membrane's collar (2.60 out of the module = bay z -2.40); a
-        // long vehicle reaches out of the open front. Height and length are the vehicle's colliders.
+        // long vehicle reaches out of the open front. Height and length are the vehicle's colliders. SlotBack is the
+        // furthest back; a deeper Dock Membrane dome brings it forward (DockBayController.BackLimit).
         public const float SlotMaxLength = 5.6f, SlotMaxHeight = 5.5f, SlotBack = -2.35f;
         // Dugong pass: the WIDTH is the bay's, not a slot's. The only hard obstacles across are the two outer corner
         // posts (their inner faces at |x| BayPostX, 8.46 m apart, wherever the vehicle's length reaches |z| BayPostZ;
