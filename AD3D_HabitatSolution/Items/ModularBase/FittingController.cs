@@ -288,16 +288,23 @@ namespace AD3D_HabitatSolution.ModularBase
         private void Start()
         {
             // the outline an Open Floor's ghost shows: never on the piece itself
-            if (GhostOnly != null)
-                GhostOnly.SetActive(false);
-            if (!PoseIsReal)
+            try
             {
-                ModularBaseSystem.Log($"{Name} {Id} started before its saved pose arrived (at {transform.position}, no parent): resolved when it is in place");
-                return;
+                if (GhostOnly != null)
+                    GhostOnly.SetActive(false);
+                if (!PoseIsReal)
+                {
+                    ModularBaseSystem.Log($"{Name} {Id} started before its saved pose arrived (at {transform.position}, no parent): resolved when it is in place");
+                    return;
+                }
+                Resolve("start");
+                ApplyDerived();
+                ModularBaseSystem.Log($"{Name} {Id} started at {transform.position}: {Slot}, finished {IsFinished}");
             }
-            Resolve("start");
-            ApplyDerived();
-            ModularBaseSystem.Log($"{Name} {Id} started at {transform.position}: {Slot}, finished {IsFinished}");
+            catch (Exception ex)
+            {
+                ModularBaseSystem.WarnLimited("fitting.Start", $"{Name} {Id} Start failed: {ex}");
+            }
         }
 
         private void OnDestroy()
@@ -521,19 +528,28 @@ namespace AD3D_HabitatSolution.ModularBase
         public void OnConstructedChanged(bool constructed)
         {
             _stateSeen = true;   // the pose is set before SetState (Builder.TryPlace, Constructable.OnProtoDeserialize)
-            ModularBaseSystem.Log($"{Name} {Id}: {(constructed ? "FINISHED" : "unfinished")} ({Slot})");
-            Resolve(constructed ? "finished" : "placed");
-            if (constructed && Kind == FittingKind.InnerDoor && PlayerAtDoor(2.0f))
+            // stage 7 review: never let a throw out (Constructable.NotifyConstructedChanged has no catch: it would reach
+            // SetState and OnProtoDeserialize, the save loader); Resolve runs again every second
+            try
             {
-                // finished round the player: the leaves start open, never shut on him
-                _open = 1f;
-                for (int i = 0; Leaves != null && LeafOpen != null && i < Mathf.Min(Leaves.Length, LeafOpen.Length); i++)
-                    if (Leaves[i] != null)
-                        Leaves[i].localPosition = LeafOpen[i];
+                ModularBaseSystem.Log($"{Name} {Id}: {(constructed ? "FINISHED" : "unfinished")} ({Slot})");
+                Resolve(constructed ? "finished" : "placed");
+                if (constructed && Kind == FittingKind.InnerDoor && PlayerAtDoor(2.0f))
+                {
+                    // finished round the player: the leaves start open, never shut on him
+                    _open = 1f;
+                    for (int i = 0; Leaves != null && LeafOpen != null && i < Mathf.Min(Leaves.Length, LeafOpen.Length); i++)
+                        if (Leaves[i] != null)
+                            Leaves[i].localPosition = LeafOpen[i];
+                }
+                SetLeafColliders(constructed);
+                if (Kind == FittingKind.Railing)
+                    PlatformSystem.RailingChanged(this);
             }
-            SetLeafColliders(constructed);
-            if (Kind == FittingKind.Railing)
-                PlatformSystem.RailingChanged(this);
+            catch (Exception ex)
+            {
+                ModularBaseSystem.WarnLimited("fitting.OnConstructedChanged", $"{Name} {Id} OnConstructedChanged({constructed}) failed: {ex}");
+            }
             HabitatSystem.MarkDirty();
         }
 
@@ -1105,16 +1121,36 @@ namespace AD3D_HabitatSolution.ModularBase
         // the hatch does nothing while a module stands on its room (a save from before the builder refused that)
         private bool Usable => Fitting != null && Fitting.IsFinished && Fitting.Module != null && Fitting.Module.IsFinished && Fitting.Module.Above == null;
 
+        // GUIHand calls these every frame / on a click: never let a throw out
         public void OnHandHover(GUIHand hand)
         {
-            if (!Usable || HandReticle.main == null)
-                return;
-            HandReticle.main.SetText(HandReticle.TextType.Hand, Inside ? "ClimbUp" : "ClimbDown", true, GameInput.Button.LeftHand);
-            HandReticle.main.SetText(HandReticle.TextType.HandSubscript, string.Empty, false);
-            HandReticle.main.SetIcon(HandReticle.IconType.Hand, 1f);
+            try
+            {
+                if (!Usable || HandReticle.main == null)
+                    return;
+                HandReticle.main.SetText(HandReticle.TextType.Hand, Inside ? "ClimbUp" : "ClimbDown", true, GameInput.Button.LeftHand);
+                HandReticle.main.SetText(HandReticle.TextType.HandSubscript, string.Empty, false);
+                HandReticle.main.SetIcon(HandReticle.IconType.Hand, 1f);
+            }
+            catch (Exception ex)
+            {
+                ModularBaseSystem.WarnLimited("roofhatch.hover", $"Roof Hatch hover failed: {ex}");
+            }
         }
 
         public void OnHandClick(GUIHand hand)
+        {
+            try
+            {
+                Climb(hand);
+            }
+            catch (Exception ex)
+            {
+                ModularBaseSystem.WarnLimited("roofhatch.click", $"Roof Hatch climb failed: {ex}");
+            }
+        }
+
+        private void Climb(GUIHand hand)
         {
             if (!Usable || hand == null || hand.player == null)
                 return;

@@ -660,17 +660,28 @@ namespace AD3D_HabitatSolution.ModularBase
             All.Add(this);
         }
 
+        // Start and OnConstructedChanged run the whole measure (FixParent, Resolve, Remeasure: tens to hundreds of physics
+        // queries, Apply). Never let a throw out of them: Constructable.NotifyConstructedChanged has no catch, so it would
+        // travel up through SetState and OnProtoDeserialize into the save loader. The next Update measures again.
         private void Start()
         {
-            if (!PoseIsReal)
+            try
             {
-                ModularBaseSystem.Log($"Exterior Stairs {Id} started before its saved pose arrived (at {transform.position}): resolved when it is in place");
-                return;
+                if (!PoseIsReal)
+                {
+                    ModularBaseSystem.Log($"Exterior Stairs {Id} started before its saved pose arrived (at {transform.position}): resolved when it is in place");
+                    return;
+                }
+                FixParent("start");
+                Resolve("start");
+                Remeasure("start");
+                ModularBaseSystem.Log($"Exterior Stairs {Id} started at {transform.position}: {Slot}, finished {IsFinished}");
             }
-            FixParent("start");
-            Resolve("start");
-            Remeasure("start");
-            ModularBaseSystem.Log($"Exterior Stairs {Id} started at {transform.position}: {Slot}, finished {IsFinished}");
+            catch (Exception ex)
+            {
+                ModularBaseSystem.WarnLimited("stairs.Start", $"Exterior Stairs {Id} Start failed: {ex}");
+                _nextMeasure = Time.time + 1f;
+            }
         }
 
         private void OnDestroy()
@@ -735,12 +746,20 @@ namespace AD3D_HabitatSolution.ModularBase
         public void OnConstructedChanged(bool constructed)
         {
             _stateSeen = true;   // the pose is set before SetState (Builder.TryPlace, Constructable.OnProtoDeserialize)
-            ModularBaseSystem.Log($"Exterior Stairs {Id}: {(constructed ? "FINISHED" : "unfinished (being built or taken down)")} at {transform.position}");
-            FixParent(constructed ? "finished" : "placed");
-            Resolve(constructed ? "finished" : "placed");
-            _colliderKey = null;
-            Remeasure(constructed ? "finished" : "placed");
-            Apply();
+            try
+            {
+                ModularBaseSystem.Log($"Exterior Stairs {Id}: {(constructed ? "FINISHED" : "unfinished (being built or taken down)")} at {transform.position}");
+                FixParent(constructed ? "finished" : "placed");
+                Resolve(constructed ? "finished" : "placed");
+                _colliderKey = null;
+                Remeasure(constructed ? "finished" : "placed");
+                Apply();
+            }
+            catch (Exception ex)
+            {
+                ModularBaseSystem.WarnLimited("stairs.OnConstructedChanged", $"Exterior Stairs {Id} OnConstructedChanged({constructed}) failed: {ex}");
+                _nextMeasure = Time.time + 1f;
+            }
             PlatformSystem.MarkDirty();
         }
 
