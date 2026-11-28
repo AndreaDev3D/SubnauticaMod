@@ -417,8 +417,16 @@ namespace AD3D_VehicleSolution.Runtime
             _stillSince = Time.time;
             Plugin.Logger.LogInfo($"Dugong: {report} -> seat moved to {Geometry.V(_learnedSeatLocal)}");
             BelugaDiagnostics.OnSeated(this, report + $" -> seat moved to {Geometry.V(_learnedSeatLocal)}");
-            if (error.magnitude > 0.25f)
-                Once("eyebig", $"VB_Seat and VB_Eye disagree with the game's seated pose by {error.magnitude:0.00} m: the pilot's body may clip the seat; move VB_Seat by {Geometry.V(error)}", true);
+            // A big UPWARD first move is expected, not a fault: the game's seated camera sits only a few cm above
+            // Vehicle.playerPosition (measured in the first run: 4.4 cm before playerFullyEntered, 6.2 cm after), the body
+            // hanging below it, while the conversion starts the seat at VB_Seat (the cushion), about 0.7 m under the eye.
+            // Only a sideways or fore/aft disagreement means the two markers do not fit the seated body.
+            var camAboveSeat = transform.InverseTransformPoint(cam.transform.position) - seatLocal;
+            var level = new Vector3(error.x, 0f, error.z);
+            if (level.magnitude > 0.25f || error.y < -0.25f)
+                Once("eyebig", $"VB_Seat and VB_Eye disagree with the game's seated pose by {error.magnitude:0.00} m ({(error.y < -0.25f ? "the seat had to go down" : "sideways/fore-aft")}): the pilot's body may clip the seat; move VB_Seat by {Geometry.V(error)}", true);
+            else if (error.magnitude > 0.25f)
+                Once("eyeup", $"seat raised {error.y:0.00} m to put the eye at VB_Eye: expected (the game's seated camera is {camAboveSeat.y * 100f:0.0} cm above the seat point, and the seat starts at VB_Seat); learned for the rest of the session");
         }
 
         private void MoveSeat(Vector3 newLocal)
