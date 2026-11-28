@@ -77,8 +77,8 @@ namespace AD3D_VehicleSolution.Data
         // The plug is the arm IK's target for the hand BONE (the wrist), so this is where the bone lands relative to
         // VB_HandL/R (the grip centre): the modeller's values from the game's old pose (2026-11-28), the bone 6 cm behind,
         // 1.8 cm above and 1.5 cm outboard of the grip. Fixed in vehicle space at rest, then tilting with the stick.
-        public static readonly Vector3 HandOffsetL = new Vector3(-0.015f, 0.018f, -0.06f);
-        public static readonly Vector3 HandOffsetR = new Vector3(0.015f, 0.018f, -0.06f);
+        public static readonly Vector3 HandOffsetL = new Vector3(-0.025f, 0.022f, -0.082f);   // model pass 2 (2026-11-28): the fist closes on the grip axis
+        public static readonly Vector3 HandOffsetR = new Vector3(0.025f, 0.022f, -0.082f);
         // The options' sliders "Dugong hands forward/back" / "Dugong hands up/down" (both hands, live, on top of the
         // offsets above; the elbow rises about 2.5 mm per mm the hand moves back): range +-HandSliderRange metres
         public const float HandSliderRange = 0.08f, HandSliderStep = 0.005f;
