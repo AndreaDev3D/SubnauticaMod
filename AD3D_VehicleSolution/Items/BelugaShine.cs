@@ -33,9 +33,13 @@ namespace AD3D_VehicleSolution.Items
             public bool hasSpecColor, specMap;
             public Texture specTex;
             public TextureProbe.Result probe;
+            // the map's mean over what the model's UVs cover, area-weighted (0..1, as sampled); NaN = not measured
+            public float usedRgb = float.NaN, usedAlpha = float.NaN;
 
-            public float MapRgb => specMap && probe.ok ? (probe.mean.r + probe.mean.g + probe.mean.b) / (3f * 255f) : float.NaN;
-            public float MapAlpha => specMap && probe.ok ? probe.mean.a / 255f : float.NaN;
+            public float WholeRgb => specMap && probe.ok ? (probe.mean.r + probe.mean.g + probe.mean.b) / (3f * 255f) : float.NaN;
+            public float WholeAlpha => specMap && probe.ok ? probe.mean.a / 255f : float.NaN;
+            public float MapRgb => !float.IsNaN(usedRgb) ? usedRgb : WholeRgb;
+            public float MapAlpha => !float.IsNaN(usedAlpha) ? usedAlpha : WholeAlpha;
 
             public string Numbers() =>
                 $"_SpecInt {N(specInt)} _Shininess {N(shininess)} _Fresnel {N(fresnel)} _SpecColor {(hasSpecColor ? C(specColor) : "-")}";
@@ -124,6 +128,18 @@ namespace AD3D_VehicleSolution.Items
                 return refRenderer;
             }
             var before = Read(ours[0]);
+            // our trim sheet is shared by many models: only the cells the Dugong's UVs cover count (the whole-map mean
+            // barely moves when its six hull cells change)
+            if (S.SpecMapUsedTexelsOnly && before.specMap && before.specTex != null)
+            {
+                var used = UsedMean(art, ours, before.specTex, out var usedNote);
+                if (used.HasValue)
+                {
+                    before.usedRgb = used.Value.x;
+                    before.usedAlpha = used.Value.y;
+                }
+                BelugaConversion.Log($"shine: Dugong specular map over what its UVs cover: {usedNote}; whole map RGB {N(before.WholeRgb * 255f)} alpha {N(before.WholeAlpha * 255f)} (as sampled)");
+            }
             BelugaConversion.Detail($"shine: Dugong hull '{ours[0].name}' ({(ours[0].shader != null ? ours[0].shader.name : "?")}) and {ours.Count - 1} more instance(s), as Nautilus left them: {before.Numbers()}, _Color {C(before.color)}; {before.Map()}");
             BelugaConversion.Detail($"shine: Dugong hull keywords: {string.Join(" ", ours[0].shaderKeywords)}");
             // both maps are read back into a linear target, i.e. as the shader samples them: in Linear colour space an
@@ -194,12 +210,110 @@ namespace AD3D_VehicleSolution.Items
                 + $"Dugong '{ours[0].name}' was {before.Numbers()}, map RGB {N(before.MapRgb * 255f)} alpha {N(before.MapAlpha * 255f)} | "
                 + $"now {target.Numbers()} on {ours.Count} material(s); compensation: {compensation}; multipliers {S.SpecIntensityMultiplier}/{S.ShininessMultiplier}/{S.FresnelMultiplier}");
             if (rgbCapped || glossCapped || shininessCapped || specIntCapped)
-                BelugaConversion.Warn($"shine: the numbers could not make up the whole difference (capped at x{S.MaxSpecMapCompensation}, _SpecInt at {S.MaxSpecInt} (wanted {specIntWanted:0.##}), _Shininess at {S.MaxShininess}); "
-                    + $"the rest is in the specular map: to match the Seamoth's it would need a mean RGB of about {seamoth.MapRgb * 255f:0} (now {before.MapRgb * 255f:0}) and alpha about {seamoth.MapAlpha * 255f:0} (now {before.MapAlpha * 255f:0})");
+            {
+                // a cap is the expected state while the specular map is still darker than the Seamoth's (the texture
+                // closes it); only a gap of more than twice the cap is worth a warning
+                var rawRgb = before.MapRgb > 0f ? seamoth.MapRgb / before.MapRgb : float.NaN;
+                var far = !float.IsNaN(rawRgb) && (rawRgb > 2f * S.MaxSpecMapCompensation || rawRgb < 0.5f / S.MaxSpecMapCompensation);
+                var line = $"shine: the numbers could not make up the whole difference (map RGB ratio {N(rawRgb)}, capped at x{S.MaxSpecMapCompensation}, _SpecInt at {S.MaxSpecInt} (wanted {specIntWanted:0.##}), _Shininess at {S.MaxShininess}); "
+                    + $"the rest is in the specular map: to match the Seamoth's it would need a mean RGB of about {seamoth.MapRgb * 255f:0} (now {before.MapRgb * 255f:0}) and alpha about {seamoth.MapAlpha * 255f:0} (now {before.MapAlpha * 255f:0}), as sampled";
+                if (far)
+                    BelugaConversion.Warn(line);
+                else
+                    BelugaConversion.Log(line);
+            }
             return refRenderer;
         }
 
         private static float Pick(float seamoth, float ours) => float.IsNaN(seamoth) ? ours : seamoth;
+
+        // Barycentric sample points per triangle (centroid, towards each corner, each edge's middle)
+        private static readonly Vector3[] Samples =
+        {
+            new Vector3(1f / 3f, 1f / 3f, 1f / 3f),
+            new Vector3(0.6f, 0.2f, 0.2f), new Vector3(0.2f, 0.6f, 0.2f), new Vector3(0.2f, 0.2f, 0.6f),
+            new Vector3(0.5f, 0.5f, 0f), new Vector3(0f, 0.5f, 0.5f), new Vector3(0.5f, 0f, 0.5f),
+        };
+
+        // The specular map's mean RGB (x) and alpha (y), 0..1 as the shader samples them, over the texels the model's
+        // first UV set covers on the triangles of the given materials, each triangle weighted by its world area. Null
+        // when a mesh cannot be read from the CPU or the map cannot be read back.
+        private static Vector2? UsedMean(GameObject art, List<Material> materials, Texture specTex, out string note)
+        {
+            var pixels = TextureProbe.Pixels(specTex, true, out var w, out var h, out var error);
+            if (pixels == null)
+            {
+                note = $"map not read back ({error}): the whole map's mean is used";
+                return null;
+            }
+            double rgb = 0, alpha = 0, weight = 0;
+            int triangles = 0, meshes = 0;
+            var unreadable = new List<string>();
+            foreach (var r in art.GetComponentsInChildren<Renderer>(true))
+            {
+                var mesh = r is SkinnedMeshRenderer smr ? smr.sharedMesh : r.TryGetComponent<MeshFilter>(out var mf) ? mf.sharedMesh : null;
+                if (mesh == null)
+                    continue;
+                var mats = r.sharedMaterials;
+                var wanted = new List<int>();
+                for (var i = 0; i < mats.Length && i < mesh.subMeshCount; i++)
+                    if (mats[i] != null && materials.Contains(mats[i]) && mats[i].HasProperty(SpecTex) && mats[i].GetTexture(SpecTex) == specTex)
+                        wanted.Add(i);
+                if (wanted.Count == 0)
+                    continue;
+                if (!mesh.isReadable)
+                {
+                    unreadable.Add(mesh.name);
+                    continue;
+                }
+                meshes++;
+                var verts = mesh.vertices;
+                var uvs = mesh.uv;
+                if (uvs == null || uvs.Length != verts.Length)
+                    continue;
+                var toWorld = r.transform.localToWorldMatrix;
+                foreach (var sub in wanted)
+                {
+                    var st = mats[sub].HasProperty(SpecTex) ? new Vector4(mats[sub].GetTextureScale(SpecTex).x, mats[sub].GetTextureScale(SpecTex).y, mats[sub].GetTextureOffset(SpecTex).x, mats[sub].GetTextureOffset(SpecTex).y) : new Vector4(1f, 1f, 0f, 0f);
+                    var tris = mesh.GetTriangles(sub);
+                    for (var t = 0; t + 2 < tris.Length; t += 3)
+                    {
+                        int a = tris[t], b = tris[t + 1], c = tris[t + 2];
+                        var pa = toWorld.MultiplyPoint3x4(verts[a]);
+                        var area = 0.5f * Vector3.Cross(toWorld.MultiplyPoint3x4(verts[b]) - pa, toWorld.MultiplyPoint3x4(verts[c]) - pa).magnitude;
+                        if (area <= 0f)
+                            continue;
+                        triangles++;
+                        var each = area / Samples.Length;
+                        foreach (var s in Samples)
+                        {
+                            var uv = uvs[a] * s.x + uvs[b] * s.y + uvs[c] * s.z;
+                            var u = uv.x * st.x + st.z;
+                            var v = uv.y * st.y + st.w;
+                            u -= Mathf.Floor(u);   // the sampler repeats
+                            v -= Mathf.Floor(v);
+                            var p = pixels[Mathf.Min(h - 1, (int)(v * h)) * w + Mathf.Min(w - 1, (int)(u * w))];
+                            rgb += each * (p.r + p.g + p.b) / (3.0 * 255.0);
+                            alpha += each * p.a / 255.0;
+                            weight += each;
+                        }
+                    }
+                }
+            }
+            if (unreadable.Count > 0)
+            {
+                note = $"{unreadable.Count} mesh(es) not readable from the CPU ({string.Join(", ", unreadable.Take(4))}): the whole map's mean is used";
+                return null;
+            }
+            if (weight <= 0)
+            {
+                note = "no triangles with the map found: the whole map's mean is used";
+                return null;
+            }
+            var mean = new Vector2((float)(rgb / weight), (float)(alpha / weight));
+            note = $"RGB {mean.x * 255f:0.#} alpha {mean.y * 255f:0.#} (as sampled, {triangles} triangles on {meshes} mesh(es), area-weighted, {w}x{h} read)";
+            return mean;
+        }
 
         private static float Gloss(float alpha)
         {

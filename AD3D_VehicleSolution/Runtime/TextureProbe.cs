@@ -133,6 +133,51 @@ namespace AD3D_VehicleSolution.Runtime
             return result;
         }
 
+        // The whole texture's pixels as read back (at most 1024 a side, halving; bottom row first), for sampling at
+        // given UVs. Null with error set when it cannot be read. linear: as in Read.
+        public static Color32[] Pixels(Texture texture, bool linear, out int width, out int height, out string error)
+        {
+            width = height = 0;
+            error = null;
+            if (!(texture is Texture2D) && !(texture is RenderTexture))
+            {
+                error = texture == null ? "no texture" : $"a {texture.GetType().Name}, not a 2D texture";
+                return null;
+            }
+            var tw = Mathf.Max(1, texture.width);
+            var th = Mathf.Max(1, texture.height);
+            while (tw > 1024 || th > 1024)
+            {
+                tw = Mathf.Max(1, tw / 2);
+                th = Mathf.Max(1, th / 2);
+            }
+            var previous = RenderTexture.active;
+            var rt = RenderTexture.GetTemporary(tw, th, 0, RenderTextureFormat.ARGB32, linear ? RenderTextureReadWrite.Linear : RenderTextureReadWrite.Default);
+            Texture2D read = null;
+            try
+            {
+                Graphics.Blit(texture, rt);
+                RenderTexture.active = rt;
+                read = new Texture2D(tw, th, TextureFormat.RGBA32, false);
+                read.ReadPixels(new Rect(0f, 0f, tw, th), 0, 0, false);
+                width = tw;
+                height = th;
+                return read.GetPixels32();
+            }
+            catch (System.Exception e)
+            {
+                error = e.GetType().Name + ": " + e.Message;
+                return null;
+            }
+            finally
+            {
+                RenderTexture.active = previous;
+                RenderTexture.ReleaseTemporary(rt);
+                if (read != null)
+                    Object.DestroyImmediate(read);
+            }
+        }
+
         // A sprite's own part of its (atlas) texture, from its UVs (textureRect throws for tightly packed sprites)
         public static Result Read(Sprite sprite)
         {

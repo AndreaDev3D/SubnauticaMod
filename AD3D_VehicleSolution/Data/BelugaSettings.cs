@@ -148,6 +148,9 @@ namespace AD3D_VehicleSolution.Data
         // as they are, 1 = _SpecInt scaled by (Seamoth map RGB / ours) and _Shininess by the gloss ratio of the alphas.
         // Both maps are measured as the shader samples them (read back linear), so their sRGB flags do not matter.
         public const float SpecMapCompensation = 1f;
+        // Our map's mean is taken over the texels the model's UVs cover (area-weighted), not the whole trim sheet: the
+        // sheet is shared, and the hull's six cells are 6 of its 64. The Seamoth's is its whole map. False: whole maps.
+        public const bool SpecMapUsedTexelsOnly = true;
         public const float MaxSpecMapCompensation = 3f;              // neither ratio goes beyond this (or under 1/this)
         public const float MaxSpecInt = 4f;                          // absolute ceiling on our _SpecInt, whatever the ratio
         public const float MaxShininess = 8f;                        // MarmosetUBER's useful range ends about here
