@@ -16,7 +16,9 @@ namespace AD3D_TransportSolution.Runtime
         // Plan-view clearances past a pylon's column, from DeepEngineMod/Assets/Monorail (build_monorail.py and the
         // prefabs' box colliders). The column is 0.55 m square (its corners 0.39 m off the axis) with the call box and
         // height panel standing out to 0.385 m on one face; the masts above it are narrower. Every vehicle hangs at the
-        // column's height whatever the pylon's telescope level, so only the plan view matters. The arm is not in the
+        // column's height whatever the pylon's telescope level, so the test is plan view only. Known gap: the wider
+        // foundation (plinth, gussets up to 0.9 m, foot plate) isn't tested, and a cabin leaving a collapsed pylon on a
+        // steep downhill rail can come down to its height near the pylon. The arm is not in the
         // way of the vehicles (its underside is 0.39 m or more above the rail line, the cabins 0.85 m or more below
         // it), nor of the beam: a rail that keeps the vehicles clear of the column passes 1.4 m or more off its axis,
         // where the haunch is already above the beam.
