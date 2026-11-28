@@ -44,7 +44,7 @@ namespace AD3D_VehicleSolution.Items
             }
             try
             {
-                UpgradesPicture = LoadSprite(BelugaSettings.UpgradesPictureFile, "the upgrade screen keeps the Seamoth's picture");
+                UpgradesPicture = LoadSprite(BelugaSettings.UpgradesPictureFile, "the upgrade screen keeps the Seamoth's picture", false);
                 if (UpgradesPicture != null)
                     Log($"upgrade screen picture from Assets/{BelugaSettings.UpgradesPictureFile}, {UpgradesPicture.texture.width}x{UpgradesPicture.texture.height} px");
             }
@@ -84,8 +84,10 @@ namespace AD3D_VehicleSolution.Items
         }
 
         // A PNG from the plugin's Assets folder as a sprite (pivot in the middle, clamped, with mipmaps so it stays clean
-        // when drawn smaller). Null, with one log line, when the file is not there.
-        private static Sprite LoadSprite(string fileName, string otherwise)
+        // when drawn smaller). Null, with one log line, when the file is not there. keepReadable false drops the CPU copy
+        // of the pixels after the upload (the diagnostics read through the GPU); the beacon icon keeps its small copy, in
+        // case anything hands it to code that reads pixels.
+        private static Sprite LoadSprite(string fileName, string otherwise, bool keepReadable = true)
         {
             var file = Path.Combine(Plugin.PluginFolder, "Assets", fileName);
             if (!File.Exists(file))
@@ -103,6 +105,8 @@ namespace AD3D_VehicleSolution.Items
             texture.name = Path.GetFileNameWithoutExtension(fileName);
             texture.wrapMode = TextureWrapMode.Clamp;
             texture.filterMode = FilterMode.Trilinear;
+            if (!keepReadable)
+                texture.Apply(true, true);
             var sprite = Sprite.Create(texture, new Rect(0f, 0f, texture.width, texture.height), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect);
             sprite.name = texture.name;
             return sprite;
