@@ -35,6 +35,7 @@ namespace AD3D_VehicleSolution.Items
             public TextureProbe.Result probe;
             // the map's mean over what the model's UVs cover, area-weighted (0..1, as sampled); NaN = not measured
             public float usedRgb = float.NaN, usedAlpha = float.NaN;
+            public bool usedUnmeasured;   // asked for but not possible (a mesh not CPU-readable, the map not read back)
 
             public float WholeRgb => specMap && probe.ok ? (probe.mean.r + probe.mean.g + probe.mean.b) / (3f * 255f) : float.NaN;
             public float WholeAlpha => specMap && probe.ok ? probe.mean.a / 255f : float.NaN;
@@ -138,6 +139,8 @@ namespace AD3D_VehicleSolution.Items
                     before.usedRgb = used.Value.x;
                     before.usedAlpha = used.Value.y;
                 }
+                else
+                    before.usedUnmeasured = true;
                 BelugaConversion.Log($"shine: Dugong specular map over what its UVs cover: {usedNote}; whole map RGB {N(before.WholeRgb * 255f)} alpha {N(before.WholeAlpha * 255f)} (as sampled)");
             }
             BelugaConversion.Detail($"shine: Dugong hull '{ours[0].name}' ({(ours[0].shader != null ? ours[0].shader.name : "?")}) and {ours.Count - 1} more instance(s), as Nautilus left them: {before.Numbers()}, _Color {C(before.color)}; {before.Map()}");
@@ -163,6 +166,9 @@ namespace AD3D_VehicleSolution.Items
             {
                 if (float.IsNaN(seamoth.MapRgb) || float.IsNaN(before.MapRgb))
                     compensation = $"none (map not read: Seamoth {seamoth.Map()}; Dugong {before.Map()})";
+                else if (before.usedUnmeasured)
+                    // the whole trim sheet's mean says nothing about the hull's cells: better no compensation than a wrong one
+                    compensation = "none (the map over the model's UVs could not be measured, see the line above; the whole sheet's mean is not used)";
                 else
                 {
                     rgbRatio = Ratio(seamoth.MapRgb, before.MapRgb, out rgbCapped);
@@ -243,7 +249,7 @@ namespace AD3D_VehicleSolution.Items
             var pixels = TextureProbe.Pixels(specTex, true, out var w, out var h, out var error);
             if (pixels == null)
             {
-                note = $"map not read back ({error}): the whole map's mean is used";
+                note = $"map not read back ({error}): no map compensation";
                 return null;
             }
             double rgb = 0, alpha = 0, weight = 0;
@@ -302,12 +308,12 @@ namespace AD3D_VehicleSolution.Items
             }
             if (unreadable.Count > 0)
             {
-                note = $"{unreadable.Count} mesh(es) not readable from the CPU ({string.Join(", ", unreadable.Take(4))}): the whole map's mean is used";
+                note = $"{unreadable.Count} mesh(es) not readable from the CPU ({string.Join(", ", unreadable.Take(4))}): no map compensation (needs Read/Write on the FBX import)";
                 return null;
             }
             if (weight <= 0)
             {
-                note = "no triangles with the map found: the whole map's mean is used";
+                note = "no triangles with the map found: no map compensation";
                 return null;
             }
             var mean = new Vector2((float)(rgb / weight), (float)(alpha / weight));
