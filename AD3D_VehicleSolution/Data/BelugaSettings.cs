@@ -174,9 +174,10 @@ namespace AD3D_VehicleSolution.Data
         public const string LightmapProperty = "_Lightmap";
         public const string LightmapStrengthProperty = "_LightmapStrength";
         public const string LightmapEnableProperty = "_EnableLightmap";   // the material inspector's toggle (set to 1 too)
-        public const float LightmapStrength = 1f;                    // 1: white = the sky's light as now, black = _ExposureLM
+        public const float LightmapStrength = 1.2f;                  // vanilla (lifepod) uses 1 to 1.5; f = lerp(_ExposureLM, 1, linear texel x this)
         public const int LightmapUvChannel = 1;                      // 0 = uv, 1 = uv2 (TEXCOORD1), 2 = uv3
-        public const bool LightmapLinear = true;                     // the map is data, not a colour (no effect in Gamma colour space)
+        public const bool LightmapLinear = false;                    // sRGB, as vanilla's (RGBA_DXT1_SRGB); the game runs in Linear colour space
+        public const TextureWrapMode LightmapWrap = TextureWrapMode.Repeat;   // as vanilla's
         public const bool LightmapMipmaps = true;
         public const int LightmapAnisoLevel = 1;                     // the texture's anisoLevel (1 = what Texture2D gets by default)
         public const int LightmapProbeCount = 6;                     // vanilla materials with UWE_LIGHTMAP the probe describes

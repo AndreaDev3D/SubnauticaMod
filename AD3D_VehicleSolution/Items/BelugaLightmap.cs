@@ -13,8 +13,8 @@ namespace AD3D_VehicleSolution.Items
     // Pilot: a baked lightmap on the Dugong's hull through MarmosetUBER's own lightmap slot (UWE_LIGHTMAP, _Lightmap,
     // _LightmapStrength). What the slot does was read from the game's compiled shader (see BelugaSettings and the docs'
     // "Lightmap pilot"); Runtime\LightmapProbe checks it on vanilla pieces in a run.
-    //  - Load (at plugin load): Assets/Lightmap_Dugong.png, linear or sRGB and with or without mipmaps as the settings
-    //    say. No file: one log line and nothing else ever changes.
+    //  - Load (at plugin load): Assets/Lightmap_Dugong.png, sRGB (as vanilla's lifepod lightmap) or linear, wrap and
+    //    mipmaps as the settings say. No file: one log line and nothing else ever changes.
     //  - Set (from each Dugong's controller when it starts and whenever the "Dugong lightmap (pilot)" option changes):
     //    the model's opaque hull materials only (not glass, decals or screens, not a material any Seamoth renderer
     //    uses), and only where every renderer using the material has the UV set the lightmap is read with. Off puts
@@ -101,7 +101,7 @@ namespace AD3D_VehicleSolution.Items
                 return null;
             }
             texture.name = Path.GetFileNameWithoutExtension(S.LightmapFile);
-            texture.wrapMode = TextureWrapMode.Clamp;
+            texture.wrapMode = S.LightmapWrap;
             texture.filterMode = mips ? FilterMode.Trilinear : FilterMode.Bilinear;
             texture.anisoLevel = S.LightmapAnisoLevel;
             texture.Apply(mips, true);   // upload, drop the CPU copy (the probe reads through the GPU)
