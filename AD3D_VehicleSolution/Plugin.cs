@@ -49,6 +49,15 @@ namespace AD3D_VehicleSolution
             {
                 Logger.LogWarning($"Dugong: the upgrade screen patch was not applied, the screen keeps the Seamoth's picture ({e.GetType().Name}: {e.Message})");
             }
+            // the "showhead" console command (the pilot's head for freecam screenshots)
+            try
+            {
+                Runtime.ShowHeadCommand.Register();
+            }
+            catch (System.Exception e)
+            {
+                Logger.LogWarning($"Dugong: the showhead console command was not registered ({e.GetType().Name}: {e.Message})");
+            }
 #else
             Logger.LogInfo($"The {BelugaSettings.DisplayName} is not available in Below Zero yet: nothing is registered");
 #endif
