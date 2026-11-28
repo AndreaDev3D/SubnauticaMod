@@ -26,19 +26,19 @@ namespace AD3D_VehicleSolution.Items
 
         private static readonly string[] StickNames = { "joystick", "stick", "lever", "handle" };
 
-        private static void Log(string line)
+        internal static void Log(string line)
         {
             Report.Add(line);
             Plugin.Logger.LogInfo("Dugong: " + line);
         }
 
-        private static void Warn(string line)
+        internal static void Warn(string line)
         {
             Report.Add("WARNING " + line);
             Plugin.Logger.LogWarning("Dugong: " + line);
         }
 
-        private static void Detail(string line) => Report.Add("  " + line);
+        internal static void Detail(string line) => Report.Add("  " + line);
 
         public static void Convert(GameObject rootGo, GameObject artPrefab)
         {
@@ -132,6 +132,17 @@ namespace AD3D_VehicleSolution.Items
             Log($"model colliders: {ownColliders.Length}");
 
             MaterialUtils.ApplySNShaders(art, 4f, 1f, 1f, new GlassModifier());
+
+            // the hull's shine from the Seamoth's own hull material (Nautilus gives every material the same numbers)
+            Renderer seamothHullRenderer = null;
+            try
+            {
+                seamothHullRenderer = BelugaShine.Apply(rootGo, hull, art);
+            }
+            catch (System.Exception e)
+            {
+                Warn($"shine: matching the Seamoth's hull failed, the Dugong keeps Nautilus' values ({e.GetType().Name}: {e.Message})");
+            }
 
             // ---------------------------------------------------------- the model's parts
             var parts = new Dictionary<string, Transform>();
@@ -454,7 +465,18 @@ namespace AD3D_VehicleSolution.Items
             var cargo = MakeCargoBay(rootGo, root, art.transform, P(S.Storage));
 
             // ---------------------------------------------------------- sky for the model's renderers
-            var source = rootGo.GetComponent<SkyApplier>();
+            // the one that lights the Seamoth's hull (the shine depends on its sky), else the root's, else any
+            SkyApplier source = null;
+            try
+            {
+                source = BelugaShine.HullSkyApplier(rootGo, seamothHullRenderer);
+            }
+            catch (System.Exception e)
+            {
+                Warn($"shine: reading the Seamoth's sky appliers failed ({e.GetType().Name}: {e.Message})");
+            }
+            if (source == null)
+                source = rootGo.GetComponent<SkyApplier>();
             if (source == null)
                 source = rootGo.GetComponentInChildren<SkyApplier>(true);
             var sky = art.AddComponent<SkyApplier>();

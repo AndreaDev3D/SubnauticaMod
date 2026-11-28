@@ -97,6 +97,20 @@ namespace AD3D_VehicleSolution.Data
         public const float DepthBarAmber = 0.8f;                     // DEPTH bar amber from here, red from DepthBarRed
         public const float DepthBarRed = 0.95f;
 
+        // ------------------------------------------------------------------ hull shine (BelugaShine)
+        // The opaque hull materials (not glass, not decals: names without "cutout"/"transparent"/"glass") take the
+        // Seamoth hull's MarmosetUBER specular values, read off the cloned Seamoth at conversion, times these.
+        public const bool MatchSeamothShine = true;                  // false: Nautilus' defaults (_SpecInt 1, _Shininess 4, _Fresnel 0.24)
+        public const float SpecIntensityMultiplier = 1f;             // x the Seamoth's _SpecInt (reflection strength)
+        public const float ShininessMultiplier = 1f;                 // x the Seamoth's _Shininess (sharpness of the highlights)
+        public const float FresnelMultiplier = 1f;                   // x the Seamoth's _Fresnel (extra reflection at grazing angles)
+        // How much of the difference between the two specular maps is made up in the numbers: 0 = the Seamoth's numbers
+        // as they are, 1 = _SpecInt scaled by (Seamoth map RGB / ours) and _Shininess by the gloss ratio of the alphas.
+        public const float SpecMapCompensation = 1f;
+        public const float MaxSpecMapCompensation = 3f;              // neither ratio goes beyond this (or under 1/this)
+        public const float MaxShininess = 8f;                        // MarmosetUBER's useful range ends about here
+        public const bool CopySeamothSpecKeywords = true;            // specular/gloss/fresnel keywords the Seamoth has and ours lacks
+
         // ------------------------------------------------------------------ the model's contract
         public const string ColliderChild = "Collider";              // child 1 of the bundle prefab
         public const string Hull = "VB_Hull";
