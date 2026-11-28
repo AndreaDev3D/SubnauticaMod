@@ -39,6 +39,11 @@ namespace AD3D_HabitatSolution.ModularBase
         private readonly List<Material> _membraneMaterials = new List<Material>();
         private float _baseAlpha = -1f;
         private Vector3 _membraneScale = Vector3.one;
+        // pilot (MembraneLook): the membrane's renderers, each one's own materials (this door's copies) and the look
+        // version they show
+        private Renderer[] _membraneRenderers;
+        private Material[][] _ownMaterials;
+        private int _lookVersion = -1;
 
         public bool IsFinished => !_destroyed && Constructable != null && Constructable.constructed;
 
@@ -177,6 +182,7 @@ namespace AD3D_HabitatSolution.ModularBase
         public void OnConstructedChanged(bool constructed)
         {
             _stateSeen = true;   // Builder.TryPlace and Constructable.OnProtoDeserialize call SetState after the pose is set
+            _lookVersion = -1;   // the builder may have put back the materials it stored: the look is applied again
             try
             {
                 ModularBaseSystem.Log($"{Name} {Id}: {(constructed ? "FINISHED" : "unfinished")} (module {(Module != null ? Module.Id : "?")}, side {Side})");
@@ -392,10 +398,18 @@ namespace AD3D_HabitatSolution.ModularBase
                 if (!IsFinished)
                     return;
                 if (IsDoorway)
+                {
                     Pulse();   // (the membrane's player ignores run on the blocker: MembraneBlockerTag)
+                    KeepLook();
+                }
                 if (Time.time >= _nextSecond)
                 {
                     _nextSecond = Time.time + 1f;
+                    if (IsDoorway && _membraneRenderers != null && _lookVersion == MembraneLook.Version && !MembraneLook.Matches(_membraneRenderers, _ownMaterials))
+                    {
+                        ModularBaseSystem.WarnLimited("panel.look.reset", $"{Name} {Id}: its membrane's materials were changed from outside: the look '{MembraneLook.LookName(MembraneLook.Chosen)}' is applied again");
+                        _lookVersion = -1;
+                    }
                     if (!PoseIsReal)
                         return;
                     if (Module == null || transform.parent != Module.transform)
@@ -429,25 +443,58 @@ namespace AD3D_HabitatSolution.ModularBase
         // goes a little
         public const float MembranePulse = 0.35f;
 
-        private void Pulse()
+        // the membrane's renderers and this door's own copies of their materials, once (the first finished frame)
+        private bool CollectMembrane()
         {
+            if (_membraneRenderers != null)
+                return true;
             if (Membrane == null)
-                return;
-            if (_baseAlpha < 0f)
+                return false;
+            _membraneRenderers = Membrane.GetComponentsInChildren<Renderer>(true);
+            _ownMaterials = new Material[_membraneRenderers.Length][];
+            for (int i = 0; i < _membraneRenderers.Length; i++)
             {
-                foreach (var renderer in Membrane.GetComponentsInChildren<Renderer>(true))
+                var materials = _membraneRenderers[i].materials;   // this door's own copies
+                _ownMaterials[i] = materials;
+                foreach (var material in materials)
                 {
-                    var material = renderer.material;   // this door's own copy
+                    if (material == null)
+                        continue;
                     _membraneMaterials.Add(material);
                     if (_baseAlpha < 0f && material.HasProperty("_Color"))
                         _baseAlpha = material.color.a;
                 }
-                if (_baseAlpha < 0f)
-                    _baseAlpha = 0f;
             }
+            if (_baseAlpha < 0f)
+                _baseAlpha = 0f;
+            return true;
+        }
+
+        // pilot: the look chosen in the options (MembraneLook), applied when it changed; MembraneLook.Tick once a frame
+        private void KeepLook()
+        {
+            try
+            {
+                MembraneLook.Tick();
+            }
+            catch (Exception ex)
+            {
+                ModularBaseSystem.WarnLimited("membrane.look.tick", "membrane look: Tick failed: " + ex);
+            }
+            if (_lookVersion == MembraneLook.Version || !CollectMembrane())
+                return;
+            _lookVersion = MembraneLook.Version;
+            MembraneLook.Apply(_membraneRenderers, _ownMaterials);
+        }
+
+        private void Pulse()
+        {
+            if (!CollectMembrane())
+                return;
             float wave = Mathf.Sin(Time.time * 2f * Mathf.PI / 4f);   // one breath in 4 s
             Membrane.localScale = new Vector3(_membraneScale.x, _membraneScale.y, _membraneScale.z * (1f + MembranePulse * wave));
-            if (_baseAlpha > 0f)
+            // the colour's breath is on the door's own material: not while a borrowed look is shown
+            if (_baseAlpha > 0f && MembraneLook.ShowsOwn)
                 foreach (var material in _membraneMaterials)
                     if (material != null && material.HasProperty("_Color"))
                     {
