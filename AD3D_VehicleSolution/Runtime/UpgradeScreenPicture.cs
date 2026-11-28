@@ -16,13 +16,15 @@ namespace AD3D_VehicleSolution.Runtime
     // with the SeamothModule slots: it is looked for once per PDA (in and around those slots, by its sprite's name
     // and size), remembered, and given the Dugong's sprite through Image.overrideSprite while the equipment shown is a
     // Dugong's (Equipment.owner is the vehicle's root). Any other equipment, and closing the screen, take the
-    // override off again; the Image's own sprite is never touched.
+    // override off again; the Image's own sprite is never touched. While ours is on, the Image keeps its aspect
+    // (preserveAspect), so a picture of another shape is fitted, not stretched; that is put back too.
     public static class UpgradeScreenPicture
     {
         private static uGUI_Equipment _searchedIn;   // the screen the search ran on; a new PDA (new game scene) searches again
         private static Image _picture;               // what it found there (null: nothing)
         private static Image _swapped;               // the Image wearing our sprite, null when none
         private static Sprite _previousOverride;
+        private static bool _previousPreserveAspect;
         private static readonly HashSet<string> Said = new HashSet<string>();
 
         private static void Once(string key, string line, bool warning = false)
@@ -55,17 +57,27 @@ namespace AD3D_VehicleSolution.Runtime
             if (_swapped != null && _swapped != picture)
                 Restore();
             if (_swapped == null)
+            {
                 _previousOverride = picture.overrideSprite;
+                _previousPreserveAspect = picture.preserveAspect;
+            }
             picture.overrideSprite = sprite;
+            // our picture is never stretched: fitted inside the Seamoth picture's rect when the shapes differ
+            picture.preserveAspect = true;
             _swapped = picture;
-            Once("upgradeswap", $"upgrade screen: the Dugong's picture is shown in place of '{(picture.sprite != null ? picture.sprite.name : "?")}' while a Dugong's modules are open");
+            var rect = picture.rectTransform.rect;
+            Once("upgradeswap", $"upgrade screen: the Dugong's picture ({sprite.rect.width:0}x{sprite.rect.height:0}) is shown in place of '{(picture.sprite != null ? picture.sprite.name : "?")}' "
+                + $"(rect {rect.width:0}x{rect.height:0}, fitted keeping its aspect) while a Dugong's modules are open");
         }
 
         // uGUI_Equipment.Uninit postfix, and any other equipment shown
         public static void Restore()
         {
             if (_swapped != null)   // false too for a destroyed PDA: nothing to give back then
+            {
                 _swapped.overrideSprite = _previousOverride;
+                _swapped.preserveAspect = _previousPreserveAspect;
+            }
             _swapped = null;
             _previousOverride = null;
         }
