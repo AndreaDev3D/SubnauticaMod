@@ -36,6 +36,23 @@ namespace AD3D_VehicleSolution.Items
 
         private static readonly Dictionary<Material, Original> Originals = new Dictionary<Material, Original>();
 
+        // something is still on: a Dugong starting with the option off then puts it back
+        public static bool AnyApplied
+        {
+            get
+            {
+                DropDead();
+                return Originals.Count > 0;
+            }
+        }
+
+        // materials destroyed since (a scene change): Unity's == null is true for them
+        private static void DropDead()
+        {
+            foreach (var dead in Originals.Keys.Where(m => m == null).ToList())
+                Originals.Remove(dead);
+        }
+
         private static void Log(string line)
         {
             Plugin.Logger.LogInfo("Dugong: " + line);
@@ -150,6 +167,7 @@ namespace AD3D_VehicleSolution.Items
         // why: "spawned" or "option changed"
         public static void Set(BelugaController c, bool on, string why)
         {
+            DropDead();
             var leftOut = new List<string>();
             var changed = new List<string>();
             foreach (var kv in HullMaterials(c, leftOut))

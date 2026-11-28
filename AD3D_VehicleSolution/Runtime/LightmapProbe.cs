@@ -139,6 +139,22 @@ namespace AD3D_VehicleSolution.Runtime
             return true;
         }
 
+        // What the shader really gets per renderer: the sky (mset.Sky.ApplyFast, from SkyApplier) writes
+        // _AffectedByDayNightCycle, _ExposureIBL and _ExposureLM into the renderer's MaterialPropertyBlock, over the
+        // material's values. Read only. (Unity 2019 has no HasFloat: 0 can also mean "not in the block".)
+        private static readonly MaterialPropertyBlock ReadBlock = new MaterialPropertyBlock();
+
+        private static string Block(Renderer r)
+        {
+            ReadBlock.Clear();
+            r.GetPropertyBlock(ReadBlock);
+            if (ReadBlock.isEmpty)
+                return "property block: empty (the material's values above are what the shader gets)";
+            return $"property block (the sky's, what the shader gets): _AffectedByDayNightCycle {ReadBlock.GetFloat("_AffectedByDayNightCycle"):0.###} (above 0: the sky's diffuse term, and with it the lightmap's R, is off), _Outdoors {ReadBlock.GetFloat("_Outdoors"):0.###}, "
+                + string.Join(", ", Vectors.Select(v => $"{v} {V4(ReadBlock.GetVector(v))}"))
+                + $", _GlowStrength {ReadBlock.GetFloat("_GlowStrength"):0.###}";
+        }
+
         private static string Enable(Material m) => m.HasProperty(S.LightmapEnableProperty) ? m.GetFloat(S.LightmapEnableProperty).ToString("0.##") : "-";
 
         private static string V4(Vector4 v) => $"({v.x:0.###}, {v.y:0.###}, {v.z:0.###}, {v.w:0.###})";
@@ -168,6 +184,7 @@ namespace AD3D_VehicleSolution.Runtime
                 sb.Append($"; _MainTex '{main.name}' {main.width}x{main.height} aniso {main.anisoLevel} filter {main.filterMode}");
             sb.Append("; keywords " + string.Join(" ", m.shaderKeywords));
             Write(sb.ToString());
+            Write("  " + Block(r));
             if (t != null)
             {
                 // the file's values (sRGB or not, as stored) and what the shader samples
@@ -195,7 +212,7 @@ namespace AD3D_VehicleSolution.Runtime
             {
                 var mats = r.sharedMaterials;
                 var index = Array.FindIndex(mats, x => hull.Any(kv => kv.Key == x));
-                Write($"  Dugong '{Geometry.Path(r.transform, c.transform)}': {Uvs(MeshOf(r), index)}");
+                Write($"  Dugong '{Geometry.Path(r.transform, c.transform)}': {Uvs(MeshOf(r), index)}; {Block(r)}");
             }
         }
 
