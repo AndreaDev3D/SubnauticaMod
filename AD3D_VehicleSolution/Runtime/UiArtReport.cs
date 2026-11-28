@@ -9,7 +9,8 @@ namespace AD3D_VehicleSolution.Runtime
 {
     // What the game's own pictures are, so the Dugong's can be drawn to match: the Seamoth's beacon sprite (on the
     // first Dugong spawned in a session) and the upgrade screen's Seamoth picture (the first time a Dugong's modules
-    // are opened). One log line each per session, also appended to the diagnostics file when it is being written.
+    // are opened). One log line each per session, also appended to the diagnostics file; only while the "Write Dugong
+    // diagnostics" option is on.
     public static class UiArtReport
     {
         private static bool _beacon, _upgrade;
@@ -20,6 +21,9 @@ namespace AD3D_VehicleSolution.Runtime
             BelugaDiagnostics.Append(line);
         }
 
+        // both read pictures back from the GPU and walk their pixels on the main thread: only with diagnostics on
+        private static bool Wanted => Plugin.ModConfig != null && Plugin.ModConfig.WriteDiagnostics;
+
         private static string C(Color c) => $"({c.r:0.##}, {c.g:0.##}, {c.b:0.##}, {c.a:0.##})";
 
         private static string SpriteInfo(Sprite s) =>
@@ -29,7 +33,7 @@ namespace AD3D_VehicleSolution.Runtime
         // BelugaController.Start, after the diagnostics file is written
         public static void Beacon()
         {
-            if (_beacon || !SpriteManager.hasInitialized)
+            if (_beacon || !Wanted || !SpriteManager.hasInitialized)
                 return;
             _beacon = true;
             try
@@ -64,7 +68,7 @@ namespace AD3D_VehicleSolution.Runtime
         // UpgradeScreenPicture, the first time a Dugong's modules are opened (before our sprite goes on)
         public static void UpgradePicture(Image picture, Transform screen)
         {
-            if (_upgrade || picture == null)
+            if (_upgrade || !Wanted || picture == null)
                 return;
             _upgrade = true;
             try
