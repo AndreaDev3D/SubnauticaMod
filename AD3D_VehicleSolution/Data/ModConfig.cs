@@ -13,5 +13,9 @@ namespace AD3D_VehicleSolution.Data
         [Toggle("Live dashboard",
             Tooltip = "The Dugong's cockpit screen shows its name, status, power, hull, depth and speed while you pilot it or are near it. Off: the printed screen.")]
         public bool LiveDashboard { get; set; } = true;
+
+        [Toggle("Dugong lightmap (pilot)",
+            Tooltip = "Puts Assets/Lightmap_Dugong.png on the Dugong's hull as the game shader's lightmap (baked shadowing of the sky's light). Applies at once to every Dugong. Does nothing without the file.")]
+        public bool LightmapPilot { get; set; } = true;
     }
 }

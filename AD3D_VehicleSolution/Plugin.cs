@@ -75,6 +75,15 @@ namespace AD3D_VehicleSolution
                 {
                     Logger.LogWarning($"Dugong: the beacon and upgrade screen pictures were not loaded, the Seamoth's stay ({e.GetType().Name}: {e.Message})");
                 }
+                // the lightmap pilot's Lightmap_Dugong.png (and the anisotropic filtering line): never stops the vehicle
+                try
+                {
+                    Items.BelugaLightmap.Load();
+                }
+                catch (System.Exception e)
+                {
+                    Logger.LogWarning($"Dugong: the lightmap pilot was not loaded, the hull stays as it is ({e.GetType().Name}: {e.Message})");
+                }
             }
             else
                 Logger.LogInfo($"{BelugaSettings.AssetName} is not in the bundle yet: the {BelugaSettings.DisplayName} is not available");

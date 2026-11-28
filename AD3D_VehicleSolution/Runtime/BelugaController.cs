@@ -1,5 +1,6 @@
 #if SN
 using AD3D_VehicleSolution.Data;
+using AD3D_VehicleSolution.Items;
 using HarmonyLib;
 using System.Collections.Generic;
 using UnityEngine;
@@ -177,11 +178,40 @@ namespace AD3D_VehicleSolution.Runtime
 
         // ------------------------------------------------------------------ every frame
 
+        private int _lightmap = -1;          // -1 not set yet, 0 off, 1 on
+        private static bool _lightmapBroken;
+
+        // the lightmap pilot follows its option live (BelugaLightmap), and the lightmap probe runs while diagnostics are on
+        private void LightmapTick()
+        {
+            if (_lightmapBroken)
+                return;
+            try
+            {
+                if (BelugaLightmap.Texture == null)
+                    return;   // no Lightmap_Dugong.png: said once at load
+                var want = BelugaLightmap.Wanted ? 1 : 0;
+                if (want == _lightmap)
+                    return;
+                var first = _lightmap < 0;
+                _lightmap = want;
+                if (first && want == 0)
+                    return;   // off from the start: nothing to undo
+                BelugaLightmap.Set(this, want == 1, first ? "spawned" : "option changed");
+            }
+            catch (System.Exception e)
+            {
+                _lightmapBroken = true;
+                Once("lightmapfail", $"lightmap pilot stopped ({e.GetType().Name}: {e.Message}); the hull stays as it is now", true);
+            }
+        }
+
         private void Update()
         {
             if (seamoth == null)
                 return;
             Subscribe();
+            LightmapTick();
             var player = Player.main;
             var piloting = player != null && seamoth.GetPilotingMode();
             var powered = seamoth.IsPowered();

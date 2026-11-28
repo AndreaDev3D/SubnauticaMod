@@ -47,7 +47,8 @@ namespace AD3D_VehicleSolution.Items
         private static string N(float f) => float.IsNaN(f) ? "-" : f.ToString("0.###");
         private static string C(Color c) => $"({c.r:0.##}, {c.g:0.##}, {c.b:0.##}, {c.a:0.##})";
 
-        private static bool SeeThrough(Material m)
+        // glass, decals and screens: never given the hull's shine (nor the lightmap pilot)
+        internal static bool SeeThrough(Material m)
         {
             var n = m.name.ToLowerInvariant();
             return m.renderQueue >= 2450 || m.IsKeywordEnabled("WBOIT") || m.IsKeywordEnabled("MARMO_ALPHA_CLIP")

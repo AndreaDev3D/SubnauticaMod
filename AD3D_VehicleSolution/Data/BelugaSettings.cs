@@ -124,6 +124,25 @@ namespace AD3D_VehicleSolution.Data
         // ("keywords only the Seamoth hull has"), to whitelist from a first run's report.
         public const bool CopySeamothSpecKeywords = false;
 
+        // ------------------------------------------------------------------ lightmap pilot (BelugaLightmap, LightmapProbe)
+        // MarmosetUBER's own lightmap (not Unity's): with UWE_LIGHTMAP on, the shader samples _Lightmap at the mesh's
+        // second UV set (TEXCOORD1 = Mesh.uv2) through _Lightmap_ST, and uses only its R and G:
+        //   f = lerp(_ExposureLM, 1, texel * _LightmapStrength), R scaling the sky's diffuse light, G its reflections.
+        // Read from the game's compiled shader (see the docs' "Lightmap pilot"); the probe checks it on vanilla pieces.
+        public const string LightmapFile = "Lightmap_Dugong.png";   // in the plugin's Assets folder; missing = nothing changes
+        public const string LightmapKeyword = "UWE_LIGHTMAP";
+        public const string LightmapProperty = "_Lightmap";
+        public const string LightmapStrengthProperty = "_LightmapStrength";
+        public const string LightmapEnableProperty = "_EnableLightmap";   // the material inspector's toggle (set to 1 too)
+        public const float LightmapStrength = 1f;                    // 1: white = the sky's light as now, black = _ExposureLM
+        public const int LightmapUvChannel = 1;                      // 0 = uv, 1 = uv2 (TEXCOORD1), 2 = uv3
+        public const bool LightmapLinear = true;                     // the map is data, not a colour (no effect in Gamma colour space)
+        public const bool LightmapMipmaps = true;
+        public const int LightmapAnisoLevel = 1;                     // the texture's anisoLevel (1 = what Texture2D gets by default)
+        public const int LightmapProbeCount = 6;                     // vanilla materials with UWE_LIGHTMAP the probe describes
+        public const float LightmapProbeRetry = 30f;                 // seconds between tries while none is loaded around the player
+        public const int LightmapProbeTries = 10;
+
         // ------------------------------------------------------------------ the model's contract
         public const string ColliderChild = "Collider";              // child 1 of the bundle prefab
         public const string Hull = "VB_Hull";
