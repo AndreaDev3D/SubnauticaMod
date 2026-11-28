@@ -63,6 +63,7 @@ namespace AD3D_HabitatSolution.ModularBase
                 }
                 sb.AppendLine($"  kit: {ModuleParts.KitState}; clip material: {ModuleController.ClipMaterialSource}; last snap: {BuilderSnap.LastResult}");
                 sb.AppendLine($"  {BuilderTab.MenuState()}");
+                sb.AppendLine($"  {MembraneLook.StatusLine()}");
 
                 sb.AppendLine($"  {HabitatSystem.Habitats.Count} habitat(s), {ModuleController.All.Count} module(s), {PanelController.All.Count} panel(s), {FittingController.All.Count} fitting(s)");
                 foreach (var habitat in HabitatSystem.Habitats)
