@@ -63,6 +63,7 @@ namespace AD3D_VehicleSolution.Runtime
         }
 
         private Hinge _hatch, _lid;
+        private ThrusterGlow _glowL, _glowR;
         private Swing _thrusterL, _thrusterR, _stickL, _stickR;
         private Quaternion _propLRest, _propRRest;
         private Vector3 _propLAxis, _propRAxis;
@@ -170,6 +171,14 @@ namespace AD3D_VehicleSolution.Runtime
             _stickR = stickR != null ? new Swing(body, stickR) : null;
             if (_stickL == null || _stickR == null)
                 Once("nostick", "VB_StickL/R missing: those sticks do not move", true);
+            var driveGlow = S.DriveThrusterGlow;   // a setting
+            if (driveGlow && model != null)
+            {
+                _glowL = ThrusterGlow.Make(model, S.ThrusterGlowL, out var noteL);
+                _glowR = ThrusterGlow.Make(model, S.ThrusterGlowR, out var noteR);
+                Once("glowL", "thruster glow: " + noteL);
+                Once("glowR", "thruster glow: " + noteR);
+            }
             if (eye == null)
                 Once("noeye", "no VB_Eye: the pilot's eye is not aligned", true);
             if (exit == null)
@@ -221,6 +230,23 @@ namespace AD3D_VehicleSolution.Runtime
             var input = Vector3.zero;
             if (piloting && AvatarInputHandler.main != null && AvatarInputHandler.main.IsEnabled() && seamoth.CanPilot())
                 input = GameInput.GetMoveDirection();
+
+            // thruster glow: dim at idle, brighter with the commanded thrust, off without power
+            if (_glowL != null || _glowR != null)
+            {
+                try
+                {
+                    var glow = !powered ? S.ThrusterGlowOff
+                        : Mathf.Lerp(S.ThrusterGlowIdle, S.ThrusterGlowFull, piloting ? Mathf.Clamp01(input.magnitude) : 0f);
+                    _glowL?.Update(glow, dt);
+                    _glowR?.Update(glow, dt);
+                }
+                catch (System.Exception e)
+                {
+                    _glowL = _glowR = null;
+                    Once("glowfail", $"thruster glow stopped ({e.GetType().Name}: {e.Message}); it stays as it is now", true);
+                }
+            }
 
             // nacelles: tilt towards the commanded thrust in the vertical plane
             var tiltTarget = 0f;

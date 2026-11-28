@@ -1,3 +1,5 @@
+using UnityEngine;
+
 namespace AD3D_VehicleSolution.Data
 {
     // Every tuning value and name of the Dugong, in one place. The prefab and the controller read these; nothing else
@@ -64,6 +66,34 @@ namespace AD3D_VehicleSolution.Data
         public const float HandBehindGrip = 0.07f;
         public const float HandAboveGrip = 0.015f;
         public const float GripHeightFraction = 0.7f;                // where on the stick a hand holds when it goes to the stick (0 base, 1 top)
+        // With VB_HandL/R (children of the sticks) the hand plug goes to the marker instead of the computed grip.
+        // The arm IK (FinalIK FullBodyBipedIK, ArmsController.Reconfigure / UpdateHandIKWeights) takes the plug's
+        // position AND rotation at full weight: the hand bone is turned to the plug's axes. false keeps the Seamoth's own
+        // plug rotation (a proven grip pose, fixed in vehicle space, then tilting with the stick); true uses the marker's
+        // rotation x HandRotationOffset, for when the marker's axes are made to match the Seamoth plug's (logged).
+        public const bool HandUseMarkerRotation = false;
+        public static readonly Vector3 HandRotationOffset = Vector3.zero;   // degrees, local to the marker
+        // A nudge for each hand plug, vehicle space metres (x right, y up, z forward), on top of the marker or the grip
+        public static readonly Vector3 HandOffsetL = Vector3.zero;
+        public static readonly Vector3 HandOffsetR = Vector3.zero;
+
+        // ------------------------------------------------------------------ upgrade bay (VB_UpgradesLid, VB_UpgradeModule1..4)
+        // Handed to the Seamoth's own VehicleUpgradeConsoleInput: the lid as its flap (the game swings it as for a
+        // Seamoth: open while the PDA is open from the console and while docked in a moonpool), the module objects as its
+        // slot models (the game shows each while its slot holds something).
+        public const float UpgradesLidOpenAngle = 100f;              // degrees; the sign is found from the model (opens up and out)
+        public static readonly Vector3 UpgradesLidAxis = Vector3.forward;   // vehicle space: the hinge runs fore and aft (Blender Y)
+        public const string UpgradeSlotIdPrefix = "SeamothModule";   // VB_UpgradeModuleN shows SeamothModuleN
+
+        // ------------------------------------------------------------------ thruster glow (VB_ThrusterGlowL/R)
+        // MarmosetUBER's emission strength (Nautilus' ApplyUBERShader sets _GlowStrength and _GlowStrengthNight to the
+        // glow argument, 1 here, on materials with Unity's _EMISSION), scaled per renderer through a MaterialPropertyBlock
+        // merged with the sky's (mset.Sky.ApplyFast also Get/Sets the renderer's block)
+        public const bool DriveThrusterGlow = true;
+        public const float ThrusterGlowOff = 0f;                     // x the material's strength: no power
+        public const float ThrusterGlowIdle = 0.35f;                 // powered, no thrust
+        public const float ThrusterGlowFull = 1.5f;                  // full thrust
+        public const float ThrusterGlowRate = 4f;                    // exponential rate, 1/s
 
         // ------------------------------------------------------------------ pilot's eye
         public const float DefaultEyeAboveSeat = 0.75f;              // only while nothing is measured yet and VB_Seat is missing
@@ -181,6 +211,19 @@ namespace AD3D_VehicleSolution.Data
         };
 
         // the screen markers are optional too: without all three (and VB_Eye) there is no live dashboard
-        public static readonly string[] OptionalParts = { ModuleStorageL, ModuleStorageR, Torpedo, Screen, ScreenRight, ScreenUp };
+        // added 2026-11-28: the upgrade bay, the thruster glow, the hand markers (each optional: missing = as before)
+        public const string UpgradesLid = "VB_UpgradesLid";         // the hinged door over the module bay (pivot on its hinge)
+        public const string UpgradeModulePrefix = "VB_UpgradeModule";   // + 1..4: the module model shown in socket N while SeamothModuleN holds a module
+        public const string ThrusterGlowL = "VB_ThrusterGlowL";     // the glowing faces of each thruster, children of VB_ThrusterL/R
+        public const string ThrusterGlowR = "VB_ThrusterGlowR";
+        public const string HandL = "VB_HandL";                     // centre of each grip where the palm closes, children of VB_StickL/R
+        public const string HandR = "VB_HandR";
+
+        public static readonly string[] OptionalParts =
+        {
+            ModuleStorageL, ModuleStorageR, Torpedo, Screen, ScreenRight, ScreenUp,
+            UpgradesLid, UpgradeModulePrefix + "1", UpgradeModulePrefix + "2", UpgradeModulePrefix + "3", UpgradeModulePrefix + "4",
+            ThrusterGlowL, ThrusterGlowR, HandL, HandR,
+        };
     }
 }

@@ -333,8 +333,8 @@ namespace AD3D_VehicleSolution.Items
             }
 
             // ---------------------------------------------------------- hands and sticks
-            bool stickLFollows = PlaceHand(handL, P(S.StickL), "left", root, seatDelta, followSeat);
-            bool stickRFollows = PlaceHand(handR, P(S.StickR), "right", root, seatDelta, followSeat);
+            bool stickLFollows = PlaceHand(handL, P(S.StickL), P(S.HandL), S.HandOffsetL, "left", root, seatDelta, followSeat);
+            bool stickRFollows = PlaceHand(handR, P(S.StickR), P(S.HandR), S.HandOffsetR, "right", root, seatDelta, followSeat);
 
             if (screen != null)
             {
@@ -363,6 +363,19 @@ namespace AD3D_VehicleSolution.Items
             }
             else
                 Warn("Vehicle.upgradesInput is not set");
+
+            // ---------------------------------------------------------- upgrade bay: our lid and module models to the game
+            if (seamoth.upgradesInput != null)
+            {
+                try
+                {
+                    SetUpUpgradeBay(seamoth.upgradesInput, root, model, P);
+                }
+                catch (System.Exception e)
+                {
+                    Warn($"upgrade bay: setting up the lid and module models failed ({e.GetType().Name}: {e.Message}); the Seamoth's (hidden) ones stay in use");
+                }
+            }
 
             var powerCellTargets = 0;
             foreach (var ght in rootGo.GetComponentsInChildren<GenericHandTarget>(true))
@@ -659,7 +672,7 @@ namespace AD3D_VehicleSolution.Items
 
         // Places one hand IK plug (Vehicle.leftHandPlug/rightHandPlug, given to ArmsController.SetWorldIKTarget while
         // piloting). Returns true when our stick was moved to the Seamoth's stick place and so follows the seat.
-        private static bool PlaceHand(HandSnapshot hand, Transform ourStick, string side, Transform root, Vector3 seatDelta, List<Transform> followSeat)
+        private static bool PlaceHand(HandSnapshot hand, Transform ourStick, Transform marker, Vector3 nudge, string side, Transform root, Vector3 seatDelta, List<Transform> followSeat)
         {
             var plug = hand.Plug;
             if (plug == null)
@@ -670,6 +683,16 @@ namespace AD3D_VehicleSolution.Items
             var plugNew = hand.PlugPos + seatDelta;   // the same place relative to the pilot as in the Seamoth
             var seamothStick = hand.SeamothStick;
             Detail($"{side} hand plug {Geometry.Path(plug, root)} was at {Geometry.V(hand.PlugPos)}; Seamoth stick: {(seamothStick != null ? Geometry.Path(seamothStick, root) + " at " + Geometry.V(hand.StickPos) : "(not identified)")}");
+            // how the Seamoth's hand is turned (the arm IK gives the hand bone the plug's rotation): for VB_HandL/R's axes
+            var r = hand.PlugRot;
+            var stickNote = "";
+            if (seamothStick != null)
+            {
+                var stickRot = Quaternion.Inverse(root.rotation) * seamothStick.rotation;
+                var inStick = Quaternion.Inverse(stickRot) * r;
+                stickNote = $"; relative to the Seamoth's stick: rotation {Geometry.V(inStick.eulerAngles)}, offset {Geometry.V(Quaternion.Inverse(stickRot) * (hand.PlugPos - hand.StickPos))} (stick axes)";
+            }
+            Log($"{side} hand plug in the Seamoth (vehicle space x right, y up, z forward): at {Geometry.V(hand.PlugPos)}, rotation {Geometry.V(r.eulerAngles)}: its x axis points {Geometry.V(r * Vector3.right)}, y {Geometry.V(r * Vector3.up)}, z {Geometry.V(r * Vector3.forward)}{stickNote}");
 
             // first the plug's own pose, absolute, whatever its parent did when the seat moved
             plug.position = root.TransformPoint(plugNew);
@@ -677,11 +700,13 @@ namespace AD3D_VehicleSolution.Items
 
             if (ourStick == null)
             {
+                plug.position += root.TransformVector(nudge);
                 followSeat.Add(plug);
                 Warn($"no VB_Stick for the {side} hand: the hand holds where the Seamoth's stick would be, relative to the pilot");
                 return false;
             }
 
+            var moved = false;
             if (S.MoveSticksToSeamothGrip && seamothStick != null)
             {
                 var target = hand.StickPos + seatDelta;
@@ -689,15 +714,41 @@ namespace AD3D_VehicleSolution.Items
                 if (move.magnitude <= S.MaxStickMove)
                 {
                     ourStick.position = root.TransformPoint(target);
-                    plug.SetParent(ourStick, true);
                     followSeat.Add(ourStick);
-                    Log($"{side} stick moved by {Geometry.V(move)} to the Seamoth's stick place; the hand holds it there");
-                    return true;
+                    moved = true;
+                    Log($"{side} stick moved by {Geometry.V(move)} to the Seamoth's stick place");
                 }
-                Warn($"{side} stick would move {move.magnitude:0.00} m (more than {S.MaxStickMove} m): left where the artist put it, the hand goes to it");
+                else
+                    Warn($"{side} stick would move {move.magnitude:0.00} m (more than {S.MaxStickMove} m): left where the artist put it, the hand goes to it");
             }
             else if (S.MoveSticksToSeamothGrip)
-                Warn($"the Seamoth's {side} stick was not identified: VB_Stick stays where the artist put it, the hand goes to it");
+                // the normal case for this model: its sticks are where the artist put them
+                Log($"the Seamoth's {side} stick was not identified by name: VB_Stick stays where the artist put it, the hand goes to it");
+
+            if (marker != null)
+            {
+                // the hand goes to VB_HandL/R (a child of the stick, so it tilts with it)
+                if (!marker.IsChildOf(ourStick))
+                    Warn($"{marker.name} is not under {ourStick.name}: the hand goes there but does not tilt with the stick");
+                plug.position = marker.position + root.TransformVector(nudge);
+                var useMarkerRotation = S.HandUseMarkerRotation;   // a setting
+                if (useMarkerRotation)
+                    plug.rotation = marker.rotation * Quaternion.Euler(S.HandRotationOffset);
+                plug.SetParent(marker, true);
+                var markerRot = Quaternion.Inverse(root.rotation) * marker.rotation;
+                Log($"{side} hand goes to {marker.name} at {Geometry.V(root.InverseTransformPoint(marker.position))}{(nudge != Vector3.zero ? $" nudged by {Geometry.V(nudge)}" : "")}: plug at {Geometry.V(root.InverseTransformPoint(plug.position))}, "
+                    + $"rotation {Geometry.V((Quaternion.Inverse(root.rotation) * plug.rotation).eulerAngles)} ({(useMarkerRotation ? $"the marker's x {Geometry.V(S.HandRotationOffset)}" : "the Seamoth's; the marker's own is " + Geometry.V(markerRot.eulerAngles))}) "
+                    + $"(it was {Geometry.V(plugNew - root.InverseTransformPoint(marker.position))} from the Seamoth's hold relative to the pilot)");
+                return moved;
+            }
+
+            if (moved)
+            {
+                plug.position += root.TransformVector(nudge);
+                plug.SetParent(ourStick, true);
+                Log($"{side} hand holds the moved stick at {Geometry.V(root.InverseTransformPoint(plug.position))}");
+                return true;
+            }
 
             // the hand goes to our stick's grip
             var grip = root.InverseTransformPoint(ourStick.position) + Vector3.up * 0.15f;
@@ -706,10 +757,107 @@ namespace AD3D_VehicleSolution.Items
                 var bottom = Mathf.Min(b.min.y, root.InverseTransformPoint(ourStick.position).y);
                 grip = new Vector3(b.center.x, Mathf.Lerp(bottom, b.max.y, S.GripHeightFraction), b.center.z);
             }
-            plug.position = root.TransformPoint(grip + Vector3.back * S.HandBehindGrip + Vector3.up * S.HandAboveGrip);
+            plug.position = root.TransformPoint(grip + Vector3.back * S.HandBehindGrip + Vector3.up * S.HandAboveGrip + nudge);
             plug.SetParent(ourStick, true);
-            Log($"{side} hand goes to VB_Stick's grip at {Geometry.V(grip)} (it was {Geometry.V(plugNew - grip)} from the Seamoth's hold relative to the pilot)");
+            Log($"{side} hand goes to VB_Stick's grip at {Geometry.V(grip)}, plug at {Geometry.V(root.InverseTransformPoint(plug.position))}{(nudge != Vector3.zero ? $" (nudged by {Geometry.V(nudge)})" : "")} (no {(side == "left" ? S.HandL : S.HandR)}; it was {Geometry.V(plugNew - grip)} from the Seamoth's hold relative to the pilot)");
             return false;
+        }
+
+        // The Seamoth's VehicleUpgradeConsoleInput already swings its flap (Update: flap.localRotation = Lerp(
+        // Euler(anglesClosed), Euler(anglesOpened), t) while its sequence runs: open from the console's click and while
+        // docked in a moonpool, closed when the PDA closes, undocked or in a Cyclops) and shows slots[i].model while slot
+        // slots[i].id holds a module (UpdateVisuals, on Awake, when Vehicle.Awake hands it the Equipment, and on every
+        // equip/unequip). So our lid becomes its flap and our module objects its slot models; nothing of ours runs.
+        // Other readers: Vehicle.docked -> SetDocked; CyclopsVehicleStorageTerminalManager reads slots.Length and each
+        // slots[i].id (both kept). Missing parts keep the Seamoth's (hidden) flap or slot model.
+        private static void SetUpUpgradeBay(VehicleUpgradeConsoleInput console, Transform root, Transform model, System.Func<string, Transform> P)
+        {
+            // ----- the lid
+            var lid = P(S.UpgradesLid);
+            Vector3 closed = Vector3.zero, opened = Vector3.zero;
+            var lidOk = false;
+            if (lid == null)
+                Log($"upgrade bay: no {S.UpgradesLid}: the Seamoth's (hidden) flap keeps swinging, nothing shows");
+            else
+            {
+                var hullCentre = Geometry.MeshBounds(model, root, out var mb) ? mb.center : Vector3.zero;
+                var pivot = root.InverseTransformPoint(lid.position);
+                var middle = Geometry.MeshBounds(lid, root, out var lb) ? lb.center : pivot;
+                var arm = middle - pivot;
+                var axis = S.UpgradesLidAxis.normalized;
+                // of the two senses about the set axis, the one that carries the lid's middle up and out
+                float Score(float sign)
+                {
+                    var swung = pivot + Quaternion.AngleAxis(sign * S.UpgradesLidOpenAngle, axis) * arm;
+                    return (swung.y - middle.y) + ((swung - hullCentre).magnitude - (middle - hullCentre).magnitude);
+                }
+                var sign = Score(1f) >= Score(-1f) ? 1f : -1f;
+                var angle = sign * S.UpgradesLidOpenAngle;
+                var swungMiddle = pivot + Quaternion.AngleAxis(angle, axis) * arm;
+                // the game sets the flap's LOCAL rotation: turn the vehicle-space hinge rotation into the lid's parent's space
+                var vehicleDelta = Quaternion.AngleAxis(angle, axis);
+                var worldDelta = root.rotation * vehicleDelta * Quaternion.Inverse(root.rotation);
+                var parentRot = lid.parent != null ? lid.parent.rotation : Quaternion.identity;
+                var openLocal = Quaternion.Inverse(parentRot) * worldDelta * parentRot * lid.localRotation;
+                closed = lid.localRotation.eulerAngles;
+                opened = openLocal.eulerAngles;
+                // Quaternion.Lerp between the two Euler rotations: keep them in the same hemisphere so the lid swings the
+                // short way (adding 360 to one angle flips the quaternion's sign, not the rotation)
+                if (Quaternion.Dot(Quaternion.Euler(closed), Quaternion.Euler(opened)) < 0f)
+                    opened.x += 360f;
+                var free = Hinge.Make(root, lid, S.UpgradesLidOpenAngle, 1f, 1f, hullCentre).Choice;   // reads only
+                Log($"upgrade bay: {S.UpgradesLid} at {Geometry.V(pivot)} (its middle {Geometry.V(middle)}) opens {angle:+0;-0} deg about the vehicle's {Geometry.V(axis)} axis: middle goes to {Geometry.V(swungMiddle)} "
+                    + $"(rises {swungMiddle.y - middle.y:0.00} m, moves out {(swungMiddle - hullCentre).magnitude - (middle - hullCentre).magnitude:0.00} m); local angles closed {Geometry.V(closed)} -> opened {Geometry.V(opened)}; "
+                    + $"a free search over all axes would pick: {free}; the Seamoth's flap {(console.flap != null ? Geometry.Path(console.flap, root) : "(none)")} used {Geometry.V(console.anglesClosed)} -> {Geometry.V(console.anglesOpened)}, open {console.timeOpen} s, close {console.timeClose} s");
+                if (lid.GetComponentInChildren<Collider>(true) != null)
+                    Detail($"upgrade bay: {S.UpgradesLid} has a collider; it swings with the lid");
+                lidOk = true;
+            }
+
+            // ----- the module models, by slot id (not by array index)
+            var slots = console.slots ?? new VehicleUpgradeConsoleInput.Slot[0];
+            var newModels = new GameObject[slots.Length];
+            var lines = new List<string>();
+            var ours = 0;
+            for (var i = 0; i < slots.Length; i++)
+            {
+                var id = slots[i].id ?? "";
+                var old = slots[i].model;
+                var oldNote = old != null ? $"{Geometry.Path(old.transform, root)} at {Geometry.V(root.InverseTransformPoint(old.transform.position))}" : "(none)";
+                newModels[i] = old;
+                Transform mine = null;
+                if (id.StartsWith(S.UpgradeSlotIdPrefix, System.StringComparison.Ordinal))
+                    mine = P(S.UpgradeModulePrefix + id.Substring(S.UpgradeSlotIdPrefix.Length));
+                if (mine != null)
+                {
+                    newModels[i] = mine.gameObject;
+                    ours++;
+                    lines.Add($"[{i}] {id}: {mine.name} at {Geometry.V(root.InverseTransformPoint(mine.position))} (was {oldNote})");
+                }
+                else
+                    lines.Add($"[{i}] {id}: kept {oldNote} (no {S.UpgradeModulePrefix}{(id.StartsWith(S.UpgradeSlotIdPrefix, System.StringComparison.Ordinal) ? id.Substring(S.UpgradeSlotIdPrefix.Length) : "?")})");
+            }
+
+            // ----- hand over (all at once, after everything above worked)
+            if (lidOk)
+            {
+                console.flap = lid;
+                console.anglesClosed = closed;
+                console.anglesOpened = opened;
+            }
+            for (var i = 0; i < slots.Length; i++)
+            {
+                var old = slots[i].model;
+                if (newModels[i] == old)
+                    continue;
+                // the Seamoth's own model is no longer the game's to switch: off for good (its renderers are hidden anyway)
+                if (old != null)
+                    old.SetActive(false);
+                slots[i].model = newModels[i];
+                newModels[i].SetActive(false);   // the console's UpdateVisuals switches it on while the slot holds a module
+            }
+            console.slots = slots;
+            Log($"upgrade bay: {ours} of {slots.Length} slot models are ours: {string.Join("; ", lines)}");
         }
 
         private static void MoveLights(SeaMoth seamoth, Transform root, Transform left, Transform right, List<Transform> pins)
