@@ -26,19 +26,19 @@ namespace AD3D_HabitatSolution.Data
         // to every finished doorway (Items/ModularBase/MembraneLook.cs). The look only: the doorways work the same.
         [Choice("Door membrane look", "Current", "Water surface", "Energy membrane",
             Tooltip = "Pilot: how the membrane of the Bubble Doors and Dock Membranes looks. Current: the tinted film. Water surface: the moonpool's water. Energy membrane: a glowing force field. Applies at once.")]
-        public MembraneLookChoice DoorMembraneLook { get; set; } = MembraneLookChoice.Current;
+        public MembraneLookChoice DoorMembraneLook { get; set; } = MembraneLookChoice.EnergyMembrane;   // the user's choice in game, 2026-11-28
 
         [Choice("Energy membrane source (test)", "Cyclops shield", "Precursor force field",
             Tooltip = "Temporary test option: which of the game's materials the Energy membrane is made from. Applies at once.")]
-        public MembraneEnergySource DoorMembraneEnergySource { get; set; } = MembraneEnergySource.CyclopsShield;
+        public MembraneEnergySource DoorMembraneEnergySource { get; set; } = MembraneEnergySource.PrecursorField;
 
         [Choice("Energy membrane distortion (test)", "Off", "Shockwave refraction", "Ghost trail refraction",
             Tooltip = "Temporary test option: a second layer on the Energy membrane that bends what is behind it, from one of the game's refraction effects. Applies at once.")]
-        public MembraneDistortion DoorMembraneDistortion { get; set; } = MembraneDistortion.Shockwave;
+        public MembraneDistortion DoorMembraneDistortion { get; set; } = MembraneDistortion.Off;
 
-        [Slider("Door membrane pattern tiling (test)", 0.25f, 20f, DefaultValue = 1f, Step = 0.25f, Format = "{0:0.00}",
+        [Slider("Door membrane pattern tiling (test)", 0.25f, 20f, DefaultValue = 2.5f, Step = 0.25f, Format = "{0:0.00}",
             Tooltip = "Temporary test option: how many times the borrowed materials' patterns repeat across the doorway (1 = as the game's material has it). Applies at once.")]
-        public float DoorMembraneTiling { get; set; } = 1f;
+        public float DoorMembraneTiling { get; set; } = 2.5f;
 #endif
     }
 
