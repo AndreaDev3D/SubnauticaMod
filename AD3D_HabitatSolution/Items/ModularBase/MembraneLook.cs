@@ -71,6 +71,9 @@ namespace AD3D_HabitatSolution.ModularBase
         private static float _tiling = 1f;
         private static float _reportAt = -1f;
         private static int _applied, _appliedRenderers;
+        // the LightmappedPrefabs the Cyclops shield copy was taken under: a new one (quit to the main menu and load
+        // again) means the Cyclops scene, whose textures the copy points at, was torn down
+        private static LightmappedPrefabs _lightmapped;
 
         public static MembraneLookChoice Chosen => _look;
 
@@ -134,6 +137,12 @@ namespace AD3D_HabitatSolution.ModularBase
             var source = config != null ? config.DoorMembraneEnergySource : MembraneEnergySource.CyclopsShield;
             var distortion = config != null ? config.DoorMembraneDistortion : MembraneDistortion.Shockwave;
             float tiling = config != null ? Mathf.Clamp(config.DoorMembraneTiling, 0.05f, 100f) : 1f;
+            var lightmapped = LightmappedPrefabs.main;
+            if (lightmapped != _lightmapped)   // (Unity's comparison: the old one destroyed on quit counts as null)
+            {
+                _lightmapped = lightmapped;
+                ResetShield();
+            }
             if (!_configRead || look != _look || source != _source || distortion != _distortion)
             {
                 bool first = !_configRead;
@@ -173,6 +182,26 @@ namespace AD3D_HabitatSolution.ModularBase
             }
         }
 
+        // a new LightmappedPrefabs: the Cyclops shield copy (found or failed) is forgotten and looked for again when
+        // the Energy membrane needs it (a search still running is left to finish)
+        private static void ResetShield()
+        {
+            if (Shield.State != State.Ready && Shield.State != State.Failed)
+                return;
+            ModularBaseSystem.Log($"membrane look: the game's lightmapped prefabs are new (a new game session): the Cyclops shield copy ({Shield.State}) is dropped and looked for again when needed");
+            if (Shield.Material != null)
+                UnityEngine.Object.Destroy(Shield.Material);
+            Shield.Material = null;
+            Shield.From = null;
+            Shield.Scroll = null;
+            Shield.Textures = new string[0];
+            Shield.Scales = new Vector2[0];
+            Shield.State = State.NotStarted;
+            if (_configRead)
+                StartNeeded();
+            Changed();
+        }
+
         private static void Changed()
         {
             Version++;
@@ -209,22 +238,6 @@ namespace AD3D_HabitatSolution.ModularBase
                 _appliedRenderers++;
             }
             _applied++;
-        }
-
-        // does every renderer still show what it should (something else may have set its materials: the builder's
-        // deconstruction restores what it stored)? sharedMaterial: no allocation
-        public static bool Matches(Renderer[] renderers, Material[][] own)
-        {
-            var primary = Primary;
-            for (int i = 0; i < renderers.Length; i++)
-            {
-                var r = renderers[i];
-                if (r == null || own[i] == null || own[i].Length == 0)
-                    continue;
-                if (r.sharedMaterial != (primary != null ? primary : own[i][0]))
-                    return false;
-            }
-            return true;
         }
 
         // ---------------------------------------------------------------- finding the game's materials

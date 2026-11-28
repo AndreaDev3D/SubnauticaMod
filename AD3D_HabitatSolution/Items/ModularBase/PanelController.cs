@@ -182,7 +182,7 @@ namespace AD3D_HabitatSolution.ModularBase
         public void OnConstructedChanged(bool constructed)
         {
             _stateSeen = true;   // Builder.TryPlace and Constructable.OnProtoDeserialize call SetState after the pose is set
-            _lookVersion = -1;   // the builder may have put back the materials it stored: the look is applied again
+            _lookVersion = -1;   // the look is applied again on every state change (cheap; the builder's material swaps touch only its ghost copy)
             try
             {
                 ModularBaseSystem.Log($"{Name} {Id}: {(constructed ? "FINISHED" : "unfinished")} (module {(Module != null ? Module.Id : "?")}, side {Side})");
@@ -405,11 +405,6 @@ namespace AD3D_HabitatSolution.ModularBase
                 if (Time.time >= _nextSecond)
                 {
                     _nextSecond = Time.time + 1f;
-                    if (IsDoorway && _membraneRenderers != null && _lookVersion == MembraneLook.Version && !MembraneLook.Matches(_membraneRenderers, _ownMaterials))
-                    {
-                        ModularBaseSystem.WarnLimited("panel.look.reset", $"{Name} {Id}: its membrane's materials were changed from outside: the look '{MembraneLook.LookName(MembraneLook.Chosen)}' is applied again");
-                        _lookVersion = -1;
-                    }
                     if (!PoseIsReal)
                         return;
                     if (Module == null || transform.parent != Module.transform)
@@ -484,7 +479,14 @@ namespace AD3D_HabitatSolution.ModularBase
             if (_lookVersion == MembraneLook.Version || !CollectMembrane())
                 return;
             _lookVersion = MembraneLook.Version;
-            MembraneLook.Apply(_membraneRenderers, _ownMaterials);
+            try
+            {
+                MembraneLook.Apply(_membraneRenderers, _ownMaterials);
+            }
+            catch (Exception ex)
+            {
+                ModularBaseSystem.WarnLimited("membrane.look.apply", $"membrane look: applying to {Name} {Id} failed: {ex}");
+            }
         }
 
         private void Pulse()
