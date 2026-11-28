@@ -25,5 +25,13 @@ namespace AD3D_VehicleSolution.Data
         [Slider("Dugong hull gloss", BelugaSettings.HullGlossMin, BelugaSettings.MaxShininess, DefaultValue = BelugaSettings.HullGlossDefault, Step = 0.05f, Format = "{0:F2}",
             Tooltip = "How sharp the Dugong's highlights and reflections are (MarmosetUBER _Shininess). Applies at once to every Dugong.")]
         public float HullGloss { get; set; } = BelugaSettings.HullGlossDefault;
+
+        [Slider("Dugong hands forward/back", -BelugaSettings.HandSliderRange, BelugaSettings.HandSliderRange, DefaultValue = 0f, Step = BelugaSettings.HandSliderStep, Format = "{0:F3}",
+            Tooltip = "Moves both of the pilot's hands on the sticks, in metres: + forward, - back (the elbows rise as the hands move back). On top of the built-in hold. Applies at once to every Dugong.")]
+        public float HandsForward { get; set; } = 0f;
+
+        [Slider("Dugong hands up/down", -BelugaSettings.HandSliderRange, BelugaSettings.HandSliderRange, DefaultValue = 0f, Step = BelugaSettings.HandSliderStep, Format = "{0:F3}",
+            Tooltip = "Moves both of the pilot's hands on the sticks, in metres: + up, - down. On top of the built-in hold. Applies at once to every Dugong.")]
+        public float HandsUp { get; set; } = 0f;
     }
 }

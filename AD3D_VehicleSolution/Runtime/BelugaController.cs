@@ -91,6 +91,8 @@ namespace AD3D_VehicleSolution.Runtime
             UiArtReport.Beacon();              // once per session: the Seamoth's beacon sprite, for the Dugong's art
             SetUpParts();
             ShineTick();
+            SetUpHands();   // before the sticks first move
+            HandsTick();
             try
             {
                 BelugaDashboard.Attach(this);   // made on each instance, never on the prefab
@@ -217,16 +219,47 @@ namespace AD3D_VehicleSolution.Runtime
             }
         }
 
+        // A live option's value, logged once it has rested `settle` seconds after a change (one line per settled
+        // change for all Dugongs, whichever Dugong's frame sees it first), so dragging a slider does not flood the log
+        private class SettleLog
+        {
+            private Vector2 _seen = new Vector2(float.NaN, float.NaN);
+            private float _changedAt;
+            private bool _pending;
+            private int _frame = -1;
+
+            public bool Tick(Vector2 now, float settle)
+            {
+                if (_frame == Time.frameCount)
+                    return false;
+                _frame = Time.frameCount;
+                if (now != _seen)
+                {
+                    _pending = !float.IsNaN(_seen.x);   // not for the first value
+                    _seen = now;
+                    _changedAt = Time.unscaledTime;     // the options menu pauses the game
+                    return false;
+                }
+                if (!_pending || Time.unscaledTime - _changedAt < settle)
+                    return false;
+                _pending = false;
+                return true;
+            }
+        }
+
+        private static void Settled(string line)
+        {
+            line += $", on {FindObjectsOfType<BelugaController>().Length} Dugong(s)";
+            Plugin.Logger.LogInfo("Dugong: " + line);
+            BelugaDiagnostics.Append(line);
+        }
+
         private Vector2 _shine = new Vector2(float.NaN, float.NaN);   // the _SpecInt / _Shininess this Dugong's hull has
         private static bool _shineBroken;
-        private static Vector2 _shineSeen = new Vector2(float.NaN, float.NaN);
-        private static float _shineChangedAt;
-        private static bool _shineLogPending;
-        private static int _shineFrame = -1;
+        private static readonly SettleLog ShineSettle = new SettleLog();
 
         // The options' "Dugong hull shine" / "Dugong hull gloss" sliders, live: a Dugong whose hull does not have the
-        // sliders' values gets them (two float compares a frame otherwise). The change is logged once the sliders have
-        // rested HullSliderSettle seconds, so dragging one does not flood the log.
+        // sliders' values gets them (two float compares a frame otherwise). Logged once the sliders rest HullSliderSettle s.
         private void ShineTick()
         {
             if (_shineBroken)
@@ -243,29 +276,74 @@ namespace AD3D_VehicleSolution.Runtime
                     if (first)
                         Once("shinestart", $"hull shine {shine:0.00} (_SpecInt), gloss {gloss:0.00} (_Shininess) from the options' sliders, on {count} hull material(s)");
                 }
-
-                if (_shineFrame == Time.frameCount)
-                    return;   // the settle log is for all Dugongs: once a frame
-                _shineFrame = Time.frameCount;
-                if (now != _shineSeen)
-                {
-                    _shineLogPending = !float.IsNaN(_shineSeen.x);
-                    _shineSeen = now;
-                    _shineChangedAt = Time.unscaledTime;   // the options menu pauses the game
-                }
-                else if (_shineLogPending && Time.unscaledTime - _shineChangedAt >= S.HullSliderSettle)
-                {
-                    _shineLogPending = false;
-                    var dugongs = FindObjectsOfType<BelugaController>().Length;
-                    var line = $"hull shine {shine:0.00} (_SpecInt), gloss {gloss:0.00} (_Shininess) from the options' sliders, on {dugongs} Dugong(s)";
-                    Plugin.Logger.LogInfo("Dugong: " + line);
-                    BelugaDiagnostics.Append(line);
-                }
+                if (ShineSettle.Tick(now, S.HullSliderSettle))
+                    Settled($"hull shine {shine:0.00} (_SpecInt), gloss {gloss:0.00} (_Shininess) from the options' sliders");
             }
             catch (System.Exception e)
             {
                 _shineBroken = true;
                 Once("shinefail", $"hull shine sliders stopped ({e.GetType().Name}: {e.Message}); the hull keeps what it has now", true);
+            }
+        }
+
+        // The options' "Dugong hands forward/back" / "Dugong hands up/down" sliders, live, both hands together, on top
+        // of HandOffsetL/R (set at conversion). The hand plugs are the arm IK's targets for the hand bones; each is
+        // moved by the change since the last frame along the vehicle's forward / up axes as they were at rest in the
+        // plug's parent (VB_HandL/R), so the offset tilts with the stick and adds to anything else that moved the plug.
+        private Transform _plugL, _plugR;
+        private Vector3 _plugLForward, _plugLUp, _plugRForward, _plugRUp;
+        private Vector2 _hands;                  // (forward, up) metres applied to this Dugong's plugs
+        private bool _handsReady;
+        private static bool _handsBroken;
+        private static readonly SettleLog HandsSettle = new SettleLog();
+
+        private void SetUpHands()
+        {
+            _plugL = seamoth.leftHandPlug;
+            _plugR = seamoth.rightHandPlug;
+            RestAxes(_plugL, out _plugLForward, out _plugLUp);
+            RestAxes(_plugR, out _plugRForward, out _plugRUp);
+            _handsReady = true;
+        }
+
+        // 1 m along the vehicle's forward and up, in the plug's parent space (called at Start, sticks at rest)
+        private void RestAxes(Transform plug, out Vector3 forward, out Vector3 up)
+        {
+            forward = transform.TransformVector(Vector3.forward);
+            up = transform.TransformVector(Vector3.up);
+            var parent = plug != null ? plug.parent : null;
+            if (parent == null)
+                return;
+            forward = parent.InverseTransformVector(forward);
+            up = parent.InverseTransformVector(up);
+        }
+
+        private void HandsTick()
+        {
+            if (_handsBroken || !_handsReady)
+                return;
+            try
+            {
+                var config = Plugin.ModConfig;
+                var range = S.HandSliderRange;
+                var now = new Vector2(Mathf.Clamp(config != null ? config.HandsForward : 0f, -range, range),
+                                      Mathf.Clamp(config != null ? config.HandsUp : 0f, -range, range));
+                if (now != _hands)
+                {
+                    var change = now - _hands;
+                    _hands = now;
+                    if (_plugL != null)
+                        _plugL.localPosition += _plugLForward * change.x + _plugLUp * change.y;
+                    if (_plugR != null)
+                        _plugR.localPosition += _plugRForward * change.x + _plugRUp * change.y;
+                }
+                if (HandsSettle.Tick(now, S.HandSliderSettle))
+                    Settled($"hands forward {now.x:+0.000;-0.000;0} m, up {now.y:+0.000;-0.000;0} m from the options' sliders (on top of HandOffsetL {Geometry.V(S.HandOffsetL)} / HandOffsetR {Geometry.V(S.HandOffsetR)})");
+            }
+            catch (System.Exception e)
+            {
+                _handsBroken = true;
+                Once("handsfail", $"hand sliders stopped ({e.GetType().Name}: {e.Message}); the hands keep where they are now", true);
             }
         }
 
@@ -276,6 +354,7 @@ namespace AD3D_VehicleSolution.Runtime
             Subscribe();
             LightmapTick();
             ShineTick();
+            HandsTick();
             var player = Player.main;
             var piloting = player != null && seamoth.GetPilotingMode();
             var powered = seamoth.IsPowered();

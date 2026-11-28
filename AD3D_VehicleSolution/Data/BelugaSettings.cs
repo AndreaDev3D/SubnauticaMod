@@ -73,15 +73,22 @@ namespace AD3D_VehicleSolution.Data
         // rotation x HandRotationOffset, for when the marker's axes are made to match the Seamoth plug's (logged).
         public const bool HandUseMarkerRotation = false;
         public static readonly Vector3 HandRotationOffset = Vector3.zero;   // degrees, local to the marker
-        // A nudge for each hand plug, vehicle space metres (x right, y up, z forward), on top of the marker or the grip
-        public static readonly Vector3 HandOffsetL = Vector3.zero;
-        public static readonly Vector3 HandOffsetR = Vector3.zero;
+        // A nudge for each hand plug, vehicle space metres (x right, y up, z forward), on top of the marker or the grip.
+        // The plug is the arm IK's target for the hand BONE (the wrist), so this is where the bone lands relative to
+        // VB_HandL/R (the grip centre): the modeller's values from the game's old pose (2026-11-28), the bone 6 cm behind,
+        // 1.8 cm above and 1.5 cm outboard of the grip. Fixed in vehicle space at rest, then tilting with the stick.
+        public static readonly Vector3 HandOffsetL = new Vector3(-0.015f, 0.018f, -0.06f);
+        public static readonly Vector3 HandOffsetR = new Vector3(0.015f, 0.018f, -0.06f);
+        // The options' sliders "Dugong hands forward/back" / "Dugong hands up/down" (both hands, live, on top of the
+        // offsets above; the elbow rises about 2.5 mm per mm the hand moves back): range +-HandSliderRange metres
+        public const float HandSliderRange = 0.08f, HandSliderStep = 0.005f;
+        public const float HandSliderSettle = 1f;                    // seconds a slider must rest before its value is logged
 
         // ------------------------------------------------------------------ upgrade bay (VB_UpgradesLid, VB_UpgradeModule1..4)
         // Handed to the Seamoth's own VehicleUpgradeConsoleInput: the lid as its flap (the game swings it as for a
         // Seamoth: open while the PDA is open from the console and while docked in a moonpool), the module objects as its
         // slot models (the game shows each while its slot holds something).
-        public const float UpgradesLidOpenAngle = 100f;              // degrees; the sign is found from the model (opens up and out)
+        public const float UpgradesLidOpenAngle = 128f;              // degrees (was 100; the lid is collision-checked at 128); the sign is found from the model (opens up and out)
         public static readonly Vector3 UpgradesLidAxis = Vector3.forward;   // vehicle space: the hinge runs fore and aft (Blender Y)
         public const string UpgradeSlotIdPrefix = "SeamothModule";   // VB_UpgradeModuleN shows SeamothModuleN
 
