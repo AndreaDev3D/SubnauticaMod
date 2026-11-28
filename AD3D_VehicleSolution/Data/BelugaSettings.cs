@@ -115,10 +115,14 @@ namespace AD3D_VehicleSolution.Data
         public const float FresnelMultiplier = 1f;                   // x the Seamoth's _Fresnel (extra reflection at grazing angles)
         // How much of the difference between the two specular maps is made up in the numbers: 0 = the Seamoth's numbers
         // as they are, 1 = _SpecInt scaled by (Seamoth map RGB / ours) and _Shininess by the gloss ratio of the alphas.
+        // Both maps are measured as the shader samples them (read back linear), so their sRGB flags do not matter.
         public const float SpecMapCompensation = 1f;
         public const float MaxSpecMapCompensation = 3f;              // neither ratio goes beyond this (or under 1/this)
+        public const float MaxSpecInt = 4f;                          // absolute ceiling on our _SpecInt, whatever the ratio
         public const float MaxShininess = 8f;                        // MarmosetUBER's useful range ends about here
-        public const bool CopySeamothSpecKeywords = true;            // specular/gloss/fresnel keywords the Seamoth has and ours lacks
+        // Copy the specular/gloss/fresnel keywords the Seamoth has and ours lacks. Off: they are only logged
+        // ("keywords only the Seamoth hull has"), to whitelist from a first run's report.
+        public const bool CopySeamothSpecKeywords = false;
 
         // ------------------------------------------------------------------ the model's contract
         public const string ColliderChild = "Collider";              // child 1 of the bundle prefab

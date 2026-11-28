@@ -1,12 +1,13 @@
 #if SN
 using UnityEngine;
+using UnityEngine.Experimental.Rendering;
 
 namespace AD3D_VehicleSolution.Runtime
 {
     // Averages of a texture (or a part of it) read back from the GPU, for the diagnostics: the game's textures are not
     // readable from the CPU, so the region is blitted into a temporary RenderTexture (at most 1024 px a side, halving
     // so each step is a plain 2x2 average) and read from there. The same path is used for the game's textures and
-    // ours, so their numbers compare. Values are 0..255 as stored (an sRGB texture reads back as it is in the file).
+    // ours, so their numbers compare. Values are 0..255; see Read's linear option for what colour space they are in.
     public static class TextureProbe
     {
         public struct Result
@@ -29,8 +30,28 @@ namespace AD3D_VehicleSolution.Runtime
                       + (saturation < 0.08f && meanOpaque.r > 200 && meanOpaque.g > 200 && meanOpaque.b > 200 ? " -> white art (the game colours it)" : " -> coloured art");
         }
 
-        // pixelRect: the part to read in the texture's own pixels (bottom-left origin); null = all of it
-        public static Result Read(Texture texture, Rect? pixelRect = null)
+        // Whether the texture is stored as sRGB (sampled through a gamma-to-linear conversion in Linear colour space)
+        public static string Srgb(Texture texture)
+        {
+            if (texture == null)
+                return "-";
+            try
+            {
+                var format = texture.graphicsFormat;
+                return $"{format} ({(GraphicsFormatUtility.IsSRGBFormat(format) ? "sRGB" : "linear")})";
+            }
+            catch (System.Exception e)
+            {
+                return "? (" + e.GetType().Name + ")";
+            }
+        }
+
+        // pixelRect: the part to read in the texture's own pixels (bottom-left origin); null = all of it.
+        // linear: read into a linear RenderTexture, so the numbers are what a shader samples (in Linear colour space an
+        // sRGB texture comes back converted to linear, a linear one as stored), whatever each texture's sRGB flag. The
+        // default (false) gives an sRGB texture back as stored in the file and a linear one gamma-brightened. In Gamma
+        // colour space nothing is converted either way.
+        public static Result Read(Texture texture, Rect? pixelRect = null, bool linear = false)
         {
             var result = new Result();
             if (texture == null)
@@ -55,7 +76,7 @@ namespace AD3D_VehicleSolution.Runtime
             }
 
             var previous = RenderTexture.active;
-            var rt = RenderTexture.GetTemporary(tw, th, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Default);
+            var rt = RenderTexture.GetTemporary(tw, th, 0, RenderTextureFormat.ARGB32, linear ? RenderTextureReadWrite.Linear : RenderTextureReadWrite.Default);
             Texture2D read = null;
             try
             {

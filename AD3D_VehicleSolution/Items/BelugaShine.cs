@@ -41,7 +41,7 @@ namespace AD3D_VehicleSolution.Items
                 $"_SpecInt {N(specInt)} _Shininess {N(shininess)} _Fresnel {N(fresnel)} _SpecColor {(hasSpecColor ? C(specColor) : "-")}";
 
             public string Map() =>
-                !specMap ? "no MARMO_SPECMAP" : specTex == null ? "MARMO_SPECMAP but no _SpecTex" : $"_SpecTex '{specTex.name}' {specTex.width}x{specTex.height} {probe}";
+                !specMap ? "no MARMO_SPECMAP" : specTex == null ? "MARMO_SPECMAP but no _SpecTex" : $"_SpecTex '{specTex.name}' {specTex.width}x{specTex.height} {TextureProbe.Srgb(specTex)} {probe} (as sampled)";
         }
 
         private static string N(float f) => float.IsNaN(f) ? "-" : f.ToString("0.###");
@@ -64,7 +64,8 @@ namespace AD3D_VehicleSolution.Items
             if (m.HasProperty("_Color")) r.color = m.GetColor("_Color");
             r.specMap = m.IsKeywordEnabled("MARMO_SPECMAP");
             r.specTex = m.HasProperty(SpecTex) ? m.GetTexture(SpecTex) : null;
-            r.probe = r.specTex != null ? TextureProbe.Read(r.specTex) : new TextureProbe.Result { error = "no _SpecTex" };
+            // read as the shader samples it, so two maps with different sRGB flags still compare
+            r.probe = r.specTex != null ? TextureProbe.Read(r.specTex, null, true) : new TextureProbe.Result { error = "no _SpecTex" };
             return r;
         }
 
@@ -124,9 +125,9 @@ namespace AD3D_VehicleSolution.Items
             var before = Read(ours[0]);
             BelugaConversion.Detail($"shine: Dugong hull '{ours[0].name}' ({(ours[0].shader != null ? ours[0].shader.name : "?")}) and {ours.Count - 1} more instance(s), as Nautilus left them: {before.Numbers()}, _Color {C(before.color)}; {before.Map()}");
             BelugaConversion.Detail($"shine: Dugong hull keywords: {string.Join(" ", ours[0].shaderKeywords)}");
-            // our map's file averages RGB 71 / alpha 105: reading about that back means the numbers are as stored; a much
-            // higher RGB means the readback brightened a linear texture (alpha is never converted)
-            BelugaConversion.Detail($"shine: maps read back in {QualitySettings.activeColorSpace} colour space; VS_TrimSheet_Specular.png averages RGB 71, alpha 105 in the file");
+            // both maps are read back into a linear target, i.e. as the shader samples them: in Linear colour space an
+            // sRGB map's RGB comes back darker than in the file (our file averages RGB 71 / alpha 105; alpha is never converted)
+            BelugaConversion.Log($"shine: colour space {QualitySettings.activeColorSpace}; maps read as sampled: Seamoth _SpecTex {TextureProbe.Srgb(seamoth.specTex)}, Dugong _SpecTex {TextureProbe.Srgb(before.specTex)}; VS_TrimSheet_Specular.png averages RGB 71, alpha 105 in the file");
             if (refMat.shader != ours[0].shader)
                 BelugaConversion.Warn($"shine: the Seamoth hull's shader '{(refMat.shader != null ? refMat.shader.name : "?")}' is not ours '{(ours[0].shader != null ? ours[0].shader.name : "?")}': the numbers may not mean the same");
 
@@ -154,9 +155,11 @@ namespace AD3D_VehicleSolution.Items
             }
             var shininessWanted = Pick(seamoth.shininess, before.shininess) * glossRatio * S.ShininessMultiplier;
             var shininessCapped = shininessWanted > S.MaxShininess;
+            var specIntWanted = Pick(seamoth.specInt, before.specInt) * rgbRatio * S.SpecIntensityMultiplier;
+            var specIntCapped = specIntWanted > S.MaxSpecInt;
             var target = new Reading
             {
-                specInt = Pick(seamoth.specInt, before.specInt) * rgbRatio * S.SpecIntensityMultiplier,
+                specInt = Mathf.Min(specIntWanted, S.MaxSpecInt),
                 shininess = Mathf.Min(shininessWanted, S.MaxShininess),
                 fresnel = Pick(seamoth.fresnel, before.fresnel) * S.FresnelMultiplier,
                 specColor = paintedSpec ?? (seamoth.hasSpecColor ? seamoth.specColor : before.specColor),
@@ -164,11 +167,11 @@ namespace AD3D_VehicleSolution.Items
             };
 
             // keywords to do with specular light that the Seamoth hull has and ours lacks
-            var copied = new List<string>();
-            if (S.CopySeamothSpecKeywords)
-                foreach (var k in refMat.shaderKeywords)
-                    if (SpecKeywordParts.Any(k.Contains) && !ours[0].IsKeywordEnabled(k))
-                        copied.Add(k);
+            var lacking = refMat.shaderKeywords.Where(k => SpecKeywordParts.Any(k.Contains) && !ours[0].IsKeywordEnabled(k)).ToList();
+            var copy = S.CopySeamothSpecKeywords;   // a setting: off logs only
+            var copied = copy ? lacking : new List<string>();
+            if (!copy && lacking.Count > 0)
+                BelugaConversion.Log($"shine: specular keywords the Seamoth hull has and ours lacks (not copied, CopySeamothSpecKeywords is off): {string.Join(" ", lacking)}");
 
             foreach (var m in ours)
             {
@@ -189,8 +192,8 @@ namespace AD3D_VehicleSolution.Items
             BelugaConversion.Log($"shine: Seamoth hull '{refMat.name}' {seamoth.Numbers()}{(paintedSpec.HasValue ? $" (painted {C(paintedSpec.Value)})" : "")}, map RGB {N(seamoth.MapRgb * 255f)} alpha {N(seamoth.MapAlpha * 255f)} | "
                 + $"Dugong '{ours[0].name}' was {before.Numbers()}, map RGB {N(before.MapRgb * 255f)} alpha {N(before.MapAlpha * 255f)} | "
                 + $"now {target.Numbers()} on {ours.Count} material(s); compensation: {compensation}; multipliers {S.SpecIntensityMultiplier}/{S.ShininessMultiplier}/{S.FresnelMultiplier}");
-            if (rgbCapped || glossCapped || shininessCapped)
-                BelugaConversion.Warn($"shine: the numbers could not make up the whole difference (capped at x{S.MaxSpecMapCompensation}, _Shininess at {S.MaxShininess}); "
+            if (rgbCapped || glossCapped || shininessCapped || specIntCapped)
+                BelugaConversion.Warn($"shine: the numbers could not make up the whole difference (capped at x{S.MaxSpecMapCompensation}, _SpecInt at {S.MaxSpecInt} (wanted {specIntWanted:0.##}), _Shininess at {S.MaxShininess}); "
                     + $"the rest is in the specular map: to match the Seamoth's it would need a mean RGB of about {seamoth.MapRgb * 255f:0} (now {before.MapRgb * 255f:0}) and alpha about {seamoth.MapAlpha * 255f:0} (now {before.MapAlpha * 255f:0})");
             return refRenderer;
         }
