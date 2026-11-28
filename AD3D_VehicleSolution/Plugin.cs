@@ -40,7 +40,15 @@ namespace AD3D_VehicleSolution
 
             InitializePrefabs();
 
-            Harmony.CreateAndPatchAll(Assembly, PluginInfo.PLUGIN_GUID);
+            var harmony = Harmony.CreateAndPatchAll(Assembly, PluginInfo.PLUGIN_GUID);
+            try
+            {
+                Patches.UpgradeScreenPatch.Apply(harmony);
+            }
+            catch (System.Exception e)
+            {
+                Logger.LogWarning($"Dugong: the upgrade screen patch was not applied, the screen keeps the Seamoth's picture ({e.GetType().Name}: {e.Message})");
+            }
 #else
             Logger.LogInfo($"The {BelugaSettings.DisplayName} is not available in Below Zero yet: nothing is registered");
 #endif
@@ -58,6 +66,15 @@ namespace AD3D_VehicleSolution
                 if (!beluga.HasOwnIcon)
                     StartCoroutine(Items.BelugaPrefab.RegisterSeamothIcon());
                 LanguageHandler.SetLanguageLine(BelugaSettings.HandLabel, BelugaSettings.HandLabel);
+                // the beacon's and the upgrade screen's pictures: a failure here never stops the vehicle
+                try
+                {
+                    Items.BelugaUiArt.Load();
+                }
+                catch (System.Exception e)
+                {
+                    Logger.LogWarning($"Dugong: the beacon and upgrade screen pictures were not loaded, the Seamoth's stay ({e.GetType().Name}: {e.Message})");
+                }
             }
             else
                 Logger.LogInfo($"{BelugaSettings.AssetName} is not in the bundle yet: the {BelugaSettings.DisplayName} is not available");

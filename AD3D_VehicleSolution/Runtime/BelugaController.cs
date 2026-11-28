@@ -86,6 +86,7 @@ namespace AD3D_VehicleSolution.Runtime
             }
 
             BelugaDiagnostics.OnSpawn(this);   // first, so the set-up notes below land in the file too
+            UiArtReport.Beacon();              // once per session: the Seamoth's beacon sprite, for the Dugong's art
             SetUpParts();
             try
             {

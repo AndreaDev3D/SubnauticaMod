@@ -421,6 +421,16 @@ namespace AD3D_VehicleSolution.Items
                 Detail($"bubbles {Geometry.Path(bubbles, root)} moved behind the left propeller, with a twin behind the right one");
             }
 
+            // ---------------------------------------------------------- beacon
+            try
+            {
+                SetPingType(rootGo, root);
+            }
+            catch (System.Exception e)
+            {
+                Warn($"setting the Dugong's beacon type failed, it keeps the Seamoth's ({e.GetType().Name}: {e.Message})");
+            }
+
             // ---------------------------------------------------------- hover text
             // Vehicle.OnHandHover shows handLabel through Language (translate: true); the key is registered in Plugin,
             // and a missing key would show as is
@@ -520,6 +530,31 @@ namespace AD3D_VehicleSolution.Items
             controller.pinnedLocal = controller.pinned.Select(t => root.InverseTransformPoint(t.position)).ToArray();
             controller.followSeat = followSeat.Where(t => t != null).Distinct().ToArray();
             Log($"done: {controller.pinned.Length} points pinned, {controller.followSeat.Length} follow the seat; sticks follow the seat: L {stickLFollows}, R {stickRFollows}");
+        }
+
+        // The Seamoth's beacon becomes the Dugong's own PingType (BelugaUiArt; only when Ping_Dugong.png is there).
+        // PingInstance.pingType is a prefab value, not saved: Dugongs loaded from a save take it from here as well, and
+        // keep their saved colour, visibility and id.
+        private static void SetPingType(GameObject rootGo, Transform root)
+        {
+            var pings = rootGo.GetComponentsInChildren<PingInstance>(true);
+            if (pings.Length == 0)
+            {
+                Warn("no PingInstance on the Seamoth clone: the Dugong has no beacon");
+                return;
+            }
+            foreach (var ping in pings)
+            {
+                if (!BelugaUiArt.HasPingType)
+                    Detail($"beacon {Geometry.Path(ping.transform, root)}: PingType {ping.pingType} kept (no Dugong beacon type)");
+                else if (ping.pingType != PingType.Seamoth)
+                    Detail($"beacon {Geometry.Path(ping.transform, root)}: PingType {ping.pingType} is not the Seamoth's: left");
+                else
+                {
+                    ping.pingType = BelugaUiArt.PingType;
+                    Log($"beacon {Geometry.Path(ping.transform, root)}: PingType Seamoth -> {ping.pingType} (colour and visibility are saved per beacon and stay)");
+                }
+            }
         }
 
         // The hand target a collider belongs to (the first IHandTarget from it up to, not including, the root)

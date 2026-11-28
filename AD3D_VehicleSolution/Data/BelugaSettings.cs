@@ -97,6 +97,15 @@ namespace AD3D_VehicleSolution.Data
         public const float DepthBarAmber = 0.8f;                     // DEPTH bar amber from here, red from DepthBarRed
         public const float DepthBarRed = 0.95f;
 
+        // ------------------------------------------------------------------ beacon and upgrade screen (BelugaUiArt)
+        // Both pictures are PNG files in the plugin's Assets folder, read at load (no asset bundle). A missing file
+        // keeps the Seamoth's picture (one log line).
+        public const string PingTypeName = "AD3D_DugongPing";       // the Dugong's own PingType (also its sprite's name in the Pings atlas)
+        public const string PingLabel = "Dugong";                    // the beacon list's "Dugong - <name>"
+        public const string PingIconFile = "Ping_Dugong.png";        // white on transparent: the game tints it with the beacon colour
+        public const string UpgradesPictureFile = "Upgrades_Dugong.png";   // the picture between the four module slots
+        public const string UpgradeSlotPrefix = "SeamothModule";     // the Seamoth's upgrade slots (SeamothModule1..4)
+
         // ------------------------------------------------------------------ hull shine (BelugaShine)
         // The opaque hull materials (not glass, not decals: names without "cutout"/"transparent"/"glass") take the
         // Seamoth hull's MarmosetUBER specular values, read off the cloned Seamoth at conversion, times these.
