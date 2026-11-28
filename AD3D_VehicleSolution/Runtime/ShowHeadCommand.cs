@@ -28,7 +28,12 @@ namespace AD3D_VehicleSolution.Runtime
             if (on)
                 player.gameObject.AddComponent<ShowHeadCommand>();
             else
+            {
+                // Destroy only takes effect at the end of the frame: switched off first, or its LateUpdate would show
+                // the head once more this frame (review of b2b37af)
+                holder.enabled = false;
                 Destroy(holder);
+            }
             player.SetHeadVisible(on);
             ErrorMessage.AddMessage(on ? "showhead: head visible (type showhead again to hide it)" : "showhead: head hidden (the game's normal view)");
             Plugin.Logger.LogInfo($"Dugong: showhead {(on ? "on" : "off")}");
