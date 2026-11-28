@@ -17,7 +17,9 @@ namespace AD3D_VehicleSolution.Runtime
     // and size), remembered, and given the Dugong's sprite through Image.overrideSprite while the equipment shown is a
     // Dugong's (Equipment.owner is the vehicle's root). Any other equipment, and closing the screen, take the
     // override off again; the Image's own sprite is never touched. While ours is on, the Image keeps its aspect
-    // (preserveAspect), so a picture of another shape is fitted, not stretched; that is put back too.
+    // (preserveAspect), so a picture of another shape is fitted, not stretched, and is then enlarged about the rect's
+    // centre by UpgradePictureScale (localScale, with anchoredPosition making up for an off-centre pivot); all of
+    // that is put back exactly too.
     public static class UpgradeScreenPicture
     {
         private static uGUI_Equipment _searchedIn;   // the screen the search ran on; a new PDA (new game scene) searches again
@@ -25,6 +27,8 @@ namespace AD3D_VehicleSolution.Runtime
         private static Image _swapped;               // the Image wearing our sprite, null when none
         private static Sprite _previousOverride;
         private static bool _previousPreserveAspect;
+        private static Vector3 _previousScale;
+        private static Vector2 _previousPosition;
         private static readonly HashSet<string> Said = new HashSet<string>();
 
         private static void Once(string key, string line, bool warning = false)
@@ -56,18 +60,26 @@ namespace AD3D_VehicleSolution.Runtime
                 return;   // no Upgrades_Dugong.png: said once at load
             if (_swapped != null && _swapped != picture)
                 Restore();
+            var rt = picture.rectTransform;
             if (_swapped == null)
             {
                 _previousOverride = picture.overrideSprite;
                 _previousPreserveAspect = picture.preserveAspect;
+                _previousScale = rt.localScale;
+                _previousPosition = rt.anchoredPosition;
+                // our picture is never stretched: fitted inside the Seamoth picture's rect when the shapes differ, then
+                // enlarged about the rect's centre (the scale is about the pivot, so the position makes up the difference)
+                var k = Mathf.Max(0.01f, S.UpgradePictureScale);
+                rt.localScale = _previousScale * k;
+                var fromCentre = (new Vector2(0.5f, 0.5f) - rt.pivot) * rt.rect.size;
+                rt.anchoredPosition = _previousPosition + Vector2.Scale(fromCentre, (Vector2)_previousScale) * (1f - k);
             }
             picture.overrideSprite = sprite;
-            // our picture is never stretched: fitted inside the Seamoth picture's rect when the shapes differ
             picture.preserveAspect = true;
             _swapped = picture;
-            var rect = picture.rectTransform.rect;
+            var rect = rt.rect;
             Once("upgradeswap", $"upgrade screen: the Dugong's picture ({sprite.rect.width:0}x{sprite.rect.height:0}) is shown in place of '{(picture.sprite != null ? picture.sprite.name : "?")}' "
-                + $"(rect {rect.width:0}x{rect.height:0}, fitted keeping its aspect) while a Dugong's modules are open");
+                + $"(rect {rect.width:0}x{rect.height:0}, fitted keeping its aspect, then x{S.UpgradePictureScale} about its centre; pivot {rt.pivot}, {rt.childCount} child(ren) scaled with it) while a Dugong's modules are open");
         }
 
         // uGUI_Equipment.Uninit postfix, and any other equipment shown
@@ -77,6 +89,8 @@ namespace AD3D_VehicleSolution.Runtime
             {
                 _swapped.overrideSprite = _previousOverride;
                 _swapped.preserveAspect = _previousPreserveAspect;
+                _swapped.rectTransform.localScale = _previousScale;
+                _swapped.rectTransform.anchoredPosition = _previousPosition;
             }
             _swapped = null;
             _previousOverride = null;

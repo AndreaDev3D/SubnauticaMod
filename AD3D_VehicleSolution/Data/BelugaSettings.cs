@@ -105,6 +105,7 @@ namespace AD3D_VehicleSolution.Data
         public const string PingIconFile = "Ping_Dugong.png";        // white on transparent: the game tints it with the beacon colour
         public const string UpgradesPictureFile = "Upgrades_Dugong.png";   // the picture between the four module slots
         public const string UpgradeSlotPrefix = "SeamothModule";     // the Seamoth's upgrade slots (SeamothModule1..4)
+        public const float UpgradePictureScale = 1.15f;              // our picture, fitted into the Seamoth's rect, is then enlarged this much about its centre
 
         // ------------------------------------------------------------------ hull shine (BelugaShine)
         // The opaque hull materials (not glass, not decals: names without "cutout"/"transparent"/"glass") take the
