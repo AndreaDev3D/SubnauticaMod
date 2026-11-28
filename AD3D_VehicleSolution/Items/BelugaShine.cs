@@ -124,6 +124,9 @@ namespace AD3D_VehicleSolution.Items
             var before = Read(ours[0]);
             BelugaConversion.Detail($"shine: Dugong hull '{ours[0].name}' ({(ours[0].shader != null ? ours[0].shader.name : "?")}) and {ours.Count - 1} more instance(s), as Nautilus left them: {before.Numbers()}, _Color {C(before.color)}; {before.Map()}");
             BelugaConversion.Detail($"shine: Dugong hull keywords: {string.Join(" ", ours[0].shaderKeywords)}");
+            // our map's file averages RGB 71 / alpha 105: reading about that back means the numbers are as stored; a much
+            // higher RGB means the readback brightened a linear texture (alpha is never converted)
+            BelugaConversion.Detail($"shine: maps read back in {QualitySettings.activeColorSpace} colour space; VS_TrimSheet_Specular.png averages RGB 71, alpha 105 in the file");
             if (refMat.shader != ours[0].shader)
                 BelugaConversion.Warn($"shine: the Seamoth hull's shader '{(refMat.shader != null ? refMat.shader.name : "?")}' is not ours '{(ours[0].shader != null ? ours[0].shader.name : "?")}': the numbers may not mean the same");
 
