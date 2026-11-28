@@ -199,9 +199,12 @@ namespace AD3D_TransportSolution.Runtime
                         .ToList(),
                     // not on a rail at the moment (being built, or between snaps) but within snapping reach of this
                     // one: they go where the rail goes, or they might be left too far from it to ever snap
+                    // (only those whose nearest rail is this one: not one near the neighbour's other rail or another line)
                     Loose = MonorailVehicle.All
-                        .Where(v => v != null && v.Track == null && DistanceToSegment(v.transform.position, rn, rx) <= MonorailVehicle.SnapDistance)
-                        .Select(v => (v, AlongSegment(v.transform.position, rn, rx)))
+                        .Where(v => v != null && v.Track == null)
+                        .Select(v => (v, at: NearestPoint(v.transform.position, MonorailVehicle.SnapDistance)))
+                        .Where(e => e.at != null && (e.at.From == x && e.at.To == n || e.at.From == n && e.at.To == x))
+                        .Select(e => (e.v, e.at.From == n ? e.at.D : length - e.at.D))
                         .ToList(),
                     Crowd = MonorailVehicle.All.FirstOrDefault(v => v != null && Vector3.Distance(v.transform.position, rx) < CrowdDistance),
                 });
@@ -339,15 +342,6 @@ namespace AD3D_TransportSolution.Runtime
 
         private static string VehicleName(MonorailVehicle v) =>
             v is MonorailPrawnCarrier ? "Prawn carrier" : v is MonorailPod ? "pod" : "wagon";
-
-        private static float AlongSegment(Vector3 pos, Vector3 a, Vector3 b)
-        {
-            var ab = b - a;
-            return Mathf.Clamp01(Vector3.Dot(pos - a, ab) / Mathf.Max(ab.sqrMagnitude, 1e-6f)) * ab.magnitude;
-        }
-
-        private static float DistanceToSegment(Vector3 pos, Vector3 a, Vector3 b) =>
-            Vector3.Distance(pos, a + (b - a).normalized * AlongSegment(pos, a, b));
 
         // 0, +2, -2, +4, ... +178, -178, 180
         private static IEnumerable<float> ArmAngles()
