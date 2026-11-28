@@ -29,6 +29,7 @@ namespace AD3D_VehicleSolution.Runtime
         private static bool _previousPreserveAspect;
         private static Vector3 _previousScale;
         private static Vector2 _previousPosition;
+        private static bool _previousRaycast;
         private static readonly HashSet<string> Said = new HashSet<string>();
 
         private static void Once(string key, string line, bool warning = false)
@@ -67,6 +68,10 @@ namespace AD3D_VehicleSolution.Runtime
                 _previousPreserveAspect = picture.preserveAspect;
                 _previousScale = rt.localScale;
                 _previousPosition = rt.anchoredPosition;
+                // the enlarged picture would also be a bigger click area over the neighbouring slots: it is decoration,
+                // so it takes no clicks while ours is on
+                _previousRaycast = picture.raycastTarget;
+                picture.raycastTarget = false;
                 // our picture is never stretched: fitted inside the Seamoth picture's rect when the shapes differ, then
                 // enlarged about the rect's centre (the scale is about the pivot, so the position makes up the difference)
                 var k = Mathf.Max(0.01f, S.UpgradePictureScale);
@@ -79,7 +84,7 @@ namespace AD3D_VehicleSolution.Runtime
             _swapped = picture;
             var rect = rt.rect;
             Once("upgradeswap", $"upgrade screen: the Dugong's picture ({sprite.rect.width:0}x{sprite.rect.height:0}) is shown in place of '{(picture.sprite != null ? picture.sprite.name : "?")}' "
-                + $"(rect {rect.width:0}x{rect.height:0}, fitted keeping its aspect, then x{S.UpgradePictureScale} about its centre; pivot {rt.pivot}, {rt.childCount} child(ren) scaled with it) while a Dugong's modules are open");
+                + $"(rect {rect.width:0}x{rect.height:0}, fitted keeping its aspect, then x{S.UpgradePictureScale} about its centre, raycastTarget off (was {_previousRaycast}); pivot {rt.pivot}, {rt.childCount} child(ren) scaled with it) while a Dugong's modules are open");
         }
 
         // uGUI_Equipment.Uninit postfix, and any other equipment shown
@@ -91,6 +96,7 @@ namespace AD3D_VehicleSolution.Runtime
                 _swapped.preserveAspect = _previousPreserveAspect;
                 _swapped.rectTransform.localScale = _previousScale;
                 _swapped.rectTransform.anchoredPosition = _previousPosition;
+                _swapped.raycastTarget = _previousRaycast;
             }
             _swapped = null;
             _previousOverride = null;
