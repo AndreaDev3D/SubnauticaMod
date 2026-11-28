@@ -90,6 +90,7 @@ namespace AD3D_VehicleSolution.Runtime
             BelugaDiagnostics.OnSpawn(this);   // first, so the set-up notes below land in the file too
             UiArtReport.Beacon();              // once per session: the Seamoth's beacon sprite, for the Dugong's art
             SetUpParts();
+            ShineTick();
             try
             {
                 BelugaDashboard.Attach(this);   // made on each instance, never on the prefab
@@ -216,12 +217,65 @@ namespace AD3D_VehicleSolution.Runtime
             }
         }
 
+        private Vector2 _shine = new Vector2(float.NaN, float.NaN);   // the _SpecInt / _Shininess this Dugong's hull has
+        private static bool _shineBroken;
+        private static Vector2 _shineSeen = new Vector2(float.NaN, float.NaN);
+        private static float _shineChangedAt;
+        private static bool _shineLogPending;
+        private static int _shineFrame = -1;
+
+        // The options' "Dugong hull shine" / "Dugong hull gloss" sliders, live: a Dugong whose hull does not have the
+        // sliders' values gets them (two float compares a frame otherwise). The change is logged once the sliders have
+        // rested HullSliderSettle seconds, so dragging one does not flood the log.
+        private void ShineTick()
+        {
+            if (_shineBroken)
+                return;
+            try
+            {
+                BelugaShine.Sliders(out var shine, out var gloss);
+                var now = new Vector2(shine, gloss);
+                if (now != _shine)
+                {
+                    var first = float.IsNaN(_shine.x);
+                    _shine = now;
+                    var count = BelugaShine.ApplySliders(art != null ? art : model, shine, gloss);
+                    if (first)
+                        Once("shinestart", $"hull shine {shine:0.00} (_SpecInt), gloss {gloss:0.00} (_Shininess) from the options' sliders, on {count} hull material(s)");
+                }
+
+                if (_shineFrame == Time.frameCount)
+                    return;   // the settle log is for all Dugongs: once a frame
+                _shineFrame = Time.frameCount;
+                if (now != _shineSeen)
+                {
+                    _shineLogPending = !float.IsNaN(_shineSeen.x);
+                    _shineSeen = now;
+                    _shineChangedAt = Time.unscaledTime;   // the options menu pauses the game
+                }
+                else if (_shineLogPending && Time.unscaledTime - _shineChangedAt >= S.HullSliderSettle)
+                {
+                    _shineLogPending = false;
+                    var dugongs = FindObjectsOfType<BelugaController>().Length;
+                    var line = $"hull shine {shine:0.00} (_SpecInt), gloss {gloss:0.00} (_Shininess) from the options' sliders, on {dugongs} Dugong(s)";
+                    Plugin.Logger.LogInfo("Dugong: " + line);
+                    BelugaDiagnostics.Append(line);
+                }
+            }
+            catch (System.Exception e)
+            {
+                _shineBroken = true;
+                Once("shinefail", $"hull shine sliders stopped ({e.GetType().Name}: {e.Message}); the hull keeps what it has now", true);
+            }
+        }
+
         private void Update()
         {
             if (seamoth == null)
                 return;
             Subscribe();
             LightmapTick();
+            ShineTick();
             var player = Player.main;
             var piloting = player != null && seamoth.GetPilotingMode();
             var powered = seamoth.IsPowered();

@@ -13,13 +13,16 @@ namespace AD3D_VehicleSolution.Items
     // MarmosetUBER numbers (_SpecInt 1, _Shininess 4, _Fresnel 0.24, _SpecColor white), whatever the vehicle beside
     // it uses. The cloned Seamoth's own hull renderers are right there at conversion, so this reads the Seamoth hull's
     // material (its specular numbers, keywords and the mean of its specular map, read back from the GPU), writes it
-    // next to ours into the report, and gives our opaque hull materials the Seamoth's numbers:
-    //   _SpecInt   = Seamoth's x (Seamoth map RGB / our map RGB)^SpecMapCompensation x SpecIntensityMultiplier
-    //   _Shininess = Seamoth's x (gloss(Seamoth map alpha) / gloss(our alpha))^SpecMapCompensation x ShininessMultiplier
+    // next to ours into the report, and gives our opaque hull materials:
+    //   _SpecInt   = the options slider "Dugong hull shine"   (live: BelugaController re-applies it when it moves)
+    //   _Shininess = the options slider "Dugong hull gloss"
     //   _Fresnel   = Seamoth's x FresnelMultiplier;  _SpecColor = the Seamoth hull's (after SubName's default paint)
-    // gloss(a) = 1 - (1 - a)^2 is how Marmoset Skyshop (which UBER is built on) turns the map's alpha into gloss
-    // before _Shininess scales it; that this game's UBER does the same is an assumption, which is why the
-    // compensation is a setting. Glass, decals and screens (names with "glass"/"transparent"/"cutout") are untouched.
+    // For the record only, the log still gives what the Seamoth-derived numbers would be:
+    //   Seamoth's _SpecInt x (Seamoth map RGB / our map RGB)^SpecMapCompensation x SpecIntensityMultiplier, and
+    //   Seamoth's _Shininess x (gloss(Seamoth alpha) / gloss(our alpha))^SpecMapCompensation x ShininessMultiplier,
+    // over the whole maps as sampled (the bundle's meshes are not CPU-readable, so the texels the UVs use cannot be
+    // told apart). gloss(a) = 1 - (1 - a)^2 is Marmoset Skyshop's, assumed for this game's UBER.
+    // Glass, decals and screens (names with "glass"/"transparent"/"cutout", transparent queues) are untouched.
     public static class BelugaShine
     {
         private const string SpecInt = "_SpecInt", Shininess = "_Shininess", Fresnel = "_Fresnel", SpecColor = "_SpecColor", SpecTex = "_SpecTex";
@@ -33,14 +36,8 @@ namespace AD3D_VehicleSolution.Items
             public bool hasSpecColor, specMap;
             public Texture specTex;
             public TextureProbe.Result probe;
-            // the map's mean over what the model's UVs cover, area-weighted (0..1, as sampled); NaN = not measured
-            public float usedRgb = float.NaN, usedAlpha = float.NaN;
-            public bool usedUnmeasured;   // asked for but not possible (a mesh not CPU-readable, the map not read back)
-
-            public float WholeRgb => specMap && probe.ok ? (probe.mean.r + probe.mean.g + probe.mean.b) / (3f * 255f) : float.NaN;
-            public float WholeAlpha => specMap && probe.ok ? probe.mean.a / 255f : float.NaN;
-            public float MapRgb => !float.IsNaN(usedRgb) ? usedRgb : WholeRgb;
-            public float MapAlpha => !float.IsNaN(usedAlpha) ? usedAlpha : WholeAlpha;
+            public float MapRgb => specMap && probe.ok ? (probe.mean.r + probe.mean.g + probe.mean.b) / (3f * 255f) : float.NaN;
+            public float MapAlpha => specMap && probe.ok ? probe.mean.a / 255f : float.NaN;
 
             public string Numbers() =>
                 $"_SpecInt {N(specInt)} _Shininess {N(shininess)} _Fresnel {N(fresnel)} _SpecColor {(hasSpecColor ? C(specColor) : "-")}";
@@ -129,20 +126,6 @@ namespace AD3D_VehicleSolution.Items
                 return refRenderer;
             }
             var before = Read(ours[0]);
-            // our trim sheet is shared by many models: only the cells the Dugong's UVs cover count (the whole-map mean
-            // barely moves when its six hull cells change)
-            if (S.SpecMapUsedTexelsOnly && before.specMap && before.specTex != null)
-            {
-                var used = UsedMean(art, ours, before.specTex, out var usedNote);
-                if (used.HasValue)
-                {
-                    before.usedRgb = used.Value.x;
-                    before.usedAlpha = used.Value.y;
-                }
-                else
-                    before.usedUnmeasured = true;
-                BelugaConversion.Log($"shine: Dugong specular map over what its UVs cover: {usedNote}; whole map RGB {N(before.WholeRgb * 255f)} alpha {N(before.WholeAlpha * 255f)} (as sampled)");
-            }
             BelugaConversion.Detail($"shine: Dugong hull '{ours[0].name}' ({(ours[0].shader != null ? ours[0].shader.name : "?")}) and {ours.Count - 1} more instance(s), as Nautilus left them: {before.Numbers()}, _Color {C(before.color)}; {before.Map()}");
             BelugaConversion.Detail($"shine: Dugong hull keywords: {string.Join(" ", ours[0].shaderKeywords)}");
             // both maps are read back into a linear target, i.e. as the shader samples them: in Linear colour space an
@@ -151,7 +134,7 @@ namespace AD3D_VehicleSolution.Items
             if (refMat.shader != ours[0].shader)
                 BelugaConversion.Warn($"shine: the Seamoth hull's shader '{(refMat.shader != null ? refMat.shader.name : "?")}' is not ours '{(ours[0].shader != null ? ours[0].shader.name : "?")}': the numbers may not mean the same");
 
-            var match = S.MatchSeamothShine;   // a setting: off reports only
+            var match = S.MatchSeamothShine;   // a setting: off reports only (the sliders still apply, from BelugaController)
             if (!match)
             {
                 BelugaConversion.Log($"shine: MatchSeamothShine is off; Seamoth hull {seamoth.Numbers()} map RGB/alpha {N(seamoth.MapRgb * 255f)}/{N(seamoth.MapAlpha * 255f)} | Dugong {before.Numbers()} map {N(before.MapRgb * 255f)}/{N(before.MapAlpha * 255f)}");
@@ -166,9 +149,6 @@ namespace AD3D_VehicleSolution.Items
             {
                 if (float.IsNaN(seamoth.MapRgb) || float.IsNaN(before.MapRgb))
                     compensation = $"none (map not read: Seamoth {seamoth.Map()}; Dugong {before.Map()})";
-                else if (before.usedUnmeasured)
-                    // the whole trim sheet's mean says nothing about the hull's cells: better no compensation than a wrong one
-                    compensation = "none (the map over the model's UVs could not be measured, see the line above; the whole sheet's mean is not used)";
                 else
                 {
                     rgbRatio = Ratio(seamoth.MapRgb, before.MapRgb, out rgbCapped);
@@ -180,10 +160,13 @@ namespace AD3D_VehicleSolution.Items
             var shininessCapped = shininessWanted > S.MaxShininess;
             var specIntWanted = Pick(seamoth.specInt, before.specInt) * rgbRatio * S.SpecIntensityMultiplier;
             var specIntCapped = specIntWanted > S.MaxSpecInt;
+            // the Seamoth-derived numbers are for the record only: _SpecInt and _Shininess come from the sliders
+            var derived = $"_SpecInt {Mathf.Min(specIntWanted, S.MaxSpecInt):0.###} _Shininess {Mathf.Min(shininessWanted, S.MaxShininess):0.###}";
+            Sliders(out var shine, out var gloss);
             var target = new Reading
             {
-                specInt = Mathf.Min(specIntWanted, S.MaxSpecInt),
-                shininess = Mathf.Min(shininessWanted, S.MaxShininess),
+                specInt = shine,
+                shininess = gloss,
                 fresnel = Pick(seamoth.fresnel, before.fresnel) * S.FresnelMultiplier,
                 specColor = paintedSpec ?? (seamoth.hasSpecColor ? seamoth.specColor : before.specColor),
                 hasSpecColor = seamoth.hasSpecColor || before.hasSpecColor,
@@ -214,111 +197,38 @@ namespace AD3D_VehicleSolution.Items
 
             BelugaConversion.Log($"shine: Seamoth hull '{refMat.name}' {seamoth.Numbers()}{(paintedSpec.HasValue ? $" (painted {C(paintedSpec.Value)})" : "")}, map RGB {N(seamoth.MapRgb * 255f)} alpha {N(seamoth.MapAlpha * 255f)} | "
                 + $"Dugong '{ours[0].name}' was {before.Numbers()}, map RGB {N(before.MapRgb * 255f)} alpha {N(before.MapAlpha * 255f)} | "
-                + $"now {target.Numbers()} on {ours.Count} material(s); compensation: {compensation}; multipliers {S.SpecIntensityMultiplier}/{S.ShininessMultiplier}/{S.FresnelMultiplier}");
-            if (rgbCapped || glossCapped || shininessCapped || specIntCapped)
-            {
-                // a cap is the expected state while the specular map is still darker than the Seamoth's (the texture
-                // closes it); only a gap of more than twice the cap is worth a warning
-                var rawRgb = before.MapRgb > 0f ? seamoth.MapRgb / before.MapRgb : float.NaN;
-                var far = !float.IsNaN(rawRgb) && (rawRgb > 2f * S.MaxSpecMapCompensation || rawRgb < 0.5f / S.MaxSpecMapCompensation);
-                var line = $"shine: the numbers could not make up the whole difference (map RGB ratio {N(rawRgb)}, capped at x{S.MaxSpecMapCompensation}, _SpecInt at {S.MaxSpecInt} (wanted {specIntWanted:0.##}), _Shininess at {S.MaxShininess}); "
-                    + $"the rest is in the specular map: to match the Seamoth's it would need a mean RGB of about {seamoth.MapRgb * 255f:0} (now {before.MapRgb * 255f:0}) and alpha about {seamoth.MapAlpha * 255f:0} (now {before.MapAlpha * 255f:0}), as sampled";
-                if (far)
-                    BelugaConversion.Warn(line);
-                else
-                    BelugaConversion.Log(line);
-            }
+                + $"now {target.Numbers()} on {ours.Count} material(s) (_SpecInt / _Shininess from the sliders \"Dugong hull shine\" / \"Dugong hull gloss\"); "
+                + $"for the record, the Seamoth-derived numbers would be {derived} (compensation: {compensation}{(rgbCapped || glossCapped || shininessCapped || specIntCapped ? ", capped" : "")}; whole maps, as sampled)");
             return refRenderer;
         }
 
         private static float Pick(float seamoth, float ours) => float.IsNaN(seamoth) ? ours : seamoth;
 
-        // Barycentric sample points per triangle (centroid, towards each corner, each edge's middle)
-        private static readonly Vector3[] Samples =
+        // The options panel's "Dugong hull shine" / "Dugong hull gloss", kept inside their ranges
+        public static void Sliders(out float shine, out float gloss)
         {
-            new Vector3(1f / 3f, 1f / 3f, 1f / 3f),
-            new Vector3(0.6f, 0.2f, 0.2f), new Vector3(0.2f, 0.6f, 0.2f), new Vector3(0.2f, 0.2f, 0.6f),
-            new Vector3(0.5f, 0.5f, 0f), new Vector3(0f, 0.5f, 0.5f), new Vector3(0.5f, 0f, 0.5f),
-        };
+            var config = Plugin.ModConfig;
+            shine = Mathf.Clamp(config != null ? config.HullShine : S.HullShineDefault, S.HullShineMin, S.MaxSpecInt);
+            gloss = Mathf.Clamp(config != null ? config.HullGloss : S.HullGlossDefault, S.HullGlossMin, S.MaxShininess);
+        }
 
-        // The specular map's mean RGB (x) and alpha (y), 0..1 as the shader samples them, over the texels the model's
-        // first UV set covers on the triangles of the given materials, each triangle weighted by its world area. Null
-        // when a mesh cannot be read from the CPU or the map cannot be read back.
-        private static Vector2? UsedMean(GameObject art, List<Material> materials, Texture specTex, out string note)
+        // Live, from each Dugong's controller when the sliders move: _SpecInt and _Shininess on its model's opaque hull
+        // materials (the same rule as at conversion: every material under the model that is not glass/decal/screen).
+        // Returns how many materials took them.
+        public static int ApplySliders(Transform art, float shine, float gloss)
         {
-            var pixels = TextureProbe.Pixels(specTex, true, out var w, out var h, out var error);
-            if (pixels == null)
-            {
-                note = $"map not read back ({error}): no map compensation";
-                return null;
-            }
-            double rgb = 0, alpha = 0, weight = 0;
-            int triangles = 0, meshes = 0;
-            var unreadable = new List<string>();
+            if (art == null)
+                return 0;
+            var done = new HashSet<Material>();
             foreach (var r in art.GetComponentsInChildren<Renderer>(true))
-            {
-                var mesh = r is SkinnedMeshRenderer smr ? smr.sharedMesh : r.TryGetComponent<MeshFilter>(out var mf) ? mf.sharedMesh : null;
-                if (mesh == null)
-                    continue;
-                var mats = r.sharedMaterials;
-                var wanted = new List<int>();
-                for (var i = 0; i < mats.Length && i < mesh.subMeshCount; i++)
-                    if (mats[i] != null && materials.Contains(mats[i]) && mats[i].HasProperty(SpecTex) && mats[i].GetTexture(SpecTex) == specTex)
-                        wanted.Add(i);
-                if (wanted.Count == 0)
-                    continue;
-                if (!mesh.isReadable)
+                foreach (var m in r.sharedMaterials)
                 {
-                    unreadable.Add(mesh.name);
-                    continue;
+                    if (m == null || SeeThrough(m) || !done.Add(m))
+                        continue;
+                    if (m.HasProperty(SpecInt)) m.SetFloat(SpecInt, shine);
+                    if (m.HasProperty(Shininess)) m.SetFloat(Shininess, gloss);
                 }
-                meshes++;
-                var verts = mesh.vertices;
-                var uvs = mesh.uv;
-                if (uvs == null || uvs.Length != verts.Length)
-                    continue;
-                var toWorld = r.transform.localToWorldMatrix;
-                foreach (var sub in wanted)
-                {
-                    var st = mats[sub].HasProperty(SpecTex) ? new Vector4(mats[sub].GetTextureScale(SpecTex).x, mats[sub].GetTextureScale(SpecTex).y, mats[sub].GetTextureOffset(SpecTex).x, mats[sub].GetTextureOffset(SpecTex).y) : new Vector4(1f, 1f, 0f, 0f);
-                    var tris = mesh.GetTriangles(sub);
-                    for (var t = 0; t + 2 < tris.Length; t += 3)
-                    {
-                        int a = tris[t], b = tris[t + 1], c = tris[t + 2];
-                        var pa = toWorld.MultiplyPoint3x4(verts[a]);
-                        var area = 0.5f * Vector3.Cross(toWorld.MultiplyPoint3x4(verts[b]) - pa, toWorld.MultiplyPoint3x4(verts[c]) - pa).magnitude;
-                        if (area <= 0f)
-                            continue;
-                        triangles++;
-                        var each = area / Samples.Length;
-                        foreach (var s in Samples)
-                        {
-                            var uv = uvs[a] * s.x + uvs[b] * s.y + uvs[c] * s.z;
-                            var u = uv.x * st.x + st.z;
-                            var v = uv.y * st.y + st.w;
-                            u -= Mathf.Floor(u);   // the sampler repeats
-                            v -= Mathf.Floor(v);
-                            var p = pixels[Mathf.Min(h - 1, (int)(v * h)) * w + Mathf.Min(w - 1, (int)(u * w))];
-                            rgb += each * (p.r + p.g + p.b) / (3.0 * 255.0);
-                            alpha += each * p.a / 255.0;
-                            weight += each;
-                        }
-                    }
-                }
-            }
-            if (unreadable.Count > 0)
-            {
-                note = $"{unreadable.Count} mesh(es) not readable from the CPU ({string.Join(", ", unreadable.Take(4))}): no map compensation (needs Read/Write on the FBX import)";
-                return null;
-            }
-            if (weight <= 0)
-            {
-                note = "no triangles with the map found: no map compensation";
-                return null;
-            }
-            var mean = new Vector2((float)(rgb / weight), (float)(alpha / weight));
-            note = $"RGB {mean.x * 255f:0.#} alpha {mean.y * 255f:0.#} (as sampled, {triangles} triangles on {meshes} mesh(es), area-weighted, {w}x{h} read)";
-            return mean;
+            return done.Count;
         }
 
         private static float Gloss(float alpha)

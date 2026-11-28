@@ -143,7 +143,12 @@ namespace AD3D_VehicleSolution.Data
 
         // ------------------------------------------------------------------ hull shine (BelugaShine)
         // The opaque hull materials (not glass, not decals: names without "cutout"/"transparent"/"glass") take the
-        // Seamoth hull's MarmosetUBER specular values, read off the cloned Seamoth at conversion, times these.
+        // Seamoth hull's _Fresnel and _SpecColor, and _SpecInt / _Shininess from the options panel's sliders "Dugong hull
+        // shine" / "Dugong hull gloss" (live, the user tunes them; since 2026-11-28). The Seamoth-derived _SpecInt and
+        // _Shininess below are still worked out and logged, for the record only.
+        public const float HullShineMin = 0.5f, HullShineDefault = 2.4f;   // the shine slider; its maximum is MaxSpecInt
+        public const float HullGlossMin = 4f, HullGlossDefault = 7.6f;     // the gloss slider; its maximum is MaxShininess
+        public const float HullSliderSettle = 1f;                    // seconds a slider must rest before its value is logged
         public const bool MatchSeamothShine = true;                  // false: Nautilus' defaults (_SpecInt 1, _Shininess 4, _Fresnel 0.24)
         public const float SpecIntensityMultiplier = 1f;             // x the Seamoth's _SpecInt (reflection strength)
         public const float ShininessMultiplier = 1f;                 // x the Seamoth's _Shininess (sharpness of the highlights)
@@ -152,12 +157,9 @@ namespace AD3D_VehicleSolution.Data
         // as they are, 1 = _SpecInt scaled by (Seamoth map RGB / ours) and _Shininess by the gloss ratio of the alphas.
         // Both maps are measured as the shader samples them (read back linear), so their sRGB flags do not matter.
         public const float SpecMapCompensation = 1f;
-        // Our map's mean is taken over the texels the model's UVs cover (area-weighted), not the whole trim sheet: the
-        // sheet is shared, and the hull's six cells are 6 of its 64. The Seamoth's is its whole map. False: whole maps.
-        public const bool SpecMapUsedTexelsOnly = true;
         public const float MaxSpecMapCompensation = 3f;              // neither ratio goes beyond this (or under 1/this)
-        public const float MaxSpecInt = 4f;                          // absolute ceiling on our _SpecInt, whatever the ratio
-        public const float MaxShininess = 8f;                        // MarmosetUBER's useful range ends about here
+        public const float MaxSpecInt = 4f;                          // absolute ceiling on _SpecInt: also the shine slider's maximum
+        public const float MaxShininess = 8f;                        // MarmosetUBER's useful range ends about here; the gloss slider's maximum
         // Copy the specular/gloss/fresnel keywords the Seamoth has and ours lacks. Off: they are only logged
         // ("keywords only the Seamoth hull has"), to whitelist from a first run's report.
         public const bool CopySeamothSpecKeywords = false;
