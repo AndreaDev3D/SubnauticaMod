@@ -494,16 +494,15 @@ namespace AD3D_VehicleSolution.Items
             if (source != null)
             {
                 sky.anchorSky = source.anchorSky;
-                sky.dynamic = source.dynamic;
                 sky.emissiveFromPower = source.emissiveFromPower;
                 sky.customSkyPrefab = source.customSkyPrefab;
             }
             else
-            {
                 sky.anchorSky = Skies.Auto;
-                sky.dynamic = true;
-            }
-            Log($"SkyApplier on the model: {sky.renderers.Length} renderers, anchorSky {sky.anchorSky}, dynamic {sky.dynamic} (copied from {(source != null ? Geometry.Path(source.transform, root) : "defaults")})");
+            // always dynamic: a SkyApplier with dynamic off switches itself off after Start (SkyApplier.Start), and
+            // the Dugong would keep the sky of the biome it spawned in
+            sky.dynamic = true;
+            Log($"SkyApplier on the model: {sky.renderers.Length} renderers, anchorSky {sky.anchorSky}, dynamic {sky.dynamic} (forced; the source's is {(source != null ? source.dynamic.ToString() : "-")}) (copied from {(source != null ? Geometry.Path(source.transform, root) : "defaults")})");
 
             // ---------------------------------------------------------- the controller
             var controller = rootGo.AddComponent<BelugaController>();
