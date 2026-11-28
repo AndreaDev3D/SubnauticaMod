@@ -16,6 +16,7 @@ namespace AD3D_VehicleSolution.Runtime
             public string error;
             public int width, height;          // the size actually read
             public Color32 mean;               // every pixel
+            public Color32 min, max;           // per channel, over every pixel (of the read, i.e. after the halving)
             public Color32 meanOpaque;         // pixels with alpha over half
             public float coverage;             // share of pixels with alpha over half
             public float saturation;           // mean (max - min channel) of those pixels, 0..1: about 0 = grey/white
@@ -23,6 +24,10 @@ namespace AD3D_VehicleSolution.Runtime
             public override string ToString() =>
                 !ok ? $"(not read: {error})"
                     : $"mean RGB {mean.r}/{mean.g}/{mean.b} alpha {mean.a} (of 255, {width}x{height} read)";
+
+            public string Range() =>
+                !ok ? $"(not read: {error})"
+                    : $"mean R/G/B/A {mean.r}/{mean.g}/{mean.b}/{mean.a}, min {min.r}/{min.g}/{min.b}/{min.a}, max {max.r}/{max.g}/{max.b}/{max.a} (of 255, {width}x{height} read)";
 
             public string Sprite() =>
                 !ok ? $"(not read: {error})"
@@ -87,9 +92,12 @@ namespace AD3D_VehicleSolution.Runtime
                 var pixels = read.GetPixels32();
                 double r = 0, g = 0, b = 0, a = 0, or = 0, og = 0, ob = 0, oa = 0, sat = 0;
                 var opaque = 0;
+                byte r0 = 255, g0 = 255, b0 = 255, a0 = 255, r1 = 0, g1 = 0, b1 = 0, a1 = 0;
                 foreach (var p in pixels)
                 {
                     r += p.r; g += p.g; b += p.b; a += p.a;
+                    if (p.r < r0) r0 = p.r; if (p.g < g0) g0 = p.g; if (p.b < b0) b0 = p.b; if (p.a < a0) a0 = p.a;
+                    if (p.r > r1) r1 = p.r; if (p.g > g1) g1 = p.g; if (p.b > b1) b1 = p.b; if (p.a > a1) a1 = p.a;
                     if (p.a > 127)
                     {
                         opaque++;
@@ -99,6 +107,8 @@ namespace AD3D_VehicleSolution.Runtime
                 }
                 var n = Mathf.Max(1, pixels.Length);
                 result.mean = new Color32((byte)(r / n), (byte)(g / n), (byte)(b / n), (byte)(a / n));
+                result.min = new Color32(r0, g0, b0, a0);
+                result.max = new Color32(r1, g1, b1, a1);
                 if (opaque > 0)
                 {
                     result.meanOpaque = new Color32((byte)(or / opaque), (byte)(og / opaque), (byte)(ob / opaque), (byte)(oa / opaque));

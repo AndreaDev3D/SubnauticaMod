@@ -188,6 +188,7 @@ namespace AD3D_VehicleSolution.Runtime
                 return;
             try
             {
+                LightmapProbe.Tick(this);
                 if (BelugaLightmap.Texture == null)
                     return;   // no Lightmap_Dugong.png: said once at load
                 var want = BelugaLightmap.Wanted ? 1 : 0;
