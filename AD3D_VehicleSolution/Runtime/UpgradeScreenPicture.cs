@@ -111,14 +111,19 @@ namespace AD3D_VehicleSolution.Runtime
             var inSlots = seamothSlots.SelectMany(s => s.GetComponentsInChildren<Image>(true)).Distinct()
                 .Where(i => i.sprite != null && !PartOfSlot(i)).ToList();
             var area = screen.inventory != null ? screen.inventory.transform : screen.transform;
-            var named = area.GetComponentsInChildren<Image>(true).Where(i => Named(i) && !slotParts.Contains(i)).ToList();
+            // only on the equipment screen itself (anything else on the inventory tab is too wide a net)
+            var named = screen.GetComponentsInChildren<Image>(true).Where(i => Named(i) && !slotParts.Contains(i)).ToList();
 
-            // in the Seamoth's slots and named after it; named after it on the equipment screen; the largest in the
-            // slots; named after it anywhere on the inventory tab
-            _picture = inSlots.Where(Named).OrderByDescending(Area).FirstOrDefault()
-                ?? named.Where(i => i.transform.IsChildOf(screen.transform)).OrderByDescending(Area).FirstOrDefault()
-                ?? inSlots.Where(i => Area(i) > 1.5f * slotArea).OrderByDescending(Area).FirstOrDefault()
-                ?? named.OrderByDescending(Area).FirstOrDefault();
+            // 1. in the Seamoth's slots and named after it; 2. named after it on the equipment screen; 3. the largest
+            // in the slots, clearly bigger than a slot (by size only: can be a wrong Image, hence the log names the step)
+            var step = "";
+            _picture = inSlots.Where(Named).OrderByDescending(Area).FirstOrDefault();
+            if (_picture != null)
+                step = "step 1 (in the Seamoth slots, named Seamoth)";
+            if (_picture == null && (_picture = named.OrderByDescending(Area).FirstOrDefault()) != null)
+                step = "step 2 (named Seamoth on the equipment screen)";
+            if (_picture == null && (_picture = inSlots.Where(i => Area(i) > 1.5f * slotArea).OrderByDescending(Area).FirstOrDefault()) != null)
+                step = $"step 3 (by size only: the largest Image in the Seamoth slots, over 1.5x a slot's {slotArea:0} canvas units^2; check it is the vehicle picture)";
 
             var seen = inSlots.Concat(named).Distinct().Take(10)
                 .Select(i => $"{Geometry.Path(i.transform, area)} '{i.sprite.name}' {i.rectTransform.rect.width:0}x{i.rectTransform.rect.height:0}");
@@ -127,11 +132,11 @@ namespace AD3D_VehicleSolution.Runtime
                 // what else draws there (a RawImage or a custom Graphic would not be an Image)
                 var others = seamothSlots.SelectMany(s => s.GetComponentsInChildren<Graphic>(true)).Distinct().Where(g => !(g is uGUI_EquipmentSlot)).Take(12)
                     .Select(g => $"{Geometry.Path(g.transform, area)} [{g.GetType().Name}]");
-                Once("nopicture", $"upgrade screen: no picture found with the {S.UpgradeSlotPrefix} slots ({seamothSlots.Count} slots, nothing named Seamoth under '{area.name}'): the Seamoth's picture stays. "
+                Once("nopicture", $"upgrade screen: no picture found with the {S.UpgradeSlotPrefix} slots ({seamothSlots.Count} slots, nothing named Seamoth under '{screen.name}'): the Seamoth's picture stays. "
                     + $"Images looked at: {(seen.Any() ? string.Join("; ", seen) : "none")}; graphics in the slots: {string.Join("; ", others)}", true);
             }
             else
-                Once("picture", $"upgrade screen: the Seamoth's picture is {Geometry.Path(_picture.transform, area)} ('{_picture.sprite.name}'); looked at: {string.Join("; ", seen)}");
+                Once("picture", $"upgrade screen: the Seamoth's picture is {Geometry.Path(_picture.transform, area)} ('{_picture.sprite.name}', {_picture.rectTransform.rect.width:0}x{_picture.rectTransform.rect.height:0}), matched by {step}; looked at: {string.Join("; ", seen)}", step.StartsWith("step 3", StringComparison.Ordinal));
             return _picture;
         }
     }
