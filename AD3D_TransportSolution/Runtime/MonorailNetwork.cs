@@ -12,7 +12,34 @@ namespace AD3D_TransportSolution.Runtime
         public const float MinSpan = 4f;
         public const float MaxTurn = 60f;    // the drum hides mitres up to about 60 degrees
         public const float MaxSlope = 25f;
-        public const float MinArmAngle = 40f; // a linked pylon's arm must stay this far off the rail, or the rail cuts the column
+
+        // Plan-view clearances past a pylon's column, from DeepEngineMod/Assets/Monorail (build_monorail.py and the
+        // prefabs' box colliders). The column is 0.55 m square (its corners 0.39 m off the axis) with the call box and
+        // height panel standing out to 0.385 m on one face; the masts above it are narrower. Every vehicle hangs at the
+        // column's height whatever the pylon's telescope level, so only the plan view matters. The arm is not in the
+        // way of the vehicles (its underside is 0.39 m or more above the rail line, the cabins 0.85 m or more below
+        // it), nor of the beam: a rail that keeps the vehicles clear of the column passes 1.4 m or more off its axis,
+        // where the haunch is already above the beam.
+        public const float ColumnRadius = 0.42f;
+        public const float MinClearance = 0.10f;   // the least gap between a vehicle and a column
+        public const float GoodClearance = 0.20f;  // what an arm that has to turn is turned to give, where it can
+        private const float ArmStep = 2f;          // degrees between the arm settings tried
+        private const float SweepStep = 0.05f, SweepReach = 8f;
+
+        private struct Footprint
+        {
+            public string Name;
+            public float HalfLength, HalfWidth;
+        }
+
+        // Taken symmetric about the hang point (a vehicle faces either way), so the longer end counts both ways
+        private static readonly Footprint[] Footprints =
+        {
+            // collider 3.89 x 1.91 m, centred 0.19 m off the hang point; the wagon (3.06 x 1.91 m) fits inside it
+            new Footprint { Name = "pod", HalfLength = 2.13f, HalfWidth = 0.96f },
+            // frame 3.48 x 2.62 m (end posts and side rails), the widest thing on the rail
+            new Footprint { Name = "Prawn carrier", HalfLength = 1.74f, HalfWidth = 1.31f },
+        };
 
         private static readonly Dictionary<string, MonorailPylon> Pylons = new Dictionary<string, MonorailPylon>();
         private static readonly Dictionary<string, GameObject> Spans = new Dictionary<string, GameObject>();
@@ -136,37 +163,341 @@ namespace AD3D_TransportSolution.Runtime
                 return $"No free pylon within {MaxSpan:0} m";
 
             var target = Pylons[best];
-            // A lone pylon turns its arm to stand beside the rail: try both pylons before refusing
-            if (LinkCount(p) == 0)
-                AlignArm(p, target.RailPoint.position);
-            if (LinkCount(target) == 0)
-                AlignArm(target, p.RailPoint.position);
+            var targetName = $"the pylon {bestDist:0} m away";
+            var rotP = p.transform.rotation;
+            var rotT = target.transform.rotation;
 
-            var problem = CheckLink(p, target);
-            if (problem != null)
-                return problem;
+            // A pylon with one rail may turn its arm about its column for the new rail, if the vehicles would not clear
+            // its column otherwise. Measured before anything turns: the gap at its neighbour's column and who rides on
+            // that rail.
+            var arms = new List<ArmTurn>();
+            foreach (var x in new[] { p, target })
+            {
+                var n = LinkCount(x) == 1 ? Other(x, null) : null;
+                if (n == null)
+                    continue;    // no rail yet, or its neighbour isn't loaded: its arm stays
+                var m = Other(n, x);
+                var length = Vector3.Distance(x.RailPoint.position, n.RailPoint.position);
+                arms.Add(new ArmTurn
+                {
+                    Pylon = x,
+                    Neighbour = n,
+                    Built = x.transform.rotation,
+                    NeighbourGap = Clearance(n.transform.position, n.RailPoint.position, m?.RailPoint.position, x.RailPoint.position, out _),
+                    Riders = MonorailVehicle.All
+                        .Where(v => v != null && v.Track != null
+                            && (v.Track.From == x && v.Track.To == n || v.Track.From == n && v.Track.To == x))
+                        .Select(v => (v, v.Track.From == n ? v.Track.D : length - v.Track.D))
+                        .ToList(),
+                });
+            }
+            // a Prawn carrier with its deck out stands where it is: that rail may not move
+            foreach (var a in arms)
+                if (a.Riders.Any(r => !r.v.Stowed))
+                {
+                    a.Fixed = true;
+                    a.Blocked = new Check
+                    {
+                        Pylon = a.Pylon,
+                        Test = "deck out",
+                        Message = $"{Cap(a.Pylon == p ? "this pylon" : targetName)} would have to turn its arm to clear its "
+                            + "column, which moves its rail: slide the Prawn carrier's deck in first",
+                    };
+                }
+
+            // Sets the arms: the turning ones by their angle from the built rotation, a lone pylon perpendicular to the
+            // new rail (both lone: aligned twice, as each one's rail point moves the other's target)
+            void Apply()
+            {
+                p.transform.rotation = rotP;
+                target.transform.rotation = rotT;
+                foreach (var a in arms)
+                    a.Pylon.transform.rotation = Quaternion.AngleAxis(a.Angle, Vector3.up) * a.Built;
+                var loneP = LinkCount(p) == 0;
+                var loneT = LinkCount(target) == 0;
+                if (loneP)
+                    AlignArm(p, target.RailPoint.position);
+                if (loneT)
+                    AlignArm(target, p.RailPoint.position);
+                if (loneP && loneT)
+                    AlignArm(p, target.RailPoint.position);
+            }
+
+            Apply();
+            var report = Evaluate(p, target, targetName, arms);
+            // The arms as built don't clear: try every arm setting, smallest turn first, and take the first that gives
+            // GoodClearance (or else the first that gives MinClearance). Two rounds when both pylons may turn, as
+            // each one's rail point moves the other's corner.
+            for (var round = 0; round < 2 && !report.Ok && arms.Count > 0; round++)
+            {
+                foreach (var a in arms.Where(x => !x.Fixed))
+                {
+                    float? good = null, fair = null;
+                    foreach (var angle in ArmAngles())
+                    {
+                        a.Angle = angle;
+                        Apply();
+                        var r = Evaluate(p, target, targetName, arms);
+                        if (r.OkAt(a.Pylon) && r.OkAt(a.Neighbour))
+                        {
+                            if (angle == 0f || r.GapAt(a.Pylon, p) >= GoodClearance)
+                            {
+                                good = angle;
+                                break;
+                            }
+                            if (fair == null)
+                                fair = angle;
+                        }
+                        else if (angle != 0f && a.Blocked == null && r.OkAt(a.Pylon))
+                            a.Blocked = r.Failures.FirstOrDefault(f => f.Pylon == a.Neighbour);
+                    }
+                    a.Angle = good ?? fair ?? 0f;
+                }
+                Apply();
+                report = Evaluate(p, target, targetName, arms);
+            }
+
+            if (!report.Ok)
+            {
+                p.transform.rotation = rotP;
+                target.transform.rotation = rotT;
+                var shown = report.Failures[0];
+                // the column is in the way and turning the arm would spoil the rail it already carries: say that
+                var blocked = arms.FirstOrDefault(a => a.Pylon == shown.Pylon)?.Blocked;
+                if (blocked != null && (shown.Test == "clearance" || shown.Test == "turn"))
+                    shown = blocked;
+                Plugin.Logger.LogInfo($"Monorail: rail {p.Id} - {target.Id} refused ({string.Join(", ", report.Failures.Select(f => f.Test))}"
+                    + $"{(shown != report.Failures[0] ? $"; turning the arm fails: {shown.Test}" : "")}): {report.Numbers}");
+                return shown.Message;
+            }
 
             Links.Add(Key(p.Id, target.Id));
             RebuildAround(p);
             RebuildAround(target);
-            return null;
+            var turned = arms.Where(a => a.Angle != 0f).ToList();
+            foreach (var a in turned)
+                MoveRiders(a);
+            Plugin.Logger.LogInfo($"Monorail: rail {p.Id} - {target.Id} laid: {report.Numbers}"
+                + string.Concat(turned.Select(a => $", arm of {a.Pylon.Id} turned {a.Angle:0} degrees")));
+            if (turned.Count == 0)
+                return null;
+            var who = turned.Count == 2
+                ? "Both pylons turned their arms"
+                : $"{Cap(turned[0].Pylon == p ? "this pylon" : targetName)} turned its arm {Mathf.Abs(turned[0].Angle):0} degrees";
+            return $"Monorail: rail laid to the nearest pylon. {who} so the vehicles clear the column at the corner";
         }
 
-        private static string CheckLink(MonorailPylon a, MonorailPylon b)
+        // 0, +2, -2, +4, ... +178, -178, 180
+        private static IEnumerable<float> ArmAngles()
         {
-            var d = b.RailPoint.position - a.RailPoint.position;
-            var flat = new Vector3(d.x, 0f, d.z).magnitude;
-            if (d.magnitude > MaxSpan)
-                return $"Too far: {d.magnitude:0} m, the longest rail is {MaxSpan:0} m";
-            if (d.magnitude < MinSpan)
-                return $"Too close: pylons need {MinSpan:0} m between them";
-            if (Mathf.Atan2(Mathf.Abs(d.y), flat) * Mathf.Rad2Deg > MaxSlope)
-                return $"Too steep: the rail can climb {MaxSlope:0} degrees at most";
-            if (!TurnOk(a, b) || !TurnOk(b, a))
-                return $"Too sharp a turn: {MaxTurn:0} degrees at most at a pylon";
-            if (!ArmOk(a, b) || !ArmOk(b, a))
-                return "The rail would hit a pylon's column: turn the pylon so its arm points sideways";
-            return null;
+            yield return 0f;
+            for (var a = ArmStep; a < 180f; a += ArmStep)
+            {
+                yield return a;
+                yield return -a;
+            }
+            yield return 180f;
+        }
+
+        private static string Cap(string s) => char.ToUpperInvariant(s[0]) + s.Substring(1);
+
+        // A pylon with one rail whose arm may turn for a new rail
+        private sealed class ArmTurn
+        {
+            public MonorailPylon Pylon, Neighbour;
+            public Quaternion Built;          // its rotation before this link
+            public float Angle;               // the turn about its column tried or chosen, degrees
+            public float NeighbourGap;        // the gap at the neighbour's column before any turn
+            public List<(MonorailVehicle v, float fromNeighbour)> Riders;
+            public Check Blocked;             // why turning it fails, for the message
+            public bool Fixed;                // it may not turn (a Prawn carrier's deck is out on its rail)
+        }
+
+        private sealed class Check
+        {
+            public MonorailPylon Pylon;       // the pylon whose column, turn or rail it is about (null: the new rail)
+            public string Test, Message;
+        }
+
+        private sealed class LinkReport
+        {
+            public float Span, Slope, TurnA, TurnB, ArmA, ArmB, GapA, GapB;
+            public string VehicleA, VehicleB;
+            public string IdA, IdB;
+            public readonly List<Check> Failures = new List<Check>();
+
+            public bool Ok => Failures.Count == 0;
+            public bool OkAt(MonorailPylon p) => Failures.All(f => f.Pylon != p);
+            public float GapAt(MonorailPylon p, MonorailPylon a) => p == a ? GapA : GapB;
+
+            public void Fail(MonorailPylon p, string test, string message) =>
+                Failures.Add(new Check { Pylon = p, Test = test, Message = message });
+
+            public string Numbers =>
+                $"span {Span:0.0} m, slope {Slope:0.0}, turn {TurnA:0.0} at {IdA} / {TurnB:0.0} at {IdB}, "
+                + $"arm-to-rail angle {ArmA:0} / {ArmB:0}, column gap {GapA:0.00} m ({VehicleA}) / {GapB:0.00} m ({VehicleB})";
+        }
+
+        // Every rule for a rail between a (the pylon clicked or just built) and b, with the arms as they are now
+        private static LinkReport Evaluate(MonorailPylon a, MonorailPylon b, string nameB, List<ArmTurn> arms)
+        {
+            var ra = a.RailPoint.position;
+            var rb = b.RailPoint.position;
+            var prevA = Other(a, b)?.RailPoint.position;
+            var prevB = Other(b, a)?.RailPoint.position;
+            var d = rb - ra;
+            var r = new LinkReport
+            {
+                IdA = a.Id,
+                IdB = b.Id,
+                Span = d.magnitude,
+                Slope = SlopeOf(d),
+                TurnA = Turn(prevA, ra, rb),
+                TurnB = Turn(prevB, rb, ra),
+                ArmA = ArmAngle(a, rb),
+                ArmB = ArmAngle(b, ra),
+            };
+            r.GapA = Clearance(a.transform.position, ra, prevA, rb, out r.VehicleA);
+            r.GapB = Clearance(b.transform.position, rb, prevB, ra, out r.VehicleB);
+            const string Fix = "move this pylon so the line bends less";
+
+            if (r.Span > MaxSpan)
+                r.Fail(null, "span", $"Too far: {r.Span:0} m between the rail ends, {MaxSpan:0} m at most: put a pylon in between");
+            else if (r.Span < MinSpan)
+                r.Fail(null, "span", $"Too close: {r.Span:0.0} m between the rail ends, {MinSpan:0} m at least: move this pylon further away");
+            if (r.Slope > MaxSlope)
+                r.Fail(null, "slope", $"Too steep: {r.Slope:0} degrees, {MaxSlope:0} at most: raise or lower one of the pylons "
+                    + "(Up/Down on its column), or put a pylon in between");
+            if (r.TurnA > MaxTurn)
+                r.Fail(a, "turn", $"Too sharp a turn at this pylon: {r.TurnA:0} degrees, {MaxTurn:0} at most: {Fix}, or put a pylon in between");
+            if (r.TurnB > MaxTurn)
+                r.Fail(b, "turn", $"Too sharp a turn at {nameB}: {r.TurnB:0} degrees, {MaxTurn:0} at most: {Fix} there, or put a pylon in between");
+            var turnsA = arms.Any(x => x.Pylon == a) ? ", whichever way its arm turns" : "";
+            var turnsB = arms.Any(x => x.Pylon == b) ? ", whichever way its arm turns" : "";
+            if (r.GapA < MinClearance)
+                r.Fail(a, "clearance", $"A {r.VehicleA} would hit this pylon's column{turnsA}: {Fix}, or put a pylon in between");
+            if (r.GapB < MinClearance)
+                r.Fail(b, "clearance", $"A {r.VehicleB} would hit the column of {nameB}{turnsB}: {Fix} there, or put a pylon in between");
+
+            // a turned arm moves the end of the rail the pylon already carries: that rail and the corner at its other
+            // end must still pass (a corner that was already tight from an older rule may not get tighter)
+            foreach (var t in arms)
+            {
+                if (t.Angle == 0f)
+                    continue;
+                var x = t.Pylon;
+                var n = t.Neighbour;
+                var rx = x.RailPoint.position;
+                var rn = n.RailPoint.position;
+                var m = Other(n, x)?.RailPoint.position;
+                var lead = $"{Cap(x == a ? "this pylon" : nameB)} would have to turn its arm to clear its column, but then ";
+                var tail = $": {Fix} {(x == a ? "here" : "there")}, or put a pylon in between";
+                var len = Vector3.Distance(rx, rn);
+                if (len > MaxSpan || len < MinSpan)
+                    r.Fail(n, "neighbour span", $"{lead}its other rail would be {len:0.0} m long{tail}");
+                else if (SlopeOf(rx - rn) > MaxSlope)
+                    r.Fail(n, "neighbour slope", $"{lead}its other rail would be too steep{tail}");
+                else if (Turn(m, rn, rx) > MaxTurn)
+                    r.Fail(n, "neighbour turn", $"{lead}its other rail would turn too sharply at the next pylon{tail}");
+                else
+                {
+                    var gap = Clearance(n.transform.position, rn, m, rx, out var vehicle);
+                    if (gap < MinClearance && gap < t.NeighbourGap - 0.01f)
+                        r.Fail(n, "neighbour clearance", $"{lead}a {vehicle} would hit the next pylon's column{tail}");
+                }
+            }
+            return r;
+        }
+
+        // Puts the vehicles on a pylon's rail back on it after its arm turned: each keeps its distance along the track
+        // from the neighbour, whose end didn't move. One that would be past the turned pylon goes on round the
+        // corner onto the new rail; the travel sense of its TrackPos is kept, so its facing and a call stay right.
+        private static void MoveRiders(ArmTurn a)
+        {
+            var length = Vector3.Distance(a.Pylon.RailPoint.position, a.Neighbour.RailPoint.position);
+            foreach (var (v, fromNeighbour) in a.Riders)
+            {
+                if (v == null || v.Track == null)
+                    continue;
+                var t = new TrackPos(v.Track.From, v.Track.To, 0f);
+                if (!t.Move(v.Track.From == a.Neighbour ? fromNeighbour : length - fromNeighbour))
+                    Plugin.Logger.LogWarning($"Monorail: a {(v is MonorailPod ? "pod" : "wagon")} was put at the end of the line after pylon {a.Pylon.Id} turned its arm");
+                v.Track = t;
+                v.Place();
+            }
+        }
+
+        private static float SlopeOf(Vector3 d) => Mathf.Atan2(Mathf.Abs(d.y), new Vector3(d.x, 0f, d.z).magnitude) * Mathf.Rad2Deg;
+
+        // The turn at rail point r between the rail from prev and the one to next (0 at the end of the line)
+        private static float Turn(Vector3? prev, Vector3 r, Vector3? next) =>
+            prev == null || next == null ? 0f : Vector3.Angle(r - prev.Value, next.Value - r);
+
+        // For the log: the plan-view angle between p's arm (column to rail point) and the rail leaving it towards to
+        private static float ArmAngle(MonorailPylon p, Vector3 to) =>
+            Vector3.Angle(TrackPos.Flat(p.RailPoint.position - p.transform.position), TrackPos.Flat(to - p.RailPoint.position));
+
+        // The smallest plan-view gap (m) between a column (a circle of ColumnRadius about column) and any vehicle
+        // footprint passing rail point r on the rails from r towards a and b (null: the line ends at r), turned the way
+        // TrackPos.SmoothDir turns it: towards the corner's bisector over the last 1.5 m (half the rail, if shorter).
+        // Negative when they overlap. vehicle: the footprint that comes closest.
+        private static float Clearance(Vector3 column, Vector3 r, Vector3? a, Vector3? b, out string vehicle)
+        {
+            var best = float.MaxValue;
+            vehicle = Footprints[0].Name;
+            var c = new Vector2(column.x, column.z);
+            for (var i = 0; i < 2; i++)
+            {
+                var end = i == 0 ? a : b;
+                var other = i == 0 ? b : a;
+                if (end == null)
+                    continue;
+                var span = end.Value - r;
+                var len = span.magnitude;
+                var outDir = Flat2(span);
+                if (len < 0.01f || outDir == Vector2.zero)
+                    continue;
+                var inDir = other == null ? outDir : Flat2(r - other.Value);
+                if (inDir == Vector2.zero)
+                    inDir = outDir;
+                var turn = Vector2.SignedAngle(inDir, outDir);
+                var blend = Mathf.Min(1.5f, len / 2f);
+                var reach = Mathf.Min(len, SweepReach);
+                var steps = Mathf.Max(1, Mathf.CeilToInt(reach / SweepStep));
+                for (var k = 0; k <= steps; k++)
+                {
+                    var dist = reach * k / steps;
+                    var yaw = other == null || dist >= blend ? outDir : Rotate(inDir, turn * (0.5f + 0.5f * dist / blend));
+                    var at = r + span * (dist / len);
+                    var rel = c - new Vector2(at.x, at.z);
+                    var along = Mathf.Abs(Vector2.Dot(rel, yaw));
+                    var across = Mathf.Abs(Vector2.Dot(rel, new Vector2(-yaw.y, yaw.x)));
+                    foreach (var f in Footprints)
+                    {
+                        var dl = along - f.HalfLength;
+                        var dw = across - f.HalfWidth;
+                        var gap = (dl > 0f || dw > 0f ? new Vector2(Mathf.Max(dl, 0f), Mathf.Max(dw, 0f)).magnitude : Mathf.Max(dl, dw))
+                            - ColumnRadius;
+                        if (gap < best)
+                        {
+                            best = gap;
+                            vehicle = f.Name;
+                        }
+                    }
+                }
+            }
+            return best;
+        }
+
+        private static Vector2 Flat2(Vector3 v) => new Vector2(v.x, v.z).normalized;
+
+        // counterclockwise, like Vector2.SignedAngle
+        private static Vector2 Rotate(Vector2 v, float degrees)
+        {
+            var rad = degrees * Mathf.Deg2Rad;
+            var cos = Mathf.Cos(rad);
+            var sin = Mathf.Sin(rad);
+            return new Vector2(v.x * cos - v.y * sin, v.x * sin + v.y * cos);
         }
 
         // Why p's rail point can't move to railPoint (telescoping), or null: its rails must stay within the span and
@@ -187,26 +518,6 @@ namespace AD3D_TransportSolution.Runtime
                 && Vector3.Angle(railPoint - neighbours[0].RailPoint.position, neighbours[1].RailPoint.position - railPoint) > MaxTurn)
                 return $"Too sharp a turn at this pylon: {MaxTurn:0} degrees at most";
             return null;
-        }
-
-        // The turn at p between its current rail and a new one towards next
-        private static bool TurnOk(MonorailPylon p, MonorailPylon next)
-        {
-            var prev = Other(p, next);
-            if (prev == null)
-                return true;
-            var dirIn = p.RailPoint.position - prev.RailPoint.position;
-            var dirOut = next.RailPoint.position - p.RailPoint.position;
-            return Vector3.Angle(dirIn, dirOut) <= MaxTurn;
-        }
-
-        // The arm (column to rail) must stay well off the rail direction, or the rail runs through the column
-        private static bool ArmOk(MonorailPylon p, MonorailPylon other)
-        {
-            var arm = TrackPos.Flat(p.RailPoint.position - p.transform.position);
-            var rail = TrackPos.Flat(other.RailPoint.position - p.RailPoint.position);
-            var angle = Vector3.Angle(arm, rail);
-            return angle >= MinArmAngle && angle <= 180f - MinArmAngle;
         }
 
         // Turns p about its column so its arm is perpendicular to the rail towards target, keeping the side
