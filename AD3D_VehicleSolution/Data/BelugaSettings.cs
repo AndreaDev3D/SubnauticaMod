@@ -96,7 +96,11 @@ namespace AD3D_VehicleSolution.Data
         public const float ThrusterGlowRate = 4f;                    // exponential rate, 1/s
 
         // ------------------------------------------------------------------ pilot's eye
-        public const float DefaultEyeAboveSeat = 0.75f;              // only while nothing is measured yet and VB_Seat is missing
+        public const float DefaultEyeAboveSeat = 0.75f;              // only without VB_Eye: the eye guessed this far over VB_Seat
+        // Where the game's seated camera sits relative to Vehicle.playerPosition (vehicle space; measured in game on
+        // 2026-11-28: 6.3 cm up, 3 cm forward, playerFullyEntered true). The seat starts at VB_Eye minus this; the
+        // in-game eye check trims what is left.
+        public static readonly Vector3 EyeAboveSeatPoint = new Vector3(0f, 0.063f, 0.030f);
         public const float EyeTolerance = 0.02f;                     // metres: a smaller error is left alone
         public const float MaxEyeCorrection = 0.8f;                  // metres: a larger one is not applied (something else is wrong)
         public const float EyeSettleSeconds = 0.6f;                  // seated and still this long before measuring

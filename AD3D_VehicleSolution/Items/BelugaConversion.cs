@@ -312,12 +312,21 @@ namespace AD3D_VehicleSolution.Items
             {
                 var oldSeat = root.InverseTransformPoint(seat.position);
                 Vector3 newSeat;
-                if (P(S.Seat) != null)
-                    newSeat = root.InverseTransformPoint(P(S.Seat).position);
-                else if (P(S.Eye) != null)
+                if (P(S.Eye) != null)
                 {
-                    newSeat = root.InverseTransformPoint(P(S.Eye).position) - Vector3.up * S.DefaultEyeAboveSeat;
-                    Warn($"no VB_Seat: the seat starts {S.DefaultEyeAboveSeat} m under VB_Eye and is corrected in game");
+                    // Vehicle.playerPosition is where the game's seated pose hangs from, a few cm under the camera, not the
+                    // cushion: start it there, so the in-game eye check only trims it (VB_Seat was 0.7 m off on 2026-11-28)
+                    newSeat = root.InverseTransformPoint(P(S.Eye).position) - S.EyeAboveSeatPoint;
+                    var cushion = P(S.Seat) != null ? root.InverseTransformPoint(P(S.Seat).position) : (Vector3?)null;
+                    Log($"seat starts at VB_Eye - EyeAboveSeatPoint {Geometry.V(S.EyeAboveSeatPoint)} = {Geometry.V(newSeat)}"
+                        + (cushion.HasValue ? $" (VB_Seat, the cushion, is at {Geometry.V(cushion.Value)}, {Geometry.V(newSeat - cushion.Value)} below it; the old start)" : " (no VB_Seat)"));
+                }
+                else if (P(S.Seat) != null)
+                {
+                    // the eye guessed DefaultEyeAboveSeat over the cushion, the seat point under that as above
+                    var eyeGuess = root.InverseTransformPoint(P(S.Seat).position) + Vector3.up * S.DefaultEyeAboveSeat;
+                    newSeat = eyeGuess - S.EyeAboveSeatPoint;
+                    Warn($"no VB_Eye: the eye is guessed {S.DefaultEyeAboveSeat} m over VB_Seat, the seat starts at {Geometry.V(newSeat)}, and the eye is not aligned in game");
                 }
                 else
                 {
