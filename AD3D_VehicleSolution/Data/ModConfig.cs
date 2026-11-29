@@ -16,7 +16,7 @@ namespace AD3D_VehicleSolution.Data
 
         [Toggle("Dugong lightmap (pilot)",
             Tooltip = "Puts Assets/Lightmap_Dugong.png on the Dugong's hull as the game shader's lightmap (baked shadowing of the sky's light). Applies at once to every Dugong. Does nothing without the file.")]
-        public bool LightmapPilot { get; set; } = true;
+        public bool LightmapPilot { get; set; } = false;   // off by default: the first bakes show square artefacts in game (user, 2026-11-29)
 
         [Slider("Dugong hull shine", BelugaSettings.HullShineMin, BelugaSettings.MaxSpecInt, DefaultValue = BelugaSettings.HullShineDefault, Step = 0.05f, Format = "{0:F2}",
             Tooltip = "How strongly the Dugong's hull reflects (MarmosetUBER _SpecInt). Applies at once to every Dugong.")]
